@@ -95,6 +95,7 @@
     },
     {
       "name": "worktree",
+      "at": "frames",
       "reason": "an absolute worktree path that differs per checkout"
     },
     {
