@@ -743,7 +743,10 @@ and leaves one dashboard serving.
 installed version and staleness, the running dashboard's pid and port, the `.devboard` and `.omp`
 layout, and the last update failure; it exits nonzero and names the failing check, while an
 `AGENTS.md` differing from the template or a git-tracked payload file is reported as drift
-without failing the check.
+without failing the check. The journal keeps that failure until an explicit `update-ok` record
+clears it — an install that wrote a version beside the process, or an upgrade the process started
+on. The informational `update` notes a host sync journals, such as an `AGENTS.md` drift line,
+never clear it: a host whose install failed reads `update: …` until an update really completes.
 
 On a host that carries a harness of its own — a source checkout's `.devboard/Cargo.toml`, an
 installed `.devboard/bin/devboard`, or a built `target/release|debug/devboard` — doctor also runs

@@ -26,9 +26,17 @@ pub const JOURNAL_KINDS: &[&str] = &[
     "server-error",
     "update",
     "update-error",
+    "update-ok",
     "resource-defer",
     "resource-kill",
 ];
+
+/// The kind of the one record that means an update attempt completed: an
+/// install that wrote a version, or an upgrade this process started on. The
+/// informational `update` notes a host sync or a replacement start journals
+/// never carry it, so `devboard doctor` clears a recorded update failure on
+/// this record alone.
+pub const UPDATE_OK_KIND: &str = "update-ok";
 
 /// The 24-hex key that names this project's durable state.
 ///
@@ -116,8 +124,13 @@ pub fn journal_files_newest_first(state_dir: &Path, repo_dir: &Path) -> Vec<Path
 
 /// The newest update outcome this project's journal records, across the live
 /// file and its rotated siblings: `Some(text)` for a trailing failure and
-/// `None` when the newest record is a success or no file records an update.
-/// The first file, newest first, that carries an update record decides.
+/// `None` when the newest outcome record is the explicit success or no file
+/// records one. The first file, newest first, that carries an outcome record
+/// decides.
+///
+/// Only an [`UPDATE_OK_KIND`] record is a success. The informational `update`
+/// notes a host sync or a replacement start journals are not outcomes, so they
+/// never clear a recorded failure.
 pub fn last_update_failure(state_dir: &Path, repo_dir: &Path) -> Option<String> {
     for path in journal_files_newest_first(state_dir, repo_dir) {
         let Ok(text) = fs::read_to_string(&path) else {
@@ -129,7 +142,7 @@ pub fn last_update_failure(state_dir: &Path, repo_dir: &Path) -> Option<String> 
                 continue;
             };
             match value.get("kind").and_then(|value| value.as_str()) {
-                Some("update") => outcome = Some(None),
+                Some(kind) if kind == UPDATE_OK_KIND => outcome = Some(None),
                 Some("update-error") => {
                     let detail = value
                         .get("text")
@@ -343,12 +356,41 @@ mod tests {
         .expect("the newest record");
         fs::write(
             rotated_journal_file(&live, 900, 1),
-            journal_line("", repo, 0, 1, "update", "installed", None),
+            journal_line("", repo, 0, 1, UPDATE_OK_KIND, "installed 1.2.3", None),
         )
         .expect("an older record");
         assert_eq!(
             last_update_failure(&root, repo),
-            Some("checksum mismatch".to_string())
+            Some("checksum mismatch".to_string()),
+            "a failure stands until the explicit success record supersedes it"
+        );
+        fs::write(
+            &live,
+            journal_line(
+                "",
+                repo,
+                0,
+                1,
+                "update",
+                "AGENTS.md differs from the template",
+                None,
+            ),
+        )
+        .expect("a drift note");
+        assert_eq!(
+            last_update_failure(&root, repo),
+            Some("checksum mismatch".to_string()),
+            "a drift note in the newest file never clears a recorded failure"
+        );
+        fs::write(
+            &live,
+            journal_line("", repo, 0, 1, UPDATE_OK_KIND, "installed 1.3.0", None),
+        )
+        .expect("the success record");
+        assert_eq!(
+            last_update_failure(&root, repo),
+            None,
+            "the explicit success record clears the failure"
         );
         let _ = fs::remove_dir_all(&root);
     }

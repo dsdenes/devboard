@@ -696,7 +696,7 @@ impl App {
             app.running_version.as_deref(),
         ) {
             app.shared.journal.write(
-                "update",
+                crate::journal::UPDATE_OK_KIND,
                 &format!(
                     "upgraded automatically from {} to {}",
                     upgrade.from, upgrade.to
@@ -1235,6 +1235,16 @@ impl App {
     pub fn journal_error(&self, kind: &str, text: &str) {
         self.shared.journal.write(kind, text, None);
         eprintln!("{text}");
+    }
+
+    /// Journals one completed update: an install that wrote a version beside
+    /// this process. It is the record `devboard doctor` clears a recorded
+    /// update failure on; the informational `update` notes a host sync writes
+    /// never clear one.
+    pub fn journal_update_ok(&self, text: &str) {
+        self.shared
+            .journal
+            .write(crate::journal::UPDATE_OK_KIND, text, None);
     }
 
     /// Syncs the host's managed copies from the installed harness.

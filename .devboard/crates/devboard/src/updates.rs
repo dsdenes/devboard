@@ -309,6 +309,7 @@ pub async fn check_with_source(app: &Arc<App>, source: &ManifestSource) -> Updat
         {
             Ok(program) => {
                 let version = release.version.clone();
+                app.journal_update_ok(&format!("installed {version}"));
                 app.replace_with_installed_at(&version, Some(program));
                 UpdateOutcome::Installed
             }
@@ -320,6 +321,7 @@ pub async fn check_with_source(app: &Arc<App>, source: &ManifestSource) -> Updat
     }
     match release::install_release(source, &release, &prefix, &app.config().state_dir).await {
         Ok(version) => {
+            app.journal_update_ok(&format!("installed {version}"));
             let _ = app.sync_host_copies();
             app.replace_with_installed(&version);
             UpdateOutcome::Installed

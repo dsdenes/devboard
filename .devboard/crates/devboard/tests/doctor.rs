@@ -205,29 +205,41 @@ fn a_symlinked_harness_names_the_layout_check() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Writes one fixture journal for `root` from its JSONL records.
+fn fixture_journal(root: &Path, records: &[&str]) {
+    let state = root.join(".devboard/.tmp");
+    std::fs::create_dir_all(&state).unwrap();
+    let path = devboard::journal::journal_file(&state, root);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut text = String::new();
+    for record in records {
+        text.push_str(record);
+        text.push('\n');
+    }
+    std::fs::write(&path, text).unwrap();
+}
+
+fn update_failure(report: &devboard::cli_install::DoctorReport) -> Option<String> {
+    failures(report)
+        .into_iter()
+        .find(|failure| failure.starts_with("update: "))
+}
+
 #[test]
 fn a_recorded_update_failure_names_the_update_check() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let root = host("update").canonicalize().unwrap();
-    let state = root.join(".devboard/.tmp");
-    std::fs::create_dir_all(&state).unwrap();
-    let path = devboard::journal::journal_file(&state, &root);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(
-        &path,
-        concat!(
-            r#"{"ts":"2026-01-01T00:00:00.000Z","repo":"","port":0,"pid":1,"kind":"update","text":"installed"}"#,
-            "\n",
+    fixture_journal(
+        &root,
+        &[
+            r#"{"ts":"2026-01-01T00:00:00.000Z","repo":"","port":0,"pid":1,"kind":"update-ok","text":"installed 1.2.3"}"#,
             r#"{"ts":"2026-01-01T00:00:01.000Z","repo":"","port":0,"pid":1,"kind":"update-error","text":"checksum mismatch"}"#,
-            "\n",
-        ),
-    )
-    .unwrap();
+        ],
+    );
     let report = devboard::cli_install::doctor(Some(&root)).unwrap();
-    assert!(
-        failures(&report)
-            .iter()
-            .any(|failure| failure.starts_with("update: checksum mismatch")),
+    assert_eq!(
+        update_failure(&report).as_deref(),
+        Some("update: checksum mismatch"),
         "{:?}",
         report.failures
     );
@@ -268,7 +280,7 @@ fn an_update_failure_inside_a_rotated_journal_names_the_update_check() {
             "the live file holds no update record",
         )],
         &[
-            (900, 1, vec![journal_record("update", "installed 1.58.3")]),
+            (900, 1, vec![journal_record("update-ok", "installed 1.58.3")]),
             (
                 1_000,
                 1,
@@ -288,11 +300,11 @@ fn an_update_failure_inside_a_rotated_journal_names_the_update_check() {
 }
 
 #[test]
-fn a_later_update_in_the_live_journal_clears_a_rotated_failure() {
+fn a_later_success_record_in_the_live_journal_clears_a_rotated_failure() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let root = journal_host(
         "update-cleared",
-        &[journal_record("update", "installed 1.58.4")],
+        &[journal_record("update-ok", "installed 1.58.4")],
         &[(
             1_000,
             1,
@@ -329,6 +341,63 @@ fn a_host_with_no_journal_reports_no_update_failure() {
         "{:?}",
         report.failures
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_update_failure_with_no_later_record_still_fails() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let root = host("update-alone").canonicalize().unwrap();
+    fixture_journal(
+        &root,
+        &[
+            r#"{"ts":"2026-01-01T00:00:00.000Z","repo":"","port":0,"pid":1,"kind":"update-error","text":"update install failed: checksum mismatch"}"#,
+        ],
+    );
+    let report = devboard::cli_install::doctor(Some(&root)).unwrap();
+    assert_eq!(
+        update_failure(&report).as_deref(),
+        Some("update: update install failed: checksum mismatch"),
+        "{:?}",
+        report.failures
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_drift_note_does_not_clear_a_recorded_update_failure() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let root = host("update-drift").canonicalize().unwrap();
+    fixture_journal(
+        &root,
+        &[
+            r#"{"ts":"2026-01-01T00:00:00.000Z","repo":"","port":0,"pid":1,"kind":"update-error","text":"update install failed: checksum mismatch"}"#,
+            r#"{"ts":"2026-01-01T00:00:01.000Z","repo":"","port":0,"pid":1,"kind":"update","text":"AGENTS.md differs from the template"}"#,
+        ],
+    );
+    let report = devboard::cli_install::doctor(Some(&root)).unwrap();
+    assert_eq!(
+        update_failure(&report).as_deref(),
+        Some("update: update install failed: checksum mismatch"),
+        "{:?}",
+        report.failures
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_explicit_success_record_clears_a_recorded_update_failure() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let root = host("update-success").canonicalize().unwrap();
+    fixture_journal(
+        &root,
+        &[
+            r#"{"ts":"2026-01-01T00:00:00.000Z","repo":"","port":0,"pid":1,"kind":"update-error","text":"update install failed: checksum mismatch"}"#,
+            r#"{"ts":"2026-01-01T00:00:01.000Z","repo":"","port":0,"pid":1,"kind":"update-ok","text":"installed 1.2.4"}"#,
+        ],
+    );
+    let report = devboard::cli_install::doctor(Some(&root)).unwrap();
+    assert_eq!(update_failure(&report), None, "{:?}", report.failures);
     let _ = std::fs::remove_dir_all(&root);
 }
 

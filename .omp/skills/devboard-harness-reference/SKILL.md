@@ -743,7 +743,10 @@ and leaves one dashboard serving.
 installed version and staleness, the running dashboard's pid and port, the `.devboard` and `.omp`
 layout, and the last update failure; it exits nonzero and names the failing check, while an
 `AGENTS.md` differing from the template or a git-tracked payload file is reported as drift
-without failing the check.
+without failing the check. The journal keeps that failure until an explicit `update-ok` record
+clears it — an install that wrote a version beside the process, or an upgrade the process started
+on. The informational `update` notes a host sync journals, such as an `AGENTS.md` drift line,
+never clear it: a host whose install failed reads `update: …` until an update really completes.
 
 On a host that carries a harness of its own — a source checkout's `.devboard/Cargo.toml`, an
 installed `.devboard/bin/devboard`, or a built `target/release|debug/devboard` — doctor also runs
@@ -3958,8 +3961,13 @@ from those headers and parses only the matching file, so one read does not cost 
   again by the next call instead of failing this client for its lifetime.
 - `verification_run` runs only `test`, `check`, `build`, `typecheck`, or a `verify:<name>` present
   in `.devboard/package.json`, with `.devboard` as cwd, an optional bounded list of existing test
-  paths, a 900-second deadline, and at most 16 KiB of captured output. It writes the check's complete
-  output to a log unique to that invocation and returns that repository-relative path as `log`, then
+  paths, a 900-second deadline, and at most 16 KiB of captured output. A request that names
+  `worktree` runs the check in that `<repo>/.worktree/<name>` worktree's own `.devboard`, whose
+  `package.json`, paths, and cwd are the ones the check reads; the name is confined to the
+  repository's `.worktree` directory, and a name that escapes it, does not exist, or carries no
+  `.devboard` is refused. Without `worktree` the check runs the resolved `.devboard`, which is the
+  integration checkout's. It writes the check's complete output to a log unique to that invocation
+  and returns that repository-relative path as `log`, then
   publishes the same complete output to `<stateDir>/<check>.log` when the run settles, so two
   concurrent runs never unlink each other's evidence and the 16 KiB `output` bound never shortens it.
   The deadline covers the output reads too and reaps the check's process group, so a descendant that

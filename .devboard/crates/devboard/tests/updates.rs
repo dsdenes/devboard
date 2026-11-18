@@ -582,6 +582,19 @@ async fn a_published_dashboard_installs_and_replaces_without_a_bin_prefix() {
         !repo.join(".devboard/bin/devboard").exists(),
         "the checkout's installed prefix is never populated"
     );
+    let journal = std::fs::read_to_string(devboard::journal::journal_file(
+        &repo.join(".devboard/.tmp"),
+        &repo,
+    ))
+    .expect("a journal record");
+    assert!(
+        journal.contains(r#""kind":"update-ok""#),
+        "a completed install is journaled as an explicit success: {journal}"
+    );
+    assert!(
+        journal.contains("installed 1.3.0"),
+        "the success record names the installed version: {journal}"
+    );
     let state = app.version_state();
     assert_eq!(state["running"], "1.2.3");
     assert_eq!(state["installed"], "1.3.0");
