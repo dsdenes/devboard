@@ -1638,18 +1638,40 @@ fn compare_tree(
             }
         }
     }
+    let expected_dirs = expected_dirs(expected_set.iter().copied());
     let mut actual = Vec::new();
-    collect_entries(root, "", &mut actual)?;
-    for relative in actual {
-        if !expected_set.contains(relative.as_str()) {
+    walk_entries(root, "", &mut actual)?;
+    for (relative, _) in actual {
+        if !expected_set.contains(relative.as_str()) && !expected_dirs.contains(&relative) {
             failures.push(format!("{label}/{relative} is not shipped by the package"));
         }
     }
     Ok(())
 }
 
-/// Every non-directory entry below `root`, as `/`-joined relative paths.
-fn collect_entries(root: &Path, prefix: &str, out: &mut Vec<String>) -> Result<()> {
+/// The containers an expected file list needs: every parent component of
+/// every file, as `/`-joined relative paths. `install` and `doctor` share it,
+/// so an entry the package does not ship is the same mismatch in both.
+fn expected_dirs<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+    let mut dirs = BTreeSet::new();
+    for relative in files {
+        let mut parts: Vec<&str> = relative.split('/').collect();
+        parts.pop();
+        let mut accumulated = String::new();
+        for part in parts {
+            if !accumulated.is_empty() {
+                accumulated.push('/');
+            }
+            accumulated.push_str(part);
+            dirs.insert(accumulated.clone());
+        }
+    }
+    dirs
+}
+
+/// Every entry below `root` as a `/`-joined relative path and whether it is a
+/// directory.
+fn walk_entries(root: &Path, prefix: &str, out: &mut Vec<(String, bool)>) -> Result<()> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -1668,12 +1690,25 @@ fn collect_entries(root: &Path, prefix: &str, out: &mut Vec<String>) -> Result<(
         let file_type = entry
             .file_type()
             .with_context(|| format!("doctor: probing {}", entry.path().display()))?;
-        if file_type.is_dir() {
-            collect_entries(&entry.path(), &relative, out)?;
-            continue;
+        let is_dir = file_type.is_dir();
+        out.push((relative.clone(), is_dir));
+        if is_dir {
+            walk_entries(&entry.path(), &relative, out)?;
         }
-        out.push(relative);
     }
+    Ok(())
+}
+
+/// Every non-directory entry below `root`, as `/`-joined relative paths.
+fn collect_entries(root: &Path, prefix: &str, out: &mut Vec<String>) -> Result<()> {
+    let mut entries = Vec::new();
+    walk_entries(root, prefix, &mut entries)?;
+    out.extend(
+        entries
+            .into_iter()
+            .filter(|(_, is_dir)| !is_dir)
+            .map(|(relative, _)| relative),
+    );
     Ok(())
 }
 
@@ -1689,20 +1724,13 @@ fn skill_matches(skill: &ShippedSkill, destination: &Path) -> Result<bool> {
         Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Ok(false),
         Ok(_) => {}
     }
-    let mut files: BTreeSet<&str> = BTreeSet::new();
-    let mut dirs: BTreeSet<String> = BTreeSet::new();
+    let files: BTreeSet<&str> = skill
+        .files
+        .iter()
+        .map(|(relative, _)| relative.as_str())
+        .collect();
+    let dirs = expected_dirs(files.iter().copied());
     for (relative, contents) in &skill.files {
-        files.insert(relative.as_str());
-        let mut parts: Vec<&str> = relative.split('/').collect();
-        parts.pop();
-        let mut accumulated = String::new();
-        for part in parts {
-            if !accumulated.is_empty() {
-                accumulated.push('/');
-            }
-            accumulated.push_str(part);
-            dirs.insert(accumulated.clone());
-        }
         let target = destination.join(relative.as_str());
         match fs::symlink_metadata(&target) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),

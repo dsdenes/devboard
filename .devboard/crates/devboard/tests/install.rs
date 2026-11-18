@@ -317,6 +317,42 @@ fn doctor_probes_the_skills_container_that_install_replaces() {
 }
 
 #[test]
+fn doctor_fails_an_extra_directory_inside_a_managed_skill() {
+    let scratch = Scratch::new("doctor-skill-dir");
+    let host = scratch.host();
+    cli_install::install(Some(host), false).unwrap();
+    // A clean tree passes, so a directory holding a shipped file (every shipped
+    // skill's `references/`, for example) is never reported as an extra entry.
+    assert!(doctor(host).unwrap().ok());
+
+    // `install` compares directories too: this one makes `skill_matches` fail,
+    // so install deletes and rewrites the whole skill. Doctor must report the
+    // same tree instead of passing a host the next install replaces.
+    let name = cli_install::managed_skill_names()[0].clone();
+    let empty = host.join(".omp/skills").join(&name).join("empty");
+    fs::create_dir(&empty).unwrap();
+    let report = doctor(host).unwrap();
+    assert!(!report.ok());
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|failure| failure
+                == &format!(".omp/skills/{name}/empty is not shipped by the package")),
+        "{:?}",
+        report.failures
+    );
+
+    cli_install::install(Some(host), false).unwrap();
+    assert!(
+        !empty.exists(),
+        "install removes the directory it does not ship"
+    );
+    let report = doctor(host).unwrap();
+    assert!(report.ok(), "{:?}", report.failures);
+}
+
+#[test]
 fn install_restores_a_tracked_package_owned_skill() {
     let scratch = Scratch::new("tracked-marked-skill");
     let host = scratch.host();
