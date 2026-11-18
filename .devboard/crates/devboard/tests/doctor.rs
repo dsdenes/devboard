@@ -280,7 +280,11 @@ fn an_update_failure_inside_a_rotated_journal_names_the_update_check() {
             "the live file holds no update record",
         )],
         &[
-            (900, 1, vec![journal_record("update-ok", "installed 1.58.3")]),
+            (
+                900,
+                1,
+                vec![journal_record("update-ok", "installed 1.58.3")],
+            ),
             (
                 1_000,
                 1,
