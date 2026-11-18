@@ -321,6 +321,32 @@ test("an empty history renders the loading state without inventing a value", () 
   expect(container.textContent ?? "").toContain("Loading the complexity history…");
 });
 
+test("a recorded history whose newest detail was dropped names its dates, not emptiness", () => {
+  complexity.complexity = {
+    points: [
+      { date: "2026-11-01", recordedAt: "2026-11-01T00:00:00.000Z", project: EARLIER },
+      { date: "2026-11-02", recordedAt: "2026-11-02T00:00:00.000Z", project: LATEST },
+    ],
+    latest: null,
+  };
+  complexity.complexityStatus = "recorded";
+
+  const { container } = render(DevboardComplexity);
+  const summary = container.querySelector('[data-testid="complexity-summary"]');
+  const header = summary?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+
+  expect(header).toContain("2 recorded dates");
+  expect(header).toContain("newest detail unreadable");
+  expect(container.textContent ?? "").not.toContain("No snapshot recorded yet");
+  expect(container.querySelectorAll('[data-testid="complexity-series"]')).toHaveLength(8);
+
+  const emptyCell = container.querySelector(
+    '[data-testid="complexity-file-table"] tbody td.empty',
+  );
+  expect(emptyCell?.textContent?.trim()).toBe("The newest snapshot's detail could not be read.");
+  expect(container.textContent ?? "").not.toContain("No snapshot has been recorded yet.");
+});
+
 test("a loaded frame with no snapshot says the history recorded none", () => {
   complexity.handleEvent({ type: "complexityState", state: { snapshots: [], latest: null } });
 

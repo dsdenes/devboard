@@ -116,6 +116,10 @@ export type ComplexityStatus = "loading" | "recorded" | "empty" | "unreadable";
  * point or file row is dropped rather than charted with a value the server
  * never measured; a frame that keeps no point at all is `unreadable`, so a
  * producer-side schema change is never reported as an empty history.
+ *
+ * A `recorded` view keeps `latest: null` when only the newest snapshot's detail
+ * failed validation: the history it charts is real, so the page names the dates
+ * it recorded instead of claiming none was.
  */
 export type ComplexityFrame =
   | { status: "recorded"; view: ComplexityView }

@@ -101,7 +101,9 @@
 
   /**
    * The line an empty history or file table shows for the state the last frame
-   * left: a frame that could not be read never claims the history is empty.
+   * left: a frame that could not be read never claims the history is empty, and
+   * a recorded history names the newest detail it could not use instead of
+   * claiming no snapshot exists.
    */
   function emptyMessage(): string {
     switch (complexity.complexityStatus) {
@@ -110,6 +112,9 @@
       case "loading":
         return "Loading the complexity history…";
       case "recorded":
+        return latest === null
+          ? "The newest snapshot's detail could not be read."
+          : "The newest snapshot analyzed no files.";
       case "empty":
         return "No snapshot has been recorded yet.";
     }
@@ -209,6 +214,9 @@
           {points.length === 1 ? "recorded date" : "recorded dates"}
         {:else if complexity.complexityStatus === "unreadable"}
           Complexity history unreadable
+        {:else if points.length > 0}
+          {points.length}
+          {points.length === 1 ? "recorded date" : "recorded dates"} · newest detail unreadable
         {:else}
           No snapshot recorded yet
         {/if}
