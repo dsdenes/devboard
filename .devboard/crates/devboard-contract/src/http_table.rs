@@ -248,6 +248,24 @@ pub fn cases() -> Vec<Case> {
             false,
         ),
         row(
+            "report-record-get",
+            Method::GET,
+            "/reports/1",
+            HeaderSpec::None,
+            404,
+            None,
+            false,
+        ),
+        row(
+            "report-record-method",
+            Method::POST,
+            "/reports/1",
+            HeaderSpec::None,
+            405,
+            Some("GET"),
+            false,
+        ),
+        row(
             "feedback-gone",
             Method::GET,
             "/feedback",
@@ -440,12 +458,14 @@ pub fn cases() -> Vec<Case> {
     // The hand-written rows whose answer is the served checkout's own
     // document, and those whose answer names the fixture installation: the
     // records the served dashboard lists, the goal it serves, the static
-    // bundle it was built with, the flow and agent-run state it holds, and
-    // whether it configured harness reporting.
+    // bundle it was built with, the flow and agent-run state it holds, the
+    // report records it holds, and whether it configured harness reporting.
     for case in &mut rows {
         case.live = match case.name {
             "records-get" => Live::RecordsDocument,
             "reports-disabled"
+            | "report-record-get"
+            | "report-record-method"
             | "static-document"
             | "flows-get"
             | "flows-get-restoring"

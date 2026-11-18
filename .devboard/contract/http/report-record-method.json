@@ -1,0 +1,12 @@
+{
+  "name": "report-record-method",
+  "method": "POST",
+  "path": "/reports/1",
+  "status": 405,
+  "body": {
+    "type": "about:blank",
+    "title": "Method Not Allowed",
+    "status": 405,
+    "detail": "This endpoint accepts GET only."
+  }
+}

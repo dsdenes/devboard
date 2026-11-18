@@ -1,0 +1,12 @@
+{
+  "name": "report-record-get",
+  "method": "GET",
+  "path": "/reports/1",
+  "status": 404,
+  "body": {
+    "type": "about:blank",
+    "title": "Not Found",
+    "status": 404,
+    "detail": "The requested report was not found."
+  }
+}
