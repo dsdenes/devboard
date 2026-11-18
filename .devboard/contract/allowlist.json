@@ -142,6 +142,26 @@
       "reason": "the active agent count, available memory, and slice figures are live host facts"
     },
     {
+      "name": "maxAgentPeers",
+      "at": "saved",
+      "reason": "the saved budget is derived from the recording host's CPU count"
+    },
+    {
+      "name": "memoryHighMb",
+      "at": "saved",
+      "reason": "the saved budget is derived from the recording host's memory total"
+    },
+    {
+      "name": "memoryMaxMb",
+      "at": "saved",
+      "reason": "the saved budget is derived from the recording host's memory total"
+    },
+    {
+      "name": "memoryReserveMb",
+      "at": "saved",
+      "reason": "the saved budget is derived from the recording host's memory total"
+    },
+    {
       "name": "asOf",
       "reason": "the instant a snapshot observed the family, which differs per run"
     }

@@ -9,10 +9,10 @@
         "type": "resourcesState",
         "state": {
           "saved": {
-            "maxAgentPeers": 8,
-            "memoryHighMb": 57880,
-            "memoryMaxMb": 72351,
-            "memoryReserveMb": 24117
+            "maxAgentPeers": 0,
+            "memoryHighMb": 0,
+            "memoryMaxMb": 0,
+            "memoryReserveMb": 0
           },
           "settingsError": null,
           "memoryError": null,
