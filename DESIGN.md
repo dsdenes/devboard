@@ -586,17 +586,21 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   boundary value: `mono-small` type, `background` fill, 1px `border-subtle` outline, 3px radius,
   2px 6px padding. A runnable command carries a `$` prompt; a path does not. No surface may draw
   a second inline-code style.
-- **Running agent row** (`.issues-agent-row`) — one button row in the Issues overview's running
-  agent list: a 44px mono issue-number column, the issue title on one line with ellipsis and the
-  full title as its tooltip, and a right-aligned meta group. The meta group carries the elapsed run
-  time in `mono-small`, tabular, `muted-foreground` with the start clock in its tooltip, and a
-  `needs answer` warning badge only while the agent is waiting on a question. Rows are 28px tall
-  with 6px 10px padding, separated by a `border-subtle` rule; hover takes `row-hover`, and the
-  selected row takes `accent-surface` with a 2px `accent` left edge and an `accent` issue number,
-  marked by `data-current="true"` on the row. The row itself is layout only: the button that
-  selects the agent carries `aria-current="true"` while its row is the one the output pane shows,
-  so the focusable control, never the surrounding `div`, announces the selection. The per-row
-  state word is omitted because the panel is the running list, so color never repeats the header.
+- **Running agent row** (`.issues-agent-row`) — one grid row in the Issues overview's running
+  agent list, carrying three controls in DOM order: a 44px mono issue-number tracker link, the
+  select button that fills the rest of the strip, and a separate close control after it. The link
+  exists because the Focus page renders no issue link, so the number is the only route from a
+  running agent to its tracker issue. The select button holds the issue title on one line with
+  ellipsis and the full title as its tooltip, and a right-aligned meta group. The meta group
+  carries the elapsed run time in `mono-small`, tabular, `muted-foreground` with the start clock
+  in its tooltip, and a `needs answer` warning badge only while the agent is waiting on a
+  question. Rows are 28px tall with 6px 10px padding, separated by a `border-subtle` rule; hover
+  takes `row-hover`, and the selected row takes `accent-surface` with a 2px `accent` left edge and
+  an `accent` issue number, marked by `data-current="true"` on the row. The row itself is layout
+  only: the button that selects the agent carries `aria-current="true"` while its row is the one
+  the output pane shows, so the focusable control, never the surrounding `div`, announces the
+  selection. The per-row state word is omitted because the panel is the running list, so color
+  never repeats the header.
 - **Running agent close control** (`.issues-agent-row__close`) — the quiet destructive control
   beside a running-agent row: 24px tall, 11px text word `Close`, transparent fill, a
   `border-subtle` outline, 4px radius, `muted-foreground` until its row is pointed at. Its own
