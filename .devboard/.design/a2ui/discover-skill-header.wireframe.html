@@ -21,46 +21,83 @@
         display: flex;
         gap: 12px;
         justify-content: space-between;
-        min-height: 30px;
-        padding: 4px 8px;
+        min-height: 44px;
+        padding: 0 12px;
       }
       .identity { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 600; }
-      .actions { align-items: center; display: flex; gap: 8px; }
-      .state { color: #666; font-size: 11px; white-space: nowrap; }
-      .button {
-        border: 1px solid #888;
-        border-radius: 4px;
-        font-size: 12px;
-        padding: 4px 10px;
+      .identity .file { color: #777; font-weight: 400; }
+      .state {
+        align-items: center;
+        border-radius: 999px;
+        display: inline-flex;
+        flex: 0 0 auto;
+        font-size: 11px;
+        font-weight: 600;
+        gap: 2px;
+        padding: 2px 8px;
+        white-space: nowrap;
       }
-      .button--quiet { background: #eee; color: #555; }
-      .body { min-height: 220px; padding: 12px; }
-      .line { background: #eee; height: 10px; margin: 0 0 8px; }
-      .line--short { width: 62%; }
+      .state--success { background: #e5f3e8; color: #256b3a; }
+      .dot { background: currentColor; border-radius: 999px; height: 6px; width: 6px; }
+      .body { min-height: 260px; padding: 12px; }
+      .body pre {
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+        line-height: 1.45;
+        margin: 0;
+        white-space: pre;
+      }
       .note { color: #555; font-size: 12px; margin-top: 16px; }
+      .annotations { color: #444; font-size: 12px; margin: 16px 0 0; padding-left: 18px; }
+      .annotations li { margin: 0 0 6px; }
+      code { font-size: 11px; }
     </style>
   </head>
   <body>
     <main class="page">
       <h1 class="title">Naming Conventions</h1>
-      <section class="panel" aria-label="Editor">
+      <section class="panel" aria-label="Skill file">
         <div class="row">
-          <span class="identity">discover-naming-conventions/SKILL.md</span>
-          <div class="actions">
-            <span class="state">No unsaved changes</span>
-            <span class="button button--quiet">Save</span>
-          </div>
+          <span class="identity"
+            >discover-naming-conventions<span class="file">/SKILL.md</span></span
+          >
+          <span class="state state--success"
+            ><span class="dot" aria-hidden="true"></span>generated</span
+          >
         </div>
-        <div class="body" aria-label="Markdown editor">
-          <div class="line"></div>
-          <div class="line line--short"></div>
-          <div class="line"></div>
+        <div class="body">
+          <pre aria-label="discover-naming-conventions skill text"># Naming conventions
+
+- Name domain types after the grounded glossary labels.</pre>
         </div>
       </section>
       <p class="note">
-        Structural wireframe. Identity leads, the draft state qualifies the action, and the action
-        trails on one 30px row. The header wraps the action group to a second row before clipping.
+        Structural wireframe. Read-only: the header row carries identity leading and one state on
+        the trailing edge, and the body is the skill file's text.
       </p>
+      <ul class="annotations">
+        <li>
+          <code>region_header</code> — one 44px <code>surface-raised</code> band; it holds no
+          action group, so the row never wraps.
+        </li>
+        <li>
+          <code>region_identity</code> — mono chip <code>&lt;skill&gt;/SKILL.md</code>; it
+          ellipsizes first and keeps the full path in its <code>title</code>.
+        </li>
+        <li>
+          <code>region_state</code> — a 6px dot plus one word: <code>Not generated yet</code>
+          muted, <code>generated</code> success, <code>edited</code> warning, and
+          <code>Live file missing</code> error.
+        </li>
+        <li>
+          <code>region_body</code> — read-only <code>&lt;pre&gt;</code> of the live file; a missing
+          live file shows the generated baseline, and <code>pending</code> replaces the body with
+          <code
+            >No Discover agent has generated this file yet. Start the agent above to create
+            it.</code
+          >
+        </li>
+      </ul>
     </main>
   </body>
 </html>
