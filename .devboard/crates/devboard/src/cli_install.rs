@@ -1575,31 +1575,11 @@ fn doctor_dashboard(host: &Path, report: &mut DoctorReport) {
 }
 
 /// The most recent update outcome in this host's journal. A trailing failure
-/// fails doctor; a later success clears it.
+/// fails doctor; a later success clears it. The live journal rotates aside past
+/// its size bound, so the newest record may sit in a rotated file.
 fn doctor_update_failure(host: &Path, report: &mut DoctorReport) {
     let state_dir = host.join(".devboard").join(".tmp");
-    let path = crate::journal::journal_file(&state_dir, host);
-    let Ok(text) = fs::read_to_string(&path) else {
-        return;
-    };
-    let mut last: Option<String> = None;
-    for line in text.lines() {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        match value.get("kind").and_then(|value| value.as_str()) {
-            Some("update") => last = Some("update".to_string()),
-            Some("update-error") => {
-                last = value
-                    .get("text")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string)
-                    .or_else(|| Some("update-error".to_string()));
-            }
-            _ => {}
-        }
-    }
-    if let Some(failure) = last.filter(|text| text != "update") {
+    if let Some(failure) = crate::journal::last_update_failure(&state_dir, host) {
         report.failures.push(format!("update: {failure}"));
     }
 }

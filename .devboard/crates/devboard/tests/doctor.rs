@@ -234,6 +234,104 @@ fn a_recorded_update_failure_names_the_update_check() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A journal record line of one kind.
+fn journal_record(kind: &str, text: &str) -> String {
+    format!(
+        r#"{{"ts":"2026-01-01T00:00:00.000Z","repo":"","port":0,"pid":1,"kind":"{kind}","text":"{text}"}}"#
+    )
+}
+
+/// One host whose journal holds `live` records, and one rotated file per
+/// `(stamp, counter, records)` entry, named by the journal's own rotation rule.
+fn journal_host(label: &str, live: &[String], rotated: &[(u128, u64, Vec<String>)]) -> PathBuf {
+    let root = host(label).canonicalize().unwrap();
+    let state = root.join(".devboard/.tmp");
+    let path = devboard::journal::journal_file(&state, &root);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    if !live.is_empty() {
+        std::fs::write(&path, format!("{}\n", live.join("\n"))).unwrap();
+    }
+    for (stamp, rotation, records) in rotated {
+        let aside = devboard::journal::rotated_journal_file(&path, *stamp, *rotation);
+        std::fs::write(&aside, format!("{}\n", records.join("\n"))).unwrap();
+    }
+    root
+}
+
+#[test]
+fn an_update_failure_inside_a_rotated_journal_names_the_update_check() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let root = journal_host(
+        "update-rotated",
+        &[journal_record(
+            "activity",
+            "the live file holds no update record",
+        )],
+        &[
+            (900, 1, vec![journal_record("update", "installed 1.58.3")]),
+            (
+                1_000,
+                1,
+                vec![journal_record("update-error", "checksum mismatch")],
+            ),
+        ],
+    );
+    let report = devboard::cli_install::doctor(Some(&root)).unwrap();
+    assert!(
+        failures(&report)
+            .iter()
+            .any(|failure| failure.starts_with("update: checksum mismatch")),
+        "{:?}",
+        report.failures
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_later_update_in_the_live_journal_clears_a_rotated_failure() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let root = journal_host(
+        "update-cleared",
+        &[journal_record("update", "installed 1.58.4")],
+        &[(
+            1_000,
+            1,
+            vec![journal_record("update-error", "checksum mismatch")],
+        )],
+    );
+    let report = devboard::cli_install::doctor(Some(&root)).unwrap();
+    assert!(
+        !failures(&report)
+            .iter()
+            .any(|failure| failure.starts_with("update:")),
+        "{:?}",
+        report.failures
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_host_with_no_journal_reports_no_update_failure() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let root = journal_host("update-absent", &[], &[]);
+    let journal = root.join(".devboard/.tmp/journal");
+    match std::fs::remove_dir_all(&journal) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("the fixture journal is removable: {error}"),
+    }
+    assert!(!journal.exists());
+    let report = devboard::cli_install::doctor(Some(&root)).unwrap();
+    assert!(
+        !failures(&report)
+            .iter()
+            .any(|failure| failure.starts_with("update:")),
+        "{:?}",
+        report.failures
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_tracked_package_file_differs_as_drift_not_failure() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());

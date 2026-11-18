@@ -72,6 +72,82 @@ pub fn journal_file(state_dir: &Path, repo_dir: &Path) -> PathBuf {
         .join(format!("{}.jsonl", repo_key(repo_dir)))
 }
 
+/// A rotated journal path: the live file's name with its extension replaced by
+/// `jsonl.<stamp>-<rotation>`, so rotation order survives in the name alone.
+pub fn rotated_journal_file(live: &Path, stamp: u128, rotation: u64) -> PathBuf {
+    live.with_extension(format!("jsonl.{stamp}-{rotation}"))
+}
+
+/// One project's journal files, newest first: the live file, then its rotated
+/// siblings from the newest rotation stamp down.
+///
+/// A rotated file is named by the millisecond stamp and counter of the rotation
+/// that produced it, so name order is write order even when a copy resets the
+/// files' modification times. A directory that cannot be read yields the live
+/// path alone.
+pub fn journal_files_newest_first(state_dir: &Path, repo_dir: &Path) -> Vec<PathBuf> {
+    let live = journal_file(state_dir, repo_dir);
+    let mut files = vec![live.clone()];
+    let (Some(directory), Some(base)) = (live.parent(), live.file_name()) else {
+        return files;
+    };
+    let prefix = format!("{}.", base.to_string_lossy());
+    let Ok(entries) = fs::read_dir(directory) else {
+        return files;
+    };
+    let mut rotated: Vec<(u128, u64, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(suffix) = name.strip_prefix(prefix.as_str()) else {
+            continue;
+        };
+        let Some((stamp, rotation)) = suffix.split_once('-') else {
+            continue;
+        };
+        let (Ok(stamp), Ok(rotation)) = (stamp.parse::<u128>(), rotation.parse::<u64>()) else {
+            continue;
+        };
+        rotated.push((stamp, rotation, entry.path()));
+    }
+    rotated.sort_by(|left, right| right.0.cmp(&left.0).then(right.1.cmp(&left.1)));
+    files.extend(rotated.into_iter().map(|(_, _, path)| path));
+    files
+}
+
+/// The newest update outcome this project's journal records, across the live
+/// file and its rotated siblings: `Some(text)` for a trailing failure and
+/// `None` when the newest record is a success or no file records an update.
+/// The first file, newest first, that carries an update record decides.
+pub fn last_update_failure(state_dir: &Path, repo_dir: &Path) -> Option<String> {
+    for path in journal_files_newest_first(state_dir, repo_dir) {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let mut outcome: Option<Option<String>> = None;
+        for line in text.lines() {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            match value.get("kind").and_then(|value| value.as_str()) {
+                Some("update") => outcome = Some(None),
+                Some("update-error") => {
+                    let detail = value
+                        .get("text")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("update-error")
+                        .to_string();
+                    outcome = Some(Some(detail));
+                }
+                _ => {}
+            }
+        }
+        if let Some(outcome) = outcome {
+            return outcome;
+        }
+    }
+    None
+}
+
 /// A JSONL line for one record: the record's text is bounded to 2000 chars.
 pub fn journal_line(
     timestamp: &str,
@@ -194,9 +270,7 @@ impl Journal {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_millis())
             .unwrap_or(0);
-        let aside = self
-            .path
-            .with_extension(format!("jsonl.{stamp}-{rotation}"));
+        let aside = rotated_journal_file(&self.path, stamp, rotation);
         if let Err(error) = fs::rename(&self.path, &aside) {
             if error.kind() != std::io::ErrorKind::NotFound {
                 return;
@@ -235,5 +309,47 @@ mod tests {
             repo_key(Path::new("/checkout/./sub/../repo")),
             repo_key(Path::new("/checkout/repo"))
         );
+    }
+
+    #[test]
+    fn the_journal_list_starts_at_the_live_file_and_runs_by_rotation_stamp() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.test-tmp")
+            .join(format!("journal-order-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let repo = Path::new("/checkout/repo");
+        let live = journal_file(&root, repo);
+        fs::create_dir_all(live.parent().expect("the journal directory"))
+            .expect("the journal directory");
+        fs::write(&live, "").expect("the live journal");
+        fs::write(journal_file(&root, Path::new("/checkout/other")), "")
+            .expect("another project's journal");
+        for (stamp, rotation) in [(900u128, 1u64), (1_000, 1), (1_000, 2)] {
+            fs::write(rotated_journal_file(&live, stamp, rotation), "").expect("a rotated journal");
+        }
+        assert_eq!(
+            journal_files_newest_first(&root, repo),
+            vec![
+                live.clone(),
+                rotated_journal_file(&live, 1_000, 2),
+                rotated_journal_file(&live, 1_000, 1),
+                rotated_journal_file(&live, 900, 1),
+            ]
+        );
+        fs::write(
+            rotated_journal_file(&live, 1_000, 2),
+            journal_line("", repo, 0, 1, "update-error", "checksum mismatch", None),
+        )
+        .expect("the newest record");
+        fs::write(
+            rotated_journal_file(&live, 900, 1),
+            journal_line("", repo, 0, 1, "update", "installed", None),
+        )
+        .expect("an older record");
+        assert_eq!(
+            last_update_failure(&root, repo),
+            Some("checksum mismatch".to_string())
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }
