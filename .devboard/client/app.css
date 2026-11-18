@@ -2451,13 +2451,15 @@ a.code-chip--link:focus-visible {
 }
 
 .discover-search {
-  flex: 1 1 200px;
-  max-width: 240px;
+  flex: 1 1 240px;
+  max-width: none;
   width: 100%;
 }
 
-/* One filter toolbar: a search field, a state switch, and a valued floor. */
+/* One filter toolbar: a search field that takes the room it needs, then the
+   state switch and the valued floor held to the trailing edge. */
 .discover-glossary-controls {
+  align-items: center;
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -2472,7 +2474,8 @@ a.code-chip--link:focus-visible {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+  margin-left: auto;
 }
 
 .discover-glossary-divider {
@@ -2573,16 +2576,88 @@ a.code-chip--link:focus-visible {
 }
 
 .discover-examples {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  gap: 2px 4px;
+  gap: 4px;
 }
 
-.discover-examples__item {
-  align-items: baseline;
-  display: inline-flex;
+.discover-examples__more {
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  padding: 2px 2px 2px 0;
+}
+
+/* The Glossary page: a capped content measure so a definition reads as prose
+   instead of a 1000px line, and a card per bounded context that tiles two-up
+   once the workspace is wide enough. */
+.discover-glossary {
+  max-width: 1560px;
+  width: 100%;
+}
+
+.discover-glossary__list {
+  align-items: start;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 700px), 1fr));
+}
+
+.discover-glossary .table-wrap td {
+  padding-bottom: 6px;
+  padding-top: 6px;
+  vertical-align: top;
+}
+
+.discover-term__name {
+  font-weight: 600;
+}
+
+/* What the term means here: the definition, then the code that uses it. */
+.discover-term__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.discover-term__definition {
+  display: block;
+  line-height: 1.45;
+  max-width: 68ch;
+}
+
+/* A score reads as a rank: its number, then a track sized against 0–100. */
+.discover-score {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.discover-score__value {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.discover-score__track {
+  background: var(--background);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  flex: 1 1 auto;
+  height: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.discover-score__fill {
+  background: var(--accent);
+  display: block;
+  height: 100%;
 }
 
 .discover-skill {

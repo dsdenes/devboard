@@ -107,3 +107,63 @@
 - Not run: no OpenUI primitive or DTCG token changed, so no Storybook story or catalog entry was
   required.
 - Verdict: pass.
+
+## Glossary page revision (issue #2217)
+
+- Element: `#workspace-discover > div.mode-body.discover-body` on the Glossary page
+  (`data-testid="discover-panel"`, `data-tab="glossary"`). Structure and information decisions:
+  `glossary-revision.md`.
+- Branch: `issue-2217`, cut from `origin/main` at `ce6bbfec`.
+- Environment limit: the `verification_run` MCP tool answered
+  `Error: {"error": "No such file or directory (os error 2)"}` for
+  `{"check": "typecheck", "worktree": "issue-2217"}` — the dashboard process has no `bun` on its
+  `PATH`. Every check therefore ran with the repository's own binary,
+  `.devboard/.tmp/bun/bin/bun`, from `.devboard` in the worktree. The tool's `build`, `check`, and
+  `test` paths could not be used at all.
+- Commands run (each its own invocation, from `.devboard` in the worktree):
+  - `bun install --frozen-lockfile` — 206 packages.
+  - `bun run check` — `0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS`.
+  - `bun run build` — client bundle rebuilt and embedded into `crates/devboard/assets`.
+  - `bun run test:client` — 857 pass, 0 fail, 116 files.
+  - `bun test client/lib/components/DiscoverWorkspace.test.ts` — 25 pass, 0 fail.
+- Validation dashboard: the released binary served the worktree `dist` on port 8137 with
+  `REPO_DIR`/`ADRS_DIR`/`GOAL_FILE` pointing at a fixture host under `.devboard/.tmp/validation/`.
+  The fixture carried copies of `adrs/`, `.omp/discover/`, `AGENTS.md`, `DESIGN.md`, and the Rust
+  and client sources so the usage scan produced identifiers; the fixture is its own git repository
+  because the scan reads `git ls-files`. A second dashboard on the canonical checkout is refused by
+  the single-dashboard guard (`another dashboard already serves /home/ds/devboard`).
+- Viewports and states captured:
+  - shipped page, 2101×1017 dark — `before-2217-glossary-2101-dark.webp`;
+  - redesigned page, 2101×1017 dark — `after-2217-glossary-2101-dark.webp`;
+  - redesigned page, 2101×1017 light — `after-2217-glossary-2101-light.webp`;
+  - redesigned page, 1440×900 dark (one card per row) — `after-2217-glossary-1440-dark.webp`;
+  - filtered-empty after a search with no match — `after-2217-glossary-filtered-empty.webp`.
+- Measurements, 2101×1017 (1.25 device scale):
+  - shipped: table 1702px, definition column 1148px, usage a 240px column at the right edge,
+    filter search capped at 240px inside a 1704px toolbar, context panels 24px apart;
+  - redesigned: page capped at 1560px, two cards of 772px per row, definition column 412px of
+    which the text measures 396px, score track 90px filled in proportion (88 → 78px), context
+    cards 12px apart, one card per row at 1440×900 (definition 467px), no horizontal overflow at
+    either width.
+- States exercised in the browser: published glossary, 54 rows over 6 contexts, 33 rows with usage
+  chips, at most 3 chips plus a `+N` marker per row; search with no match; light theme; one-column
+  layout. Empty, termless, all-invalidated, and unscored states keep their shipped markup and copy
+  and are covered by `DiscoverWorkspace.test.ts` instead of a browser run, because the fixture
+  cannot publish an unscored glossary without rewriting the crawl's artifacts.
+- Console and network: no page error and no failed request during the final captures
+  (`tab.errors()` empty after `clearConsole`).
+- Findings and fixes during validation:
+  - The first fixture produced no usage data: a fixture inside the checkout makes `git ls-files`
+    answer with the outer repository's paths, so every read missed. Initializing the fixture as its
+    own repository fixed it; the product code is unaffected.
+  - Rows with eight usage identifiers grew to 126px and buried the definition under a chip wall.
+    The row now names its three most-referenced identifiers and counts the rest (`+N`, full list in
+    the `title`).
+- Accessibility: the score number is the visible value and the track is `aria-hidden`; the `+N`
+  marker carries the remaining identifiers in `title`; chips remain `code`; the toolbar keeps its
+  labelled search, switch, and slider; the card headers stay `h2` inside the one `h1` page header
+  that `page-identity.test.ts` enforces.
+- Not run: no token, color, type, spacing, or radius value changed, so `design/tokens.json`, the
+  OpenUI catalog, and Storybook stories are untouched; `designmd` research was not required because
+  no design-system artifact was mutated.
+- Verdict: pass.

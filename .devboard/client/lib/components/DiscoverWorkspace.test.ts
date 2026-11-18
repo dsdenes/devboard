@@ -1,5 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import type { DiscoverAgentState, DiscoverSkill, DiscoverStatePayload, Glossary } from "../types";
+import type {
+  DiscoverAgentState,
+  DiscoverSkill,
+  DiscoverStatePayload,
+  Glossary,
+  GlossarySignificance,
+  GlossaryUsage,
+} from "../types";
 import { REST_OPERATIONS } from "../rest-map";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
@@ -42,6 +49,8 @@ function payload(
     activeAgent?: string | null;
     runningAll?: boolean;
     glossaries?: Glossary[];
+    usage?: GlossaryUsage;
+    significance?: GlossarySignificance;
     cloning?: { url: string } | null;
     starting?: boolean;
     skills?: DiscoverSkill[];
@@ -74,8 +83,8 @@ function payload(
     overviewLinks: {},
     contribution: null,
     glossaries: options.glossaries ?? [],
-    glossaryUsage: {},
-    glossarySignificance: {},
+    glossaryUsage: options.usage ?? {},
+    glossarySignificance: options.significance ?? {},
     decisions: [],
     skills: options.skills ?? [],
   };
@@ -622,4 +631,56 @@ test("an all-invalidated glossary reports the rejection instead of a filter", as
   expect(invalidated?.querySelector("button")).toBeNull();
   const subtitle = document.body.textContent?.replace(/\s+/g, " ") ?? "";
   expect(subtitle).toContain("0 of 0 terms with no significance scores published");
+});
+
+test("a glossary row keeps its usage with the definition and paints its score", async () => {
+  await show(
+    { id: "glossary", kind: "glossary", resourceId: "glossary", title: "Glossary" },
+    payload({
+      glossaries: [PUBLISHED_GLOSSARY],
+      usage: {
+        billing: {
+          invoice: {
+            count: 9,
+            files: 3,
+            examples: ["invoice_total", "sendInvoice", "InvoiceLine", "invoiceRef", "INVOICE_ID"],
+          },
+        },
+      },
+      significance: {
+        billing: { invoice: { score: 72, reason: "Referenced from the billing module." } },
+      },
+    }),
+  );
+  const headers = [...document.querySelectorAll('[data-testid="discover-context"] thead th')].map(
+    (header) => header.textContent?.trim(),
+  );
+  expect(headers).toEqual(["Term", "Significance", "Definition"]);
+
+  const row = document.querySelector('[data-testid="discover-term"]');
+  const cells = [...(row?.querySelectorAll("td") ?? [])];
+  expect(cells[0]?.querySelector(".discover-term__name")?.textContent?.trim()).toBe("Invoice");
+  expect(cells[1]?.querySelector(".discover-score__value")?.textContent?.trim()).toBe("72");
+  expect(
+    cells[1]?.querySelector<HTMLElement>(".discover-score__fill")?.style.width,
+  ).toBe("72%");
+  expect(cells[1]?.querySelector(".discover-score")?.getAttribute("title")).toBe(
+    "Referenced from the billing module.",
+  );
+
+  // The definition cell owns both facts: the meaning, then the code that uses
+  // the term. A separate trailing column would strand them far from the term.
+  expect(cells[2]?.querySelector(".discover-term__definition")?.textContent?.trim()).toBe(
+    "A demand for payment.",
+  );
+  expect(
+    [...(cells[2]?.querySelectorAll(".discover-examples .code-chip") ?? [])].map((chip) =>
+      chip.textContent?.trim(),
+    ),
+  ).toEqual(["invoice_total", "sendInvoice", "InvoiceLine"]);
+  // The row names three identifiers and counts the rest: a chip wall would
+  // outweigh the definition it annotates.
+  const more = cells[2]?.querySelector(".discover-examples__more");
+  expect(more?.textContent?.trim()).toBe("+2");
+  expect(more?.getAttribute("title")).toBe("invoiceRef, INVOICE_ID");
 });

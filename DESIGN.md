@@ -816,9 +816,18 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   and its start time in its tooltip, and its label names the run, so the control adds no eyebrow,
   run tag, or run-identifier chip; the page header above keeps the identity and actions.
 - **Glossary filter toolbar** (`.discover-glossary-controls`) — one bounded `surface-raised`
-  toolbar with 4px padding and 8px gaps: a search field up to 240px, a 26×14px switch for
-  `Significant only`, a 1px `border` divider, and a 120px floor slider whose value renders in a
-  `mono-small` chip. All three controls sit on one row at 1440px and wrap together when narrow.
+  toolbar with 4px padding and 8px gaps: a search field that takes the row it needs, then a
+  trailing cluster holding the 26×14px switch for `Significant only`, a 1px `border` divider, and
+  a 120px floor slider whose value renders in a `mono-small` chip. The cluster wraps under the
+  field when the workspace is too narrow for one row.
+- **Glossary term row** — one bounded-context card per `panel`, tiled by `.discover-glossary__list`
+  12px apart and two per row from about 1400px of workspace inside a 1560px content cap, so a
+  definition keeps a reading measure instead of running the width of the table. The card header
+  names the context, its term count, and its score band (`8 terms · 54–88`). Each row is three
+  cells: the term at 230px, its score at 128px as a `mono-small` number beside a 6px track filled
+  to the score in `accent` on `background`, then the definition at a 68ch measure with up to three
+  `code-chip` usage identifiers and a `+N` marker whose `title` names the rest. Rows top-align,
+  and the track is `aria-hidden` because the number states the value.
 - **Ask transcript** (`.feedback-transcript`) — an accessible `role="log"` list inside 180px of
   scroll. A developer turn aligns right with a `You` overline and an `accent-surface` bubble with
   an `accent` border; an agent turn aligns left with an `Agent` overline and a `surface-raised`

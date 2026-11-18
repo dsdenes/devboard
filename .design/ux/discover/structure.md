@@ -36,11 +36,15 @@ hole. The remote strip follows both columns.
 
 ### Glossary page
 
+Revision `glossary-revision.md` owns this page's evidence, information decisions, and structure;
+the rows below are its regions.
+
 | Order | A2UI ID | Region | Journey | Items | Priority |
 |---|---|---|---|---|---|
-| 1 | region_glossary_header | Title, count line, search, threshold | 5 | C20, C21, C22 | P0 |
-| 2 | region_glossary_body | One card per bounded context with the term table | 5 | C20 | P0 |
-| 3 | region_glossary_empty | Filtered-empty panel with a reset action | 5 | C20 | P1 conditional |
+| 1 | region_glossary_header | Title, count line, then one filter toolbar: search, significant-only switch, floor | 5 | C20, C21, C22 | P0 |
+| 2 | region_glossary_context | One card per bounded context, tiled by the workspace width; header names the context, its term count, and its score band | 5 | C20 | P0 |
+| 3 | region_glossary_row | Term, score with its meter, then the definition with up to three usage identifiers and a `+N` count | 5 | C20 | P0 |
+| 4 | region_glossary_empty | Filtered-empty panel with a reset action | 5 | C20 | P1 conditional |
 
 ### Term page (drill-in from a glossary row)
 

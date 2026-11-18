@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe — Discover glossary page</title>
+<style>
+  :root { --ink:#2b2b2b; --muted:#6b6b6b; --line:#c9c9c9; --fill:#f4f4f4; --paper:#fdfdfd; --accent:#5a6b7a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:ui-sans-serif,system-ui,sans-serif; font-size:13px; line-height:1.45; }
+  .wf { max-width:1180px; margin:0 auto; padding:16px; }
+  .wf-title { font-size:15px; font-weight:700; margin:0 0 2px; }
+  .wf-note { color:var(--muted); font-size:11px; margin:0 0 16px; }
+  .wf-ann { color:var(--accent); display:block; font-size:9px; font-weight:700; letter-spacing:.06em; margin:0 0 4px; text-transform:uppercase; }
+  .card { border:1px solid var(--line); }
+  .panel-head { align-items:baseline; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; padding:6px 8px; }
+  h1 { font-size:17px; margin:0; }
+  h2 { font-size:12px; margin:0; }
+  h3 { font-size:11px; margin:12px 0 6px; text-transform:uppercase; letter-spacing:.06em; }
+  p { margin:0; overflow-wrap:anywhere; }
+  .headline { padding:10px 12px 0; }
+  .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+  .toolbar { align-items:center; background:var(--fill); border-top:1px solid var(--line); display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; padding:4px 6px; }
+  .field { border:1px solid var(--line); color:var(--muted); flex:1 1 240px; padding:3px 6px; }
+  .filters { align-items:center; display:flex; gap:10px; margin-left:auto; }
+  .switch { align-items:center; display:inline-flex; gap:6px; }
+  .track { border:1px solid var(--line); border-radius:3px; display:inline-block; height:10px; width:26px; position:relative; }
+  .track::after { background:var(--muted); border-radius:2px; content:""; height:6px; left:1px; position:absolute; top:1px; width:6px; }
+  .slider { border:1px solid var(--line); border-radius:3px; display:inline-block; height:6px; width:90px; position:relative; }
+  .slider::after { background:var(--accent); border-radius:2px; content:""; height:6px; left:0; position:absolute; top:0; width:50%; }
+  .value { border:1px solid var(--line); border-radius:3px; font-family:ui-monospace,monospace; font-size:11px; padding:1px 5px; }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(min(100%,700px),1fr)); margin-top:12px; }
+  .row { border-bottom:1px solid var(--line); display:grid; gap:8px; grid-template-columns:230px 128px minmax(0,1fr); padding:6px 8px; }
+  .row:last-child { border-bottom:0; }
+  .row-head { color:var(--muted); font-size:9px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+  .term { font-weight:600; }
+  .score { align-items:center; display:flex; gap:8px; }
+  .score b { font-family:ui-monospace,monospace; font-size:11px; font-weight:400; }
+  .meter { border:1px solid var(--line); border-radius:3px; flex:1; height:6px; position:relative; }
+  .meter i { background:var(--accent); display:block; height:6px; }
+  .body { display:flex; flex-direction:column; gap:4px; }
+  .uses { display:flex; flex-wrap:wrap; gap:4px; }
+  .chip { border:1px solid var(--line); border-radius:3px; font-family:ui-monospace,monospace; font-size:11px; padding:1px 5px; }
+  .more { color:var(--muted); font-family:ui-monospace,monospace; font-size:11px; padding:1px 0; }
+  .meta { color:var(--muted); font-size:11px; }
+  .note { color:var(--muted); font-size:12px; margin-top:10px; }
+  .empty { border:1px solid var(--line); color:var(--muted); padding:10px; }
+  @media (max-width:760px) {
+    .row { grid-template-columns:minmax(0,1fr); }
+    .row-head { display:none; }
+    .filters { margin-left:0; }
+  }
+</style>
+</head>
+<body>
+<div class="wf">
+  <p class="wf-title">Wireframe — Discover · Glossary</p>
+  <p class="wf-note">Structure only. The filter toolbar under the page identity, then one card per
+    bounded context tiled by the workspace width. Each term row is name, score, then definition
+    and usage. Neutral primitives; no production components, tokens, or brand assets.</p>
+
+  <h3>Default (scored, two cards)</h3>
+  <section class="card">
+    <span class="wf-ann">region_glossary_header · P0 · C20 C21 C22 · full width</span>
+    <div class="headline">
+      <h1>Glossary</h1>
+      <p class="sub">54 of 54 terms at or above a significance floor of 50 across 6 bounded contexts.</p>
+    </div>
+    <div class="toolbar">
+      <span class="field">Search terms</span>
+      <span class="filters">
+        <span class="switch"><span class="track"></span>Significant only</span>
+        <span class="switch">FLOOR <span class="slider"></span> <span class="value">≥ 50</span></span>
+      </span>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <span class="wf-ann">region_glossary_context · P0 · C20 · grid cell</span>
+      <div class="panel-head"><h2>Background automation</h2><span class="meta">8 terms · 54–88</span></div>
+      <div class="row"><span class="row-head">Term</span><span class="row-head">Significance</span><span class="row-head">Definition</span></div>
+      <div class="row">
+        <span class="term">Background agent family</span>
+        <span class="score"><b>88</b><span class="meter"><i style="width:88%"></i></span></span>
+        <span class="body">
+          <p>One named worker family the dashboard supervises, such as Issues,
+            Auto Scout, Watchdog, Design System, or Release Train.</p>
+          <span class="uses"><code class="chip">background_agent_family</code><code class="chip">agentFamily</code><span class="more">+3</span></span>
+        </span>
+      </div>
+      <div class="row">
+        <span class="term">Agent peer</span>
+        <span class="score"><b>84</b><span class="meter"><i style="width:84%"></i></span></span>
+        <span class="body">
+          <p>One supervised omp acp agent process that a run owner starts inside
+            the devboard slice under the global cap.</p>
+          <span class="uses"><code class="chip">DEVBOARD_MAX_AGENT_PEERS</code><code class="chip">agent_peer</code></span>
+        </span>
+      </div>
+      <div class="row">
+        <span class="term">Filing limits</span>
+        <span class="score"><b>54</b><span class="meter"><i style="width:54%"></i></span></span>
+        <span class="body"><p>The per-hour and open-issue bounds that cap how many issues one family's worker may file.</p></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <span class="wf-ann">region_glossary_context · P0 · C20 · grid cell</span>
+      <div class="panel-head"><h2>Decision records</h2><span class="meta">8 terms · 56–92</span></div>
+      <div class="row"><span class="row-head">Term</span><span class="row-head">Significance</span><span class="row-head">Definition</span></div>
+      <div class="row">
+        <span class="term">Decision record</span>
+        <span class="score"><b>92</b><span class="meter"><i style="width:92%"></i></span></span>
+        <span class="body"><p>One architecture decision file whose YAML frontmatter states its id, title, status, date, deciders, and affected parts.</p></span>
+      </div>
+      <div class="row">
+        <span class="term">Record status</span>
+        <span class="score"><b>78</b><span class="meter"><i style="width:78%"></i></span></span>
+        <span class="body"><p>The frontmatter status value that alone decides whether a decision record counts as proposed, accepted, rejected, or superseded.</p></span>
+      </div>
+    </section>
+  </div>
+
+  <p class="note">Two cards per row from about 1400px of workspace; one card below that. The page
+    caps its content at 1560px, so a single card never grows an unreadable definition line.</p>
+
+  <h3>States</h3>
+  <p class="empty">No glossary is published. Start the Glossary Agent to collect one.</p>
+  <p class="empty">No term matches the current search and significance filter. The glossary is
+    published; only this view is filtered. <span class="value">Clear filters</span></p>
+  <p class="empty">Every recorded term was invalidated. The glossary is published with no active
+    term left, and no search or significance filter can restore one.</p>
+  <p class="note">Unscored glossary: the switch and slider are disabled, the score cell reads
+    <code class="chip">—</code>, card headers keep the term count alone, and the identity line says
+    no significance scores were published.</p>
+</div>
+</body>
+</html>
