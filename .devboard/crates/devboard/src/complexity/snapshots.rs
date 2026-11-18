@@ -19,7 +19,8 @@ use time::OffsetDateTime;
 
 use super::analyze::{build_complexity_snapshot, utc_date, ComplexitySnapshot};
 use super::store::{
-    complexity_directory, read_snapshots, write_snapshot, ComplexityFrame, SnapshotSummary,
+    complexity_directory, read_snapshots, snapshot_file, write_snapshot, ComplexityFrame,
+    SnapshotSummary,
 };
 use crate::app::Conn;
 
@@ -274,7 +275,12 @@ impl ComplexitySnapshots {
         self.started.store(false, Ordering::SeqCst);
     }
 
-    /// Records a snapshot for the current UTC day when none exists.
+    /// Records a snapshot for the current UTC day when none exists. A day that
+    /// already owns a file is left alone whatever its bytes are: when this
+    /// build cannot parse the stored day — damaged JSON, a newer schema, or a
+    /// file whose name and `date` disagree — the history holds no entry for it
+    /// and the directory check answers instead of writing over the one record.
+    /// One reported line names that day, and the file is never rewritten.
     /// Overlapping calls share one measurement, so a tick that lands while the
     /// first one runs can never write a second file.
     pub async fn check(&self) -> Option<SnapshotSummary> {
@@ -287,6 +293,13 @@ impl ComplexitySnapshots {
             .map(|history| history.snapshots.iter().any(|entry| entry.date == date))
             .unwrap_or(false)
         {
+            return None;
+        }
+        if snapshot_file(&self.directory, &date).exists() {
+            (self.report_error)(format!(
+                "complexity: {date}/snapshot is damaged or was written by an unsupported \
+                 version; left in place"
+            ));
             return None;
         }
         let mut snapshot = match (self.analyze)(now) {

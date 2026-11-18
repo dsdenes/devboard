@@ -842,6 +842,79 @@ async fn records_one_snapshot_per_day_across_repeats_and_restarts() {
 }
 
 #[tokio::test]
+async fn a_today_file_this_build_cannot_parse_is_left_in_place() {
+    let root = scratch("today-damaged");
+    let state_dir = root.join("state");
+    let repo_dir = root.join("checkout");
+    let directory = complexity_directory(&state_dir, &repo_dir);
+    let date = "2026-11-01";
+    let path = snapshot_file(&directory, date);
+    std::fs::create_dir_all(&directory).expect("the snapshot directory");
+    std::fs::write(&path, "{ not json").expect("a damaged day");
+    let measurements = Arc::new(AtomicU64::new(0));
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let controller = controller(
+        &state_dir,
+        &repo_dir,
+        Arc::new(Mutex::new(datetime!(2026 - 11 - 01 09:00:00 UTC))),
+        |now| Ok(summary(&utc_date(now), 10)),
+        Some(Arc::clone(&measurements)),
+        Some(Arc::clone(&errors)),
+    );
+
+    // A day this build cannot parse never enters the parsed history, so the
+    // guard has to answer from the directory: no measurement, no write, and
+    // one report naming the day.
+    assert_eq!(controller.check().await, None);
+    assert_eq!(measurements.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        std::fs::read(&path).expect("the damaged day"),
+        b"{ not json"
+    );
+    let reported = errors.lock().expect("the error log").clone();
+    assert_eq!(reported.len(), 1);
+    assert!(reported[0].contains(date), "{reported:?}");
+}
+
+#[tokio::test]
+async fn a_today_file_from_a_newer_schema_is_left_in_place() {
+    let root = scratch("today-newer");
+    let state_dir = root.join("state");
+    let repo_dir = root.join("checkout");
+    let directory = complexity_directory(&state_dir, &repo_dir);
+    let date = "2026-11-01";
+    let path = snapshot_file(&directory, date);
+    std::fs::create_dir_all(&directory).expect("the snapshot directory");
+    let mut unsupported = serde_json::to_value(summary(date, 13)).expect("JSON");
+    unsupported["version"] = json!(2);
+    let newer = serde_json::to_string(&unsupported).expect("JSON");
+    std::fs::write(&path, &newer).expect("an unsupported day");
+    let measurements = Arc::new(AtomicU64::new(0));
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let controller = controller(
+        &state_dir,
+        &repo_dir,
+        Arc::new(Mutex::new(datetime!(2026 - 11 - 01 09:00:00 UTC))),
+        |now| Ok(summary(&utc_date(now), 10)),
+        Some(Arc::clone(&measurements)),
+        Some(Arc::clone(&errors)),
+    );
+
+    // The version skew the read path tolerates stays on disk exactly as the
+    // newer build wrote it, and this build reports the day instead of
+    // replacing it with its own schema.
+    assert_eq!(controller.check().await, None);
+    assert_eq!(measurements.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("the newer day"),
+        newer
+    );
+    let reported = errors.lock().expect("the error log").clone();
+    assert_eq!(reported.len(), 1);
+    assert!(reported[0].contains(date), "{reported:?}");
+}
+
+#[tokio::test]
 async fn overlapping_checks_share_one_measurement_and_one_file() {
     let root = scratch("overlap");
     let state_dir = root.join("state");
