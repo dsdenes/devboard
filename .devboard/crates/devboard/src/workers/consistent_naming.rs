@@ -864,7 +864,15 @@ pub fn parse_command(text: &str) -> Option<Command> {
     }
 }
 
-pub fn take_commands(directory: &Path) -> Vec<Command> {
+/// Lists the queued commands in submission order without removing one that can
+/// still be applied.
+///
+/// The caller unlinks a command's file only after it applied that command, so a
+/// command a guard refuses — a `Settings` behind a `Stop`, a `Refresh` while a
+/// cycle is live — stays queued for the next tick or the next worker start. A
+/// file that does not parse can never be applied, so it is dropped here instead
+/// of blocking the queue forever.
+pub fn pending_commands(directory: &Path) -> Vec<(PathBuf, Command)> {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -880,9 +888,11 @@ pub fn take_commands(directory: &Path) -> Vec<Command> {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let _ = std::fs::remove_file(&path);
-        if let Some(command) = parse_command(&text) {
-            commands.push(command);
+        match parse_command(&text) {
+            Some(command) => commands.push((path, command)),
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
         }
     }
     commands
@@ -2412,19 +2422,28 @@ impl Worker {
             directories.push(control_directory(&self.state_dir, &self.repo_dir));
         }
         for directory in directories {
-            for command in take_commands(&directory) {
+            for (path, command) in pending_commands(&directory) {
                 if lock(&self.inner).stopping {
                     break;
                 }
-                self.apply(command).await;
+                if self.apply(command).await {
+                    let _ = std::fs::remove_file(&path);
+                }
             }
         }
         lock(&self.inner).consuming = false;
     }
 
-    async fn apply(&self, command: Command) {
+    /// Applies one queued command, and answers whether its file may be removed.
+    ///
+    /// `false` means a guard refused the command: the file stays queued, so the
+    /// next tick or the next worker start applies it instead of losing it.
+    async fn apply(&self, command: Command) -> bool {
         match command {
-            Command::Stop => self.stop().await,
+            Command::Stop => {
+                self.stop().await;
+                true
+            }
             Command::Drain => {
                 {
                     let mut inner = lock(&self.inner);
@@ -2435,6 +2454,7 @@ impl Worker {
                         Some("Draining: this worker exits after its in-flight cycle.".to_string());
                 }
                 self.publish();
+                true
             }
             Command::Refresh => self.refresh().await,
             Command::Settings {
@@ -2449,7 +2469,7 @@ impl Worker {
                     self.set_error(
                         "Consistent Naming settings must be 1 through 1440 minutes and nullable 1..100 caps.",
                     );
-                    return;
+                    return true;
                 }
                 {
                     let mut inner = lock(&self.inner);
@@ -2467,6 +2487,7 @@ impl Worker {
                 }
                 self.persist_settings();
                 self.publish();
+                true
             }
         }
     }
@@ -2545,11 +2566,16 @@ impl Worker {
         }
     }
 
-    pub async fn refresh(&self) {
+    /// Reads the forge now, and answers whether the read ran.
+    ///
+    /// A stopping, disabled, already-syncing, or mid-cycle worker refuses the
+    /// read and answers `false`, so a queued `Refresh` stays queued until a tick
+    /// that can serve it instead of being dropped unapplied.
+    pub async fn refresh(&self) -> bool {
         {
             let inner = lock(&self.inner);
             if inner.stopping || !inner.state.enabled || inner.syncing || inner.cycling {
-                return;
+                return false;
             }
         }
         lock(&self.inner).syncing = true;
@@ -2563,6 +2589,7 @@ impl Worker {
             }
         }
         lock(&self.inner).syncing = false;
+        true
     }
 
     /// One row per labelled issue in the tracker's answer.

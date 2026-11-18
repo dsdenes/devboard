@@ -1384,3 +1384,79 @@ async fn a_version_keeps_its_own_published_state() {
     assert_eq!(state.limits.max_per_hour, Some(44));
     worker.stop().await;
 }
+
+/* ------------------------------------------------------------------------ */
+/* The control channel keeps what a guard refused                            */
+/* ------------------------------------------------------------------------ */
+
+#[tokio::test]
+async fn a_queued_settings_command_survives_the_stop_ahead_of_it() {
+    let fixture = Fixture::new("stop-settings");
+    fixture.naming_inputs();
+    let control = cn::versioned_control_directory(&fixture.state_dir, &fixture.repo, Some(VERSION));
+    let settings_path = cn::settings_path(&fixture.state_dir, &fixture.repo);
+    let worker = started_naming_worker(&fixture);
+    assert!(worker.start("acme/fixture"));
+    let stop = cn::write_command(&control, &cn::Command::Stop).expect("a stop command");
+    let settings = cn::write_command(
+        &control,
+        &cn::Command::Settings {
+            interval_minutes: 7,
+            max_per_hour: Some(2),
+            max_pending: Some(3),
+        },
+    )
+    .expect("a settings command");
+    worker.tick_now().await;
+    assert!(worker.is_stopped(), "the stop is applied");
+    assert!(!stop.exists(), "an applied command is unlinked");
+    assert!(
+        settings.exists(),
+        "the settings queued behind the stop stay on disk"
+    );
+    assert!(
+        cn::read_settings(&settings_path).is_none(),
+        "the unsaved settings never reached disk"
+    );
+
+    let next = started_naming_worker(&fixture);
+    assert!(next.start("acme/fixture"));
+    next.tick_now().await;
+    assert!(
+        !settings.exists(),
+        "the next start applies the queued settings"
+    );
+    let state = next.current_state();
+    assert_eq!(state.interval_minutes, 7);
+    assert_eq!(state.limits.max_per_hour, Some(2));
+    assert_eq!(state.limits.max_pending, Some(3));
+    let persisted = cn::read_settings(&settings_path).expect("the saved settings");
+    assert_eq!(persisted.interval_minutes, 7);
+    assert_eq!(persisted.max_per_hour, Some(2));
+    assert_eq!(persisted.max_pending, Some(3));
+    next.stop().await;
+}
+
+#[tokio::test]
+async fn a_refresh_command_waits_for_the_running_cycle_instead_of_vanishing() {
+    let fixture = Fixture::new("refresh-during-cycle");
+    fixture.naming_inputs();
+    let forge = Arc::new(NamingForge::default());
+    let connect = beating_connect(Duration::from_millis(25), Duration::from_millis(500));
+    let worker = naming_worker(&fixture, Arc::clone(&forge), connect);
+    assert!(worker.start("acme/fixture"));
+    worker.begin_cycle().await;
+    assert!(worker.cycling_now(), "a cycle is live");
+    let control = cn::versioned_control_directory(&fixture.state_dir, &fixture.repo, Some(VERSION));
+    let refresh = cn::write_command(&control, &cn::Command::Refresh).expect("a refresh command");
+    worker.tick_now().await;
+    assert!(worker.cycling_now());
+    assert!(
+        refresh.exists(),
+        "a refused refresh stays queued for a later tick"
+    );
+    worker.wait_for_cycle().await;
+    worker.tick_now().await;
+    assert!(!refresh.exists(), "the refresh applies once the cycle ends");
+    worker.stop().await;
+}
