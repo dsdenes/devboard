@@ -2,13 +2,22 @@
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use devboard::build_lane::{cpu_count, derived_slots, jobs, BuildLane, BUILD_LANE_DIRECTORY};
 use devboard::mcp_server::{run_stdio, McpContext};
+
+/// Writes one executable stub, creating its directory.
+fn write_executable(path: &Path, body: &str) {
+    std::fs::create_dir_all(path.parent().expect("a parent")).unwrap();
+    std::fs::write(path, body).unwrap();
+    let mut permissions = std::fs::metadata(path).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(path, permissions).unwrap();
+}
 
 struct Fixture {
     root: PathBuf,
@@ -56,19 +65,15 @@ impl Fixture {
         };
         for program in ["cargo", "bun"] {
             let stub = bin.join(program);
-            std::fs::write(
+            write_executable(
                 &stub,
-                format!(
+                &format!(
                     "#!/bin/sh\nprintf '%s|%s\\n' \"$PWD\" \"$*\" >> '{}'\n\
 {lease}exit \"${{STUB_EXIT:-0}}\"\n",
                     log.display(),
                     lease = lease
                 ),
-            )
-            .unwrap();
-            let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&stub, permissions).unwrap();
+            );
         }
         let environment = HashMap::from([
             ("PATH".to_string(), bin.to_string_lossy().into_owned()),
@@ -95,6 +100,55 @@ impl Fixture {
                 .environment
                 .insert((*key).to_string(), (*value).to_string());
         }
+        self
+    }
+
+    /// Declares `scripts` and makes the `bun` stub behave like `bun run`: the
+    /// named script executes through a POSIX shell whose PATH carries the
+    /// fixture's own `node_modules/.bin` (where `local-tool` lives), while the
+    /// check's own PATH omits that directory.
+    fn with_declared_scripts(mut self, scripts: &[(&str, &str)]) -> Self {
+        let harness = self.context.harness_dir.clone();
+        let mut declared = Map::new();
+        declared.insert(
+            "test:client".to_string(),
+            json!("bun scripts/test-client.mjs"),
+        );
+        for (name, body) in scripts {
+            declared.insert((*name).to_string(), json!(*body));
+        }
+        let mut package = Map::new();
+        package.insert("name".to_string(), json!("fixture"));
+        package.insert("version".to_string(), json!("0.0.0"));
+        package.insert("scripts".to_string(), Value::Object(declared));
+        std::fs::write(
+            harness.join("package.json"),
+            Value::Object(package).to_string(),
+        )
+        .unwrap();
+        write_executable(
+            &harness.join("node_modules/.bin/local-tool"),
+            "#!/bin/sh\nprintf 'local-tool %s\\n' \"$*\"\n",
+        );
+        let cases: String = scripts
+            .iter()
+            .map(|(name, body)| format!("    {name}) script='{body}' ;;\n"))
+            .collect();
+        write_executable(
+            &self.root.join("bin/bun"),
+            &format!(
+                "#!/bin/sh\nprintf '%s|%s\\n' \"$PWD\" \"$*\" >> '{}'\n\
+if [ \"$1\" = run ]; then\n  case \"$2\" in\n{cases}  esac\n\
+  if [ -n \"$script\" ]; then\n    PATH=\"$PWD/node_modules/.bin:$PATH\"\n\
+    export PATH\n    exec /bin/sh -c \"$script\"\n  fi\nfi\nexit \"${{STUB_EXIT:-0}}\"\n",
+                self.log.display()
+            ),
+        );
+        let path = self.context.environment["PATH"].clone();
+        self.context.environment.insert(
+            "PATH".to_string(),
+            format!("{path}:/usr/local/bin:/usr/bin:/bin"),
+        );
         self
     }
 
@@ -375,6 +429,40 @@ async fn the_client_check_runs_the_entry_point_and_forwards_its_paths() {
             harness.display()
         )
     );
+}
+
+#[tokio::test]
+async fn a_declared_check_runs_through_the_package_manager_that_resolves_node_modules_bin() {
+    let fixture = Fixture::new("declared-scripts")
+        .with_declared_scripts(&[("build", "local-tool build"), ("check", "local-tool check")]);
+    let harness = fixture
+        .context
+        .harness_dir
+        .canonicalize()
+        .unwrap_or_else(|_| fixture.context.harness_dir.clone());
+    // The check's own PATH is a standard shell PATH: only the package manager
+    // puts `node_modules/.bin` on the child's.
+    assert!(
+        !fixture.context.environment["PATH"].contains("node_modules"),
+        "the fixture PATH carries node_modules/.bin: {}",
+        fixture.context.environment["PATH"]
+    );
+
+    for check in ["build", "check"] {
+        let result = run(&fixture, check, 0).await;
+        assert_eq!(result["check"], check);
+        assert_eq!(
+            result["exitCode"], 0,
+            "the declared {check} script never found its local binary: {result}"
+        );
+        let output = result["output"].as_str().unwrap_or_default();
+        assert!(
+            output.contains(&format!("local-tool {check}")),
+            "the log carries no script output: {output}"
+        );
+        let call = fixture.calls().last().cloned().expect("a stub call");
+        assert_eq!(call, format!("{}|run {check}", harness.display()));
+    }
 }
 
 #[tokio::test]

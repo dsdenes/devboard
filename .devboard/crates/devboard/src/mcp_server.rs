@@ -3830,12 +3830,13 @@ async fn run_verification_with(
         }
     } else if check == "check" || check == "build" {
         let available = package_scripts(context)?;
-        let Some(Value::String(script)) = available.get(check) else {
+        if !available.contains_key(check) {
             return Err(format!(".devboard/package.json has no \"{check}\" script."));
-        };
-        // The harness itself needs no JavaScript runtime; the host's declared
-        // script is executed as written by a POSIX shell.
-        vec!["sh".into(), "-c".into(), script.clone()]
+        }
+        // A declared client script starts with a bare local binary
+        // (`vite build`, `svelte-check`), and only the package manager puts
+        // `node_modules/.bin` on the child's PATH.
+        vec!["bun".into(), "run".into(), check.into()]
     } else if let Some(name) = check.strip_prefix("verify:") {
         if name.is_empty() {
             return Err(format!(".devboard/package.json has no \"{check}\" script."));
@@ -3844,6 +3845,8 @@ async fn run_verification_with(
         let Some(Value::String(script)) = available.get(check) else {
             return Err(format!(".devboard/package.json has no \"{check}\" script."));
         };
+        // An operator check is an arbitrary shell line, not a client script:
+        // it runs as written by a POSIX shell.
         vec!["sh".into(), "-c".into(), script.clone()]
     } else {
         return Err(format!(
