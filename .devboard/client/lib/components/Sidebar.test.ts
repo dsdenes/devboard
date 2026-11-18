@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import type { DiscoverSkill, DiscoverStatePayload } from "../types";
+import type { DiscoverSkill, DiscoverStatePayload, Glossary } from "../types";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
@@ -58,6 +58,7 @@ function discoverPayload(options: {
   runningAll?: boolean;
   allFailed?: string | null;
   skills?: DiscoverSkill[];
+  glossaries?: Glossary[];
 } = {}): DiscoverStatePayload {
   const states = options.states ?? {};
   return {
@@ -93,7 +94,7 @@ function discoverPayload(options: {
     dependencyRepositories: {},
     overviewLinks: {},
     contribution: null,
-    glossaries: [],
+    glossaries: options.glossaries ?? [],
     glossaryUsage: {},
     glossarySignificance: {},
     decisions: [],
@@ -389,6 +390,66 @@ test("idle entries render no run badge and the skill's missing meta survives", a
   const contributionSkill = document.querySelector('[data-tab="contribution-skill"]');
   expect(contributionSkill?.getAttribute("data-state")).toBe("missing");
   expect(contributionSkill?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe("missing");
+});
+
+const ONE_TERM_GLOSSARY: Glossary = {
+  boundedContext: "billing",
+  titles: [{ language: "en", text: "Billing" }],
+  concepts: [
+    {
+      id: "invoice",
+      prefLabels: [{ language: "en", text: "Invoice" }],
+      status: "active",
+      origin: "observed",
+      kind: "term",
+    },
+  ],
+};
+
+/** The Glossary entry's trailing meta, or null while it renders none. */
+function glossaryMeta(): string | null {
+  const meta = document.querySelector('[data-tab="glossary"] .sidebar-item__meta');
+  return meta?.textContent?.trim() ?? null;
+}
+
+test("the Glossary entry omits its zero count while its run is live", async () => {
+  await showDiscover(
+    discoverPayload({ states: { "discover-glossary": "running" }, activeAgent: "discover-glossary" }),
+  );
+  expect(glossaryMeta()).toBeNull();
+  expect(badgeText(document.querySelector('[data-tab="glossary"]'))).toBe("running");
+});
+
+test("the Glossary entry keeps a published count while its run is live", async () => {
+  await showDiscover(
+    discoverPayload({
+      states: { "discover-glossary": "running" },
+      activeAgent: "discover-glossary",
+      glossaries: [ONE_TERM_GLOSSARY],
+    }),
+  );
+  expect(glossaryMeta()).toBe("1 term");
+});
+
+test("a waiting Glossary question does not restore the zero count", async () => {
+  await showDiscover(
+    discoverPayload({ states: { "discover-glossary": "running" }, activeAgent: "discover-glossary" }),
+  );
+  discover.handleEvent({
+    type: "discoverQuestion",
+    agent: "discover-glossary",
+    id: "q-glossary",
+    message: "Which context?",
+    options: [{ id: "one", label: "One" }],
+  });
+  await tick();
+  expect(badgeText(document.querySelector('[data-tab="glossary"]'))).toBe("answer");
+  expect(glossaryMeta()).toBeNull();
+});
+
+test("an idle Glossary entry still reports its zero count", async () => {
+  await showDiscover(discoverPayload());
+  expect(glossaryMeta()).toBe("0 terms");
 });
 
 test("an unpublished skill row reads Not generated yet on the muted tone", async () => {

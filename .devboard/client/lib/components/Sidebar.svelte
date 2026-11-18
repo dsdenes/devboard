@@ -82,6 +82,15 @@
       0,
     ),
   );
+  /**
+   * The Glossary entry's trailing meta: the published term count, omitted while
+   * its run is live and has published nothing yet, because a zero there is the
+   * crawl's starting point rather than a fact about the project.
+   */
+  function showTermCount(runState: RunState): boolean {
+    if (termCount > 0) return true;
+    return runState !== "running" && runState !== "answer";
+  }
 
   function skillState(name: string): DiscoverSkillState {
     return discover.skillState(name);
@@ -658,7 +667,7 @@
                 {runState}
               </span>
             {/if}
-            {#if tab.id === "glossary"}
+            {#if tab.id === "glossary" && showTermCount(runState)}
               <span class="sidebar-item__meta">
                 {termCount} {termCount === 1 ? "term" : "terms"}
               </span>

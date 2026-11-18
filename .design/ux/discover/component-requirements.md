@@ -63,7 +63,9 @@ an extension of the existing `ActivityBar` component: the mode rail gains a visi
   slot (glossary term count, skill exception state).
 - Why: the header currently names only the path, so the mode is invisible below the rail; the
   glossary count and skill exceptions are navigation facts the user needs before opening a page.
-- States: generated (no meta), edited, missing, active, long label.
+- States: generated (no meta), edited, missing, active, long label; the glossary term count is
+  omitted while its run is live with no term published yet, and a published count stays visible
+  during a later run.
 - Accessibility: `aria-current="true"` on the active item; meta text is part of the accessible
   name, so the exception is not color-only.
 - Tokens: `overline`, `mono-small`, `warning`, `error`.

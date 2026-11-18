@@ -123,10 +123,12 @@ The width survives a reload.
   never changes the menu. No tool, skill, or file name appears in the sidebar.
 - **Discover** lists the overview, glossary, and contribution sections, the six skills under their
   own group, and warnings only while at least one exists. The glossary entry carries the published
-  term count. A skill carries a `generated` state silently and shows `edited` or `missing` as trailing
-  meta, so an exception is visible before the page opens. The Glossary entry is a plain section
-  link: it has no disclosure control and no nested per-term menu. Switching to another retained
-  project shows that project's own read-only skill text.
+  term count, omitted while that agent is running or waiting on a question with no term published
+  yet, so a crawl's starting point never reads as a project fact. A skill carries a `generated`
+  state silently and shows `edited` or `missing` as trailing meta, so an exception is visible
+  before the page opens. The Glossary entry is a plain section link: it has no disclosure control
+  and no nested per-term menu. Switching to another retained project shows that project's own
+  read-only skill text.
 
 Selecting an entry opens or focuses its workspace surface. Informational entries open the
 surface that holds the same facts. The Flow overview opens with the read-only flow goal, which
