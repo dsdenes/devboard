@@ -202,6 +202,18 @@ pub fn ensure_worktree_excluded(repo_dir: &Path) -> Result<(), String> {
     std::fs::write(&exclude, next).map_err(|error| format!("{}: {error}", exclude.display()))
 }
 
+/// True when `ancestor` is `descendant` or an ancestor of it, as the worktree
+/// sees the two commits.
+fn is_ancestor(worktree: &Path, ancestor: &str, descendant: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(worktree)
+        .args(["merge-base", "--is-ancestor", ancestor, descendant])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
 /// Fast-forwards the deploy worktree to `commit`, creating it when absent.
 ///
 /// Only a descendant moves it. Any other commit settles the run as failed
@@ -241,14 +253,7 @@ pub fn fast_forward_worktree(repo_dir: &Path, worktree: &Path, commit: &str) -> 
     if head == commit {
         return Ok(());
     }
-    let ancestor = Command::new("git")
-        .arg("-C")
-        .arg(worktree)
-        .args(["merge-base", "--is-ancestor", &head, commit])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    if !ancestor {
+    if !is_ancestor(worktree, &head, commit) {
         return Err(format!(
             "the triggering commit {commit} is not a descendant of the deploy worktree's HEAD {head}; \
              the worktree was not moved and nothing was deployed"
@@ -628,6 +633,32 @@ fn settle_interrupted_runs(shared: &mut DeployState, now_ms: i64) -> Option<Stri
         );
     }
     interrupted
+}
+
+/// The advance an interrupted run still names, or `None` when the deploy
+/// worktree has already passed it.
+///
+/// The worktree only moves forward. A later run fast-forwards over an
+/// interrupted commit and deploys the tree that holds it, so retrying that
+/// commit would ask the worktree to move backwards: the run would fail on the
+/// descendant guard and the failure would name a commit that already deployed.
+/// Only a commit the worktree stands on, or can still move forward to, is
+/// retried.
+fn retry_after_interruption(repo_dir: &Path, commit: &str) -> Option<String> {
+    let worktree = deploy_worktree_path(repo_dir);
+    if !worktree.join(".git").exists() {
+        return Some(commit.to_string());
+    }
+    let Ok(head) = git(&worktree, &["rev-parse", "HEAD"]) else {
+        return Some(commit.to_string());
+    };
+    if head == commit {
+        return Some(commit.to_string());
+    }
+    if is_ancestor(&worktree, commit, &head) {
+        return None;
+    }
+    Some(commit.to_string())
 }
 
 #[derive(Clone, Debug)]
@@ -1316,7 +1347,9 @@ impl DeployWorker {
             }
         };
         inner.lock = Some(lock);
-        if let Some(commit) = interrupted {
+        if let Some(commit) =
+            interrupted.and_then(|commit| retry_after_interruption(&self.repo_dir, &commit))
+        {
             inner.pending_commit = Some(commit);
             inner.pending_force = true;
         }

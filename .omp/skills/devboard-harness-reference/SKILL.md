@@ -2542,6 +2542,10 @@ Background agents.
 - The worker refreshes a fast-forward-only worktree at `<served checkout>/.worktree/deploy-main`
   to the triggering commit before the peer starts. It never edits the served checkout, moves
   `main`, force-updates a ref, or rewrites history.
+- A run a dead worker left `running` is settled as failed at the next start, and its advance is
+  retried once. The worktree only moves forward, so an advance it has already passed is not
+  retried: a later run fast-forwarded over that commit and deployed the tree holding it, so no
+  run starts and no descendant failure is recorded.
 - One `omp acp` peer per run, started as `/deploy-on-main <run-dir>` with its working directory in
   the deploy worktree. The run directory is
   `<STATE_DIR>/deploy-on-main/runs/<run-id>/`, and its `request.json` carries `format`, `runId`,

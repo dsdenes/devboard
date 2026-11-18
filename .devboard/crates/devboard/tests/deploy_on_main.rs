@@ -1009,3 +1009,104 @@ async fn a_run_left_running_by_a_dead_worker_is_settled_and_retried_once() {
     assert_eq!(dead_row["state"], "failed");
     assert!(dead_row["endedAt"].is_string(), "{dead_row}");
 }
+
+/// Creates the deploy worktree at `commit`, as a later run leaves it.
+fn worktree_at(fixture: &Fixture, commit: &str) {
+    let worktree = fixture.worktree();
+    if let Some(parent) = worktree.parent() {
+        std::fs::create_dir_all(parent).expect("a worktree parent");
+    }
+    let path = worktree.to_string_lossy().into_owned();
+    fixture.git(&["worktree", "add", "--detach", &path, commit]);
+}
+
+#[tokio::test]
+async fn an_interrupted_advance_the_worktree_already_passed_starts_no_retry() {
+    let fixture = Fixture::new("interrupted-passed", true);
+    let interrupted = fixture.commit("interrupted advance");
+    let deployed = fixture.commit("the advance a later run deployed");
+    worktree_at(&fixture, &deployed);
+    seed_history(
+        &fixture,
+        vec![
+            seeded_run(
+                "run-later",
+                "succeeded",
+                &deployed,
+                "2026-11-10T00:01:00.000Z",
+                None,
+            ),
+            seeded_run(
+                "run-dead",
+                "running",
+                &interrupted,
+                "2026-11-10T00:00:00.000Z",
+                None,
+            ),
+        ],
+    );
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let worker = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&worker);
+    wait_worker_started(&worker).await;
+
+    let state = worker.current_state();
+    assert_eq!(state.runs.len(), 2, "no retry row is appended: {state:?}");
+    assert!(
+        gate.commits().is_empty(),
+        "an advance the worktree already passed starts no deploy: {:?}",
+        gate.commits()
+    );
+    assert!(
+        state.runs.iter().all(|run| !run
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("not a descendant")),
+        "the settled row does not fail on the descendant guard: {state:?}"
+    );
+    let dead = state
+        .runs
+        .iter()
+        .find(|run| run.id == "run-dead")
+        .expect("the interrupted row survives");
+    assert_eq!(dead.state.as_str(), "failed", "the dead row still settles");
+
+    worker.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+}
+
+#[tokio::test]
+async fn an_interrupted_advance_the_worktree_stands_on_is_retried() {
+    let fixture = Fixture::new("interrupted-head", true);
+    let interrupted = fixture.commit("interrupted advance");
+    worktree_at(&fixture, &interrupted);
+    seed_history(
+        &fixture,
+        vec![seeded_run(
+            "run-dead",
+            "running",
+            &interrupted,
+            "2026-11-10T00:00:00.000Z",
+            None,
+        )],
+    );
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let worker = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&worker);
+    gate.wait_started(1).await;
+    assert_eq!(
+        gate.commits(),
+        vec![interrupted.clone()],
+        "the tree the worktree stands on is deployed again"
+    );
+
+    gate.release_all();
+    wait_settled(&worker, 2).await;
+    worker.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+}
