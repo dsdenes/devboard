@@ -97,14 +97,18 @@ export class IssuesStore {
   closeAnswers = $state<Record<number, number>>({});
   /**
    * One revision per run, bumped by the frame that answers a dispatched
-   * answer: an `issuesState` snapshot after an accepted answer, or the `error`
-   * frame of a refused one. An Answer control latches this as its confirming
-   * evidence, so a refusal releases its busy word at once instead of waiting
-   * for the ceiling.
+   * answer: the projection that no longer carries the question that answer
+   * answered, or the `error` frame of a refused one. An Answer control latches
+   * this as its confirming evidence, so a refusal releases its busy word at
+   * once instead of waiting for the ceiling.
    */
   private answerRevisions = $state<Record<string, number>>({});
-  /** Runs whose answer frame was dispatched and still awaits its reply. */
-  private readonly unanswered = new Set<string>();
+  /**
+   * The answers this page dispatched and still awaits a frame for, keyed by run
+   * id and then by the question id each dispatch answered, counted so two
+   * controls showing one run's question never collapse into one settlement.
+   */
+  private readonly unanswered = new Map<string, Map<string, number>>();
   /**
    * Bumped by every `issuesState` frame that answers a Start this page
    * dispatched: the accepted start's state, or the state a refused start
@@ -125,12 +129,49 @@ export class IssuesStore {
     return this.answerRevisions[runId] ?? 0;
   }
 
-  /** Settles every dispatched answer the server has now answered. */
+  /** The question a run's projection carries, as the key a dispatch records. */
+  private questionKey(runId: string): string | null {
+    const question = this.agentFor(runId)?.question ?? null;
+    return question === null ? null : String(question.id);
+  }
+
+  /**
+   * Settles each dispatched answer whose question the current projection no
+   * longer carries, and only those. An accepted answer leaves its question on
+   * screen until the peer consumes it, so the run's own projection — never a
+   * frame describing another run — is what releases its control.
+   */
   private settleAnswers(): void {
     if (this.unanswered.size === 0) return;
     const next = { ...this.answerRevisions };
-    for (const runId of this.unanswered) {
-      next[runId] = (next[runId] ?? 0) + 1;
+    let changed = false;
+    for (const [runId, questions] of this.unanswered) {
+      const current = this.questionKey(runId);
+      let answered = 0;
+      for (const [questionId, count] of [...questions]) {
+        if (questionId === current) continue;
+        questions.delete(questionId);
+        answered += count;
+      }
+      if (questions.size === 0) this.unanswered.delete(runId);
+      if (answered === 0) continue;
+      next[runId] = (next[runId] ?? 0) + answered;
+      changed = true;
+    }
+    if (changed) this.answerRevisions = next;
+  }
+
+  /**
+   * Settles every dispatch still awaiting a frame: the `error` frame of a
+   * refused answer names no run, so it answers whichever dispatch it refused.
+   */
+  private settleEveryAnswer(): void {
+    if (this.unanswered.size === 0) return;
+    const next = { ...this.answerRevisions };
+    for (const [runId, questions] of this.unanswered) {
+      let answered = 0;
+      for (const count of questions.values()) answered += count;
+      next[runId] = (next[runId] ?? 0) + answered;
     }
     this.unanswered.clear();
     this.answerRevisions = next;
@@ -370,7 +411,8 @@ export class IssuesStore {
   /**
    * Sends one answer to the run that asked it. Returns false when nothing was
    * sent, so the control keeps the typed text and shows no busy word; a
-   * dispatch that did send settles `answerRevision` on its answering frame.
+   * dispatch that did send settles `answerRevision` on the frame that answers
+   * it.
    */
   submitAgentAnswer(runId: string, questionId: number | string, value: string): boolean {
     if (value.trim().length === 0) return false;
@@ -384,7 +426,10 @@ export class IssuesStore {
     ) {
       return false;
     }
-    this.unanswered.add(runId);
+    const questions = this.unanswered.get(runId) ?? new Map<string, number>();
+    const key = String(questionId);
+    questions.set(key, (questions.get(key) ?? 0) + 1);
+    this.unanswered.set(runId, questions);
     return true;
   }
 
@@ -474,10 +519,14 @@ export class IssuesStore {
 
   handleEvent(message: Record<string, unknown>): void {
     if (message.type === "error") {
-      // The generic error frame is a command's refusal. An answer dispatch
-      // still awaiting its reply is refused by it, so release its control
-      // instead of leaving it to the ceiling.
-      this.settleAnswers();
+      // A refusal names the command it refused, so a refusal of another
+      // command never releases an Answer control that is still waiting. A
+      // refusal that names `answerIssues` — or names no command at all — is
+      // the answer of a dispatched answer, which names no run: it releases
+      // the waiting controls instead of leaving them to the ceiling.
+      if (message.command === undefined || message.command === "answerIssues") {
+        this.settleEveryAnswer();
+      }
       return;
     }
     if (isSnapshot(message)) {
