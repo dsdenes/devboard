@@ -72,7 +72,9 @@ fn failures(report: &devboard::cli_install::DoctorReport) -> Vec<String> {
     report.failures.clone()
 }
 
-/// A local release a doctor run can read and verify without a network.
+/// A local release at the crate version `install` records, so a healthy host
+/// proves the release it actually installs and `doctor_version` sees no newer
+/// release to fail on.
 fn local_release(root: &Path) -> PathBuf {
     use sha2::{Digest, Sha256};
     let release = root.join("release");
@@ -87,8 +89,8 @@ fn local_release(root: &Path) -> PathBuf {
     std::fs::write(
         release.join("devboard-manifest.json"),
         serde_json::to_string(&serde_json::json!({
-            "version": "0.1.0",
-            "tag": "v0.1.0",
+            "version": env!("CARGO_PKG_VERSION"),
+            "tag": format!("v{}", env!("CARGO_PKG_VERSION")),
             "assets": [{
                 "target": target,
                 "url": format!("https://github.test/devboard-{target}.tar.xz"),
@@ -155,6 +157,32 @@ fn a_stale_running_version_and_an_unresponsive_dashboard_both_name_themselves() 
     let text = report.failures.join("\n");
     assert!(text.contains("stale:"), "{text}");
     assert!(text.contains("dashboard: nothing answers"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_older_installed_version_names_the_version_check() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let root = host("version-older");
+    let _omp = with_omp_stub(&root);
+    let release = local_release(&root);
+    std::env::set_var("DEVBOARD_RELEASE_URL", &release);
+    std::fs::write(
+        root.join(".devboard/devboard.json"),
+        "{\"name\":\"@dsdenes/devboard\",\"version\":\"0.0.1\"}\n",
+    )
+    .unwrap();
+    let report = devboard::cli_install::doctor(Some(&root)).unwrap();
+    std::env::remove_var("DEVBOARD_RELEASE_URL");
+    let expected = format!(
+        "version: installed 0.0.1 is older than the latest release {}",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(
+        failures(&report).contains(&expected),
+        "expected {expected:?} in {:?}",
+        report.failures
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
