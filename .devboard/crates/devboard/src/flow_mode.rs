@@ -2248,8 +2248,13 @@ impl FlowMode {
         // A dashboard that has never had a Flow session has nothing to
         // restore, so its commands must never wait on a scheduled task: the
         // signal is settled here, synchronously.
-        let empty = std::fs::read_dir(self.flow_root())
-            .map(|mut entries| entries.next().is_none())
+        let empty = self
+            .live_flow_root()
+            .map(|root| {
+                std::fs::read_dir(root)
+                    .map(|mut entries| entries.next().is_none())
+                    .unwrap_or(true)
+            })
             .unwrap_or(true);
         if empty {
             let mut inner = self.lock();
@@ -2349,23 +2354,19 @@ impl FlowMode {
 
     // -------------------------------------------------------------- paths
 
-    /// `<stateDir>/flow/<24-hex repository key>`.
-    fn flow_root(&self) -> PathBuf {
-        let Some(app) = self.app() else {
-            return PathBuf::new();
-        };
-        app.config()
-            .state_dir
-            .join("flow")
-            .join(crate::journal::repo_key(&app.config().repo_dir))
-    }
-
-    /// The flow root while the server that owns the state directory is still
-    /// alive. A torn-down mode has no root to write under, and its empty
-    /// [`Self::flow_root`] must never become the process working directory.
+    /// `<stateDir>/flow/<24-hex repository key>` while the server that owns the
+    /// state directory is still alive. A torn-down mode has no root to write
+    /// under, so it answers `None` rather than an empty path that would make
+    /// every session directory relative to the process working directory.
     fn live_flow_root(&self) -> Option<PathBuf> {
-        self.app()?;
-        Some(self.flow_root())
+        let app = self.app()?;
+        let config = app.config();
+        Some(
+            config
+                .state_dir
+                .join("flow")
+                .join(crate::journal::repo_key(&config.repo_dir)),
+        )
     }
 
     fn repo_dir(&self) -> PathBuf {
@@ -2827,7 +2828,9 @@ impl FlowMode {
     }
 
     async fn restore_sessions(self: &Arc<Self>) {
-        let root = self.flow_root();
+        let Some(root) = self.live_flow_root() else {
+            return;
+        };
         let Ok(entries) = std::fs::read_dir(&root) else {
             return;
         };
@@ -3062,9 +3065,10 @@ impl FlowMode {
             let inner = self.lock();
             let previous = inner.session.clone();
             let persisted = inner.persisted_goal.clone();
-            let goal_text = previous
-                .as_ref()
-                .and_then(|session| read_text(&self.flow_root().join(&session.id).join("goal.md")));
+            let goal_text = previous.as_ref().and_then(|session| {
+                let root = self.live_flow_root()?;
+                read_text(&root.join(&session.id).join("goal.md"))
+            });
             let created = previous
                 .as_ref()
                 .is_none_or(|session| session.status == "merged");
@@ -3172,9 +3176,12 @@ impl FlowMode {
     }
 
     fn restore_canceled_goal(&self, restore: &GoalCreationRestore, current: Option<&Session>) {
+        let Some(root) = self.live_flow_root() else {
+            return;
+        };
         if restore.session_created {
             if let Some(current) = current {
-                let directory = self.flow_root().join(&current.id);
+                let directory = root.join(&current.id);
                 // A canceled interview never reached implementation, so an
                 // idle session with no worktree, pull request, or checkpoint is
                 // the only directory this path may remove.
@@ -3209,7 +3216,7 @@ impl FlowMode {
         if restore.session_created {
             return;
         }
-        let goal_path = self.flow_root().join(&session.id).join("goal.md");
+        let goal_path = root.join(&session.id).join("goal.md");
         let result = match &restore.goal_text {
             // The interview unlinked goal.md and may have written a draft into
             // it; the accepted goal file returns byte for byte.
@@ -3396,7 +3403,10 @@ impl FlowMode {
         if let Some(agent) = &creation.agent {
             agent.close();
         }
-        let goal_path = self.flow_root().join(&session.id).join("goal.md");
+        let Some(root) = self.live_flow_root() else {
+            return;
+        };
+        let goal_path = root.join(&session.id).join("goal.md");
         let text = if read_file {
             read_text(&goal_path)
         } else {
@@ -4138,7 +4148,10 @@ impl FlowMode {
             let Some(session) = inner.session.clone() else {
                 return Ok(());
             };
-            let directory = self.flow_root().join(&session.id);
+            let Some(root) = self.live_flow_root() else {
+                return Ok(());
+            };
+            let directory = root.join(&session.id);
             (session, directory)
         };
         let files = session.files.clone();
@@ -4408,6 +4421,9 @@ impl FlowMode {
         let Some(base) = session.base_revision.clone() else {
             return;
         };
+        let Some(root) = self.live_flow_root() else {
+            return;
+        };
         let worktree = Path::new(&session.worktree);
         let range = format!("{base}..HEAD");
         let log = self
@@ -4437,7 +4453,7 @@ impl FlowMode {
         if commits.is_empty() {
             return;
         }
-        let directory = self.flow_root().join(&session.id);
+        let directory = root.join(&session.id);
         let recorded = read_json_lines(&directory.join("checkpoints.jsonl"));
 
         // File counts for commits no record names are read before the session
@@ -5252,6 +5268,9 @@ impl FlowMode {
     /// text.
     async fn append_decisions(&self, source: &str, text: &str) {
         let _guard = self.decisions_lock.lock().await;
+        let Some(root) = self.live_flow_root() else {
+            return;
+        };
         let Some(session_id) = self
             .lock()
             .session
@@ -5278,7 +5297,7 @@ impl FlowMode {
             session.decisions = format!("{previous}{section}");
             (
                 session.decisions.clone(),
-                self.flow_root().join(&session.id).join("decisions.md"),
+                root.join(&session.id).join("decisions.md"),
             )
         };
         if let Err(error) = write_text(&path, &decisions) {
@@ -5292,6 +5311,9 @@ impl FlowMode {
     // ------------------------------------------------------- diff / widgets
 
     fn accept_widget(&self, id: Option<Value>, accepted: Option<Value>) {
+        let Some(root) = self.live_flow_root() else {
+            return;
+        };
         let Some(session_id) = self
             .lock()
             .session
@@ -5341,7 +5363,7 @@ impl FlowMode {
             (
                 session.widgets.clone(),
                 session.accepted.clone(),
-                self.flow_root().join(&session.id).join("accepted.json"),
+                root.join(&session.id).join("accepted.json"),
             )
         };
         self.persist();
@@ -6671,5 +6693,76 @@ mod tests {
         assert_eq!(gitea.host, "localhost");
         assert_eq!(gitea.project, "owner/name");
         assert!(classify_origin("/home/me/repo", &environment).is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_torn_down_mode_writes_no_session_directory_into_the_working_directory() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock is after the epoch")
+            .as_nanos();
+        let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(".test-tmp")
+            .join(format!("flow-torn-down-{}-{nanos}", std::process::id()));
+        let repo = scratch.join("repo");
+        std::fs::create_dir_all(&repo).expect("a repository");
+        let state = scratch.join("state");
+        std::fs::create_dir_all(&state).expect("a state root");
+        let config = crate::config::Config {
+            hostname: "127.0.0.1".to_string(),
+            port: 0,
+            adrs_dir: repo.join("adrs"),
+            repo_dir: repo.clone(),
+            goal_file: repo.join("GOAL.md"),
+            static_dir: None,
+            agent_command: "false".to_string(),
+            state_dir: state,
+            allowed_hosts: Vec::new(),
+            feedback: None,
+        };
+        let journal = crate::journal::Journal::open(&config.state_dir, &config.repo_dir, 0);
+        let app = crate::app::App::new(config, journal);
+        let mode = Arc::new(FlowMode::new(&app));
+        let stored = json!({
+            "worktree": scratch.join("worktree").display().to_string(),
+            "branch": "flow/deadbeef",
+            "status": "running",
+            "goal": "a torn-down goal",
+            "files": [{
+                "path": "src/a.txt",
+                "status": "modified",
+                "insertions": 1,
+                "deletions": 0,
+                "diff": "@@ -1 +1 @@\n-old\n+new\n",
+            }],
+        });
+        let session = parse_session(&stored, "deadbeef", &now_iso()).expect("a session");
+        mode.lock().session = Some(session);
+
+        let working_directory = std::env::current_dir().expect("a working directory");
+        let leaked = working_directory.join("deadbeef");
+        assert!(
+            !leaked.exists(),
+            "the fixture's session directory already exists at {leaked:?}"
+        );
+
+        drop(app);
+        assert!(
+            mode.live_flow_root().is_none(),
+            "a torn-down mode has no root"
+        );
+        assert!(
+            mode.session_dir().is_none(),
+            "a torn-down mode addresses no session directory"
+        );
+        mode.run_analyst()
+            .await
+            .expect("a torn-down analyst turn is a no-op");
+        assert!(
+            !leaked.exists(),
+            "a torn-down analyst turn wrote into the process working directory"
+        );
+        std::fs::remove_dir_all(&scratch).expect("the scratch root is removed");
     }
 }
