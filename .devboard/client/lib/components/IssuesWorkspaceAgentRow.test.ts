@@ -149,3 +149,35 @@ test("the Agents header and the Overview badge word the waiting count identicall
     expect(headerText).toBe(overviewText);
   }
 });
+
+test("the Overview row and the Agents card word an hour-plus run the same way", async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(NOW);
+  try {
+    for (const [ageMs, wording] of [
+      [3_600_000, "1h 0m"],
+      [7_500_000, "2h 5m"],
+    ] as const) {
+      const snapshot = state(null);
+      const agents = snapshot.agents as Array<Record<string, unknown>>;
+      agents[0]!.startedAt = new Date(NOW.getTime() - ageMs).toISOString();
+      issues.handleEvent(snapshot);
+
+      const overview = render(IssuesWorkspace, { props: { tab: OVERVIEW } });
+      await Promise.resolve();
+      const rowText = elapsed(overview.container);
+      cleanup();
+
+      const card = render(IssuesWorkspace, { props: { tab: AGENTS } });
+      await Promise.resolve();
+      const meta = card.container.querySelector(".issues-agent__meta")?.textContent ?? "";
+      cleanup();
+
+      expect(rowText).toBe(wording);
+      expect(meta).toContain(`${wording} elapsed`);
+      expect(meta).not.toMatch(/\b(?:60|125)m\b/);
+    }
+  } finally {
+    jest.useRealTimers();
+  }
+});

@@ -3,6 +3,7 @@
   import { issues, isGoalIssue } from "../issues.svelte";
   import { askingLabel, versionLabel } from "../issues-label";
   import { isProcessing, queueCounts, queueRowState, queueSummary } from "../issues-queue";
+  import { elapsedLabel } from "../issues-elapsed";
   import type { WorkspaceTab } from "../layout.svelte";
   import { statusTone } from "../status-tone";
   import Button from "./ui/button.svelte";
@@ -85,14 +86,6 @@
     return issues.queue.find((issue) => issue.number === number)?.url ?? "";
   }
 
-  function elapsed(startedAt: string): string {
-    const start = Date.parse(startedAt);
-    if (!Number.isFinite(start)) return startedAt;
-    const seconds = Math.max(0, Math.round((now - start) / 1000));
-    const minutes = Math.floor(seconds / 60);
-    return minutes === 0 ? `${seconds}s` : `${minutes}m ${seconds % 60}s`;
-  }
-
   function startedClock(startedAt: string): string {
     const start = new Date(startedAt);
     if (Number.isNaN(start.getTime())) return startedAt;
@@ -102,17 +95,6 @@
       second: "2-digit",
       hour12: false,
     });
-  }
-
-  /** One glanceable duration for a summary row: `12s`, `7m`, `2h 5m`. */
-  function elapsedShort(startedAt: string): string {
-    const start = Date.parse(startedAt);
-    if (!Number.isFinite(start)) return startedAt;
-    const seconds = Math.max(0, Math.round((now - start) / 1000));
-    if (seconds < 60) return `${seconds}s`;
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes}m`;
-    return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   }
 
   function openAgent(runId: string, issueNumber: number): void {
@@ -350,7 +332,7 @@
                         data-run={agent.runId}
                         title={`Started ${startedClock(agent.startedAt)}`}
                       >
-                        {elapsedShort(agent.startedAt)}
+                        {elapsedLabel(agent.startedAt, now, "compact")}
                       </span>
                     </span>
                   </Button>
@@ -522,7 +504,7 @@
                 worker {versionLabel(issues.versionForRun(agent.runId))}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{elapsed(agent.startedAt)} elapsed</span>
+              <span>{elapsedLabel(agent.startedAt, now, "precise")} elapsed</span>
               <span aria-hidden="true">·</span>
               <span>started {startedClock(agent.startedAt)}</span>
             </p>
