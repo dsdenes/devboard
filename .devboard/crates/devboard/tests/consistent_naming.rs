@@ -10,7 +10,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -983,6 +983,86 @@ async fn consistent_naming_cycle_fails_when_the_peer_stays_silent() {
     worker.wait_for_cycle().await;
     let state = worker.current_state();
     assert_eq!(state.last_error.as_deref(), Some("the cycle timed out"));
+    worker.stop().await;
+}
+
+/* ------------------------------------------------------------------------ */
+/* A start that fails before it owns a peer                                  */
+/* ------------------------------------------------------------------------ */
+
+/// 2026-01-01T00:00:00.000Z.
+const NOW: i64 = 1_767_225_600_000;
+
+#[tokio::test]
+async fn a_failed_start_retries_at_the_published_next_attempt() {
+    let fixture = Fixture::new("failed-start-retry");
+    fixture.naming_inputs();
+    let forge = Arc::new(NamingForge::default());
+    let now = Arc::new(AtomicI64::new(NOW));
+    let clock = Arc::clone(&now);
+    let attempts = Arc::new(AtomicU64::new(0));
+    let connect_attempts = Arc::clone(&attempts);
+    let connect: api::ConnectFn = Arc::new(move |_options: api::PeerOptions| {
+        let attempts = Arc::clone(&connect_attempts);
+        Box::pin(async move {
+            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err("the agent command could not start".to_string());
+            }
+            let action: PeerAction = Arc::new(|_prompt: String| Box::pin(async { Ok(()) }));
+            Ok(Arc::new(FakePeer { action }) as Arc<dyn api::Peer>)
+        }) as api::PeerConnectFuture
+    });
+    let mut options = cn::WorkerOptions::new(&fixture.repo, &fixture.state_dir);
+    options.harness_version = Some(VERSION.to_string());
+    options.sync_ms = Some(60_000);
+    options.cadence_ms = Some(60 * 60_000);
+    options.clock = Some(Arc::new(move || clock.load(Ordering::SeqCst)));
+    options.connect = Some(connect);
+    options.forge = Some(forge as Arc<dyn cn::ForgeClient>);
+    let worker = cn::Worker::new(options);
+    assert!(worker.start("acme/fixture"));
+
+    worker.tick_now().await;
+    let failed = worker.current_state();
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        1,
+        "the first tick attempts the peer"
+    );
+    assert_eq!(
+        failed.last_error.as_deref(),
+        Some("the agent command could not start")
+    );
+    assert!(
+        failed.last_cycle_started_at.is_none(),
+        "a start that never owned a peer leaves the cadence anchor untouched"
+    );
+    assert_eq!(
+        failed.next_attempt_at.as_deref(),
+        Some(api::iso_from_millis(NOW + 60_000).as_str()),
+        "the published retry is one sync interval out"
+    );
+
+    now.store(NOW + 30_000, Ordering::SeqCst);
+    worker.tick_now().await;
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        1,
+        "a tick before the published instant starts nothing"
+    );
+
+    now.store(NOW + 61_000, Ordering::SeqCst);
+    worker.tick_now().await;
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        2,
+        "a tick after the published instant retries the start"
+    );
+    assert_eq!(
+        worker.current_state().last_cycle_started_at.as_deref(),
+        Some(api::iso_from_millis(NOW + 61_000).as_str()),
+        "the retry that owns a peer records the cycle start"
+    );
     worker.stop().await;
 }
 

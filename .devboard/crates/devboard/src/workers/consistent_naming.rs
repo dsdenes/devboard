@@ -2371,6 +2371,33 @@ impl Worker {
         (ready > now).then(|| iso_from_millis(ready))
     }
 
+    /// The published `nextAttemptAt` is the retry the state document promises,
+    /// so the tick that starts a cycle honors it instead of reading the
+    /// cadence alone. A start that fails before it owns a peer leaves the
+    /// cadence anchor untouched, so the cooldown it publishes is the instant
+    /// the next attempt runs at.
+    fn retry_remaining(&self) -> bool {
+        let next = lock(&self.inner).state.next_attempt_at.clone();
+        let Some(at) = next.as_deref().and_then(parse_iso_millis) else {
+            return false;
+        };
+        self.now() < at
+    }
+
+    /// The one retry instant both failure paths publish: the cooldown, never
+    /// earlier than the cadence boundary that would stop the same start.
+    fn retry_at(&self, now: i64) -> String {
+        let cooldown = now + self.sync_ms as i64;
+        match self
+            .cadence_ready_at(now)
+            .as_deref()
+            .and_then(parse_iso_millis)
+        {
+            Some(cadence) if cadence > cooldown => iso_from_millis(cadence),
+            _ => iso_from_millis(cooldown),
+        }
+    }
+
     fn mark_stale(&self) {
         let stale = {
             let mut inner = lock(&self.inner);
@@ -2736,7 +2763,7 @@ impl Worker {
                 return;
             }
         }
-        if self.manual_cycles || self.cadence_remaining() {
+        if self.manual_cycles || self.cadence_remaining() || self.retry_remaining() {
             return;
         }
         self.begin_cycle().await;
@@ -2792,8 +2819,6 @@ impl Worker {
             inner.cycling = true;
         }
         let now = self.now();
-        let now_text = iso_from_millis(now);
-        lock(&self.inner).state.last_cycle_started_at = Some(now_text.clone());
         let (cycle_id, directory) = match create_cycle_directory(&self.repo_dir, now) {
             Ok(value) => value,
             Err(detail) => {
@@ -2913,8 +2938,10 @@ impl Worker {
             finished: false,
             requested,
         };
+        let started_at = iso_from_millis(self.now());
         {
             let mut inner = lock(&self.inner);
+            inner.state.last_cycle_started_at = Some(started_at);
             inner.active = Some(active);
             inner.state.newest_cycle_id = Some(cycle_id.clone());
             inner.state.lifecycle = Lifecycle::Auditing;
@@ -2995,12 +3022,13 @@ impl Worker {
     }
 
     fn settle_with_failure(&self, detail: &str, now: i64) {
+        let next_attempt_at = self.retry_at(now);
         {
             let mut inner = lock(&self.inner);
             inner.state.lifecycle = Lifecycle::Idle;
             inner.state.last_error = Some(detail.to_string());
             inner.state.notice = Some(format!("Consistent Naming cycle failed: {detail}"));
-            inner.state.next_attempt_at = Some(iso_from_millis(now + self.sync_ms as i64));
+            inner.state.next_attempt_at = Some(next_attempt_at);
             inner.cycling = false;
             inner.starting = false;
             if let Some(claim) = inner.cycle_claim.take() {
@@ -3112,8 +3140,7 @@ impl Worker {
 
     fn finish_cycle(&self, cycle_id: &str, error: Option<String>) {
         let now = self.now();
-        let cadence_at = self.cadence_ready_at(now);
-        let cooldown_at = iso_from_millis(now + self.sync_ms as i64);
+        let next_attempt_at = self.retry_at(now);
         {
             let mut inner = lock(&self.inner);
             if inner
@@ -3136,16 +3163,7 @@ impl Worker {
             if let Some(error) = &error {
                 inner.state.notice = Some(format!("Consistent Naming cycle failed: {error}"));
             }
-            inner.state.next_attempt_at = match (cadence_at, cooldown_at.as_str()) {
-                (Some(cadence), cooldown) => {
-                    if parse_iso_millis(&cadence) >= parse_iso_millis(cooldown) {
-                        Some(cadence)
-                    } else {
-                        Some(cooldown.to_string())
-                    }
-                }
-                (None, cooldown) => Some(cooldown.to_string()),
-            };
+            inner.state.next_attempt_at = Some(next_attempt_at);
         }
         self.publish();
         self.settled.notify_one();
