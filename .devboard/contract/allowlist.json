@@ -113,7 +113,8 @@
     },
     {
       "name": "latest",
-      "reason": "the newest release the recording host had seen"
+      "at": "frames",
+      "reason": "the newest release the recording host had seen, in the version frame"
     },
     {
       "name": "stale",

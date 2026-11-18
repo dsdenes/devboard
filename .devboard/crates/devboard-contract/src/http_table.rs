@@ -9,6 +9,17 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING, HOST, ORIGIN, UPG
 use reqwest::{Method, StatusCode};
 use serde_json::Value;
 
+/// The state one row's fixture must hold before its dashboard starts.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Seed {
+    /// A stored Flow session and the restore hold, so a read answers while the
+    /// restore is still running.
+    pub flow_restore: bool,
+    /// One recorded complexity day with one measured file, so the frame a
+    /// non-empty history answers is recorded instead of the empty one.
+    pub complexity_history: bool,
+}
+
 /// One row of the table.
 pub struct Case {
     pub name: &'static str,
@@ -26,9 +37,9 @@ pub struct Case {
     pub answer: Answer,
     /// What a live dashboard over a served checkout answers for the row.
     pub live: Live,
-    /// True for the row whose fixture holds its Flow restore open, so the
-    /// answer a read gives mid-restore is recorded and replayed.
-    pub hold_flow_restore: bool,
+    /// What the row's fixture holds before its dashboard starts, so the
+    /// answer a read gives against that state is recorded and replayed.
+    pub seed: Seed,
 }
 
 /// What a live dashboard over a served checkout answers for one row.
@@ -108,7 +119,7 @@ fn row(
         expect_gzip,
         answer: Answer::Exact,
         live: Live::Recorded,
-        hold_flow_restore: false,
+        seed: Seed::default(),
     }
 }
 
@@ -472,7 +483,7 @@ pub fn cases() -> Vec<Case> {
             | "agent-runs-get" => Live::Fixture,
             _ => Live::Recorded,
         };
-        case.hold_flow_restore = case.name == "flows-get-restoring";
+        case.seed.flow_restore = case.name == "flows-get-restoring";
     }
     rows
 }
@@ -501,9 +512,15 @@ pub fn route_cases() -> Vec<Case> {
             );
             if matches!(
                 route.command,
-                "discoverAgent" | "discoverProject" | "startRun" | "getComplexity"
+                "discoverAgent" | "discoverProject" | "startRun"
             ) {
                 case.answer = Answer::Envelope;
+            }
+            // The complexity row is answered straight from the fixture's seeded
+            // history: no spawned handler and no live host fact is in it, so
+            // the whole frame — summary keys and file-row keys — is compared.
+            if route.command == "getComplexity" {
+                case.seed.complexity_history = true;
             }
             case.live = match route.command {
                 "getGoal" => Live::GoalDocument,

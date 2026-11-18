@@ -11,6 +11,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use devboard::complexity::{
+    complexity_directory, write_snapshot, ComplexitySnapshot, FileMeasure, FunctionMeasure,
+    FunctionRow, ProjectMeasure, COMPLEXITY_VERSION,
+};
 use devboard::config::Config;
 use devboard::http::Server;
 use devboard::journal::Journal;
@@ -128,6 +132,56 @@ fn seed_held_restore(state: &Path, repo: &Path) -> Result<(), String> {
     std::fs::write(&hold, "").map_err(|error| format!("{}: {error}", hold.display()))
 }
 
+/// The one day the complexity seed records. Fixed, so the recorded frame and
+/// the replayed frame name the same date and instant.
+const COMPLEXITY_DAY: &str = "2026-11-01";
+
+/// Seeds a fixture dashboard's complexity root with one recorded day that has
+/// one measured file, so the frame a non-empty history answers — every summary
+/// key and the newest day's file-row keys — is recorded and replayed. Without
+/// it the only recorded `/complexity` answer is the empty history, and the
+/// producer's wire names are compared by nothing.
+async fn seed_complexity_history(state: &Path, repo: &Path) -> Result<(), String> {
+    let directory = complexity_directory(state, repo);
+    let path = "src/keep.rs".to_string();
+    let snapshot = ComplexitySnapshot {
+        version: COMPLEXITY_VERSION,
+        date: COMPLEXITY_DAY.to_string(),
+        recorded_at: format!("{COMPLEXITY_DAY}T00:00:00.000Z"),
+        project: ProjectMeasure {
+            files: 1,
+            functions: 1,
+            loc: 12,
+            mean_cyclomatic: 2.5,
+            max_cyclomatic: 3,
+            functions_over_threshold: 0,
+            duplicated_line_ratio: 0.125,
+            mean_maintainability: 80.5,
+        },
+        files: vec![FileMeasure {
+            path: path.clone(),
+            loc: 12,
+            functions: 1,
+            duplicated_line_ratio: 0.125,
+            maintainability: 80.5,
+        }],
+        functions: vec![FunctionRow {
+            path,
+            measure: FunctionMeasure {
+                name: "keep".to_string(),
+                line: 1,
+                lines: 12,
+                cyclomatic: 3,
+                nesting: 1,
+                parameters: 1,
+            },
+        }],
+    };
+    write_snapshot(&directory, &snapshot)
+        .await
+        .map_err(|error| format!("{}: {error}", directory.display()))
+}
+
 /// How long a dropped fixture waits for its dashboard to stop. A fixture that
 /// never stops is reported instead of joined, because a test suite with no
 /// per-test bound must never hang on a dashboard.
@@ -153,9 +207,9 @@ impl Fixture {
     }
 
     /// Starts one dashboard over a fresh copy of the repository fixture.
-    /// `hold_flow_restore` seeds a stored Flow session and the restore hold
-    /// first, so the dashboard's restore cannot finish before a row reads it.
-    pub async fn start(label: &str, hold_flow_restore: bool) -> Result<Self, String> {
+    /// `seed` names the installation state the fixture holds first, so the row
+    /// that needs it records and replays the answer that state produces.
+    pub async fn start(label: &str, seed: http_table::Seed) -> Result<Self, String> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let root = harness_root().join(".test-tmp").join(format!(
             "contract-{label}-{}-{}",
@@ -169,11 +223,18 @@ impl Fixture {
             let _ = std::fs::remove_dir_all(&root);
             return Err(error);
         }
-        if hold_flow_restore {
-            if let Err(error) = seed_held_restore(&state, &repo) {
-                let _ = std::fs::remove_dir_all(&root);
-                return Err(error);
-            }
+        let seeded = if seed.flow_restore {
+            seed_held_restore(&state, &repo)
+        } else {
+            Ok(())
+        };
+        let seeded = match seeded {
+            Ok(()) if seed.complexity_history => seed_complexity_history(&state, &repo).await,
+            other => other,
+        };
+        if let Err(error) = seeded {
+            let _ = std::fs::remove_dir_all(&root);
+            return Err(error);
         }
         let config = Config {
             hostname: "127.0.0.1".to_string(),
@@ -303,7 +364,7 @@ pub async fn record(contract: &Path) -> Result<usize, String> {
     let client = http_table::client();
     let mut corpus = Corpus::default();
     for case in http_table::all_cases() {
-        let fixture = Fixture::start(case.name, case.hold_flow_restore).await?;
+        let fixture = Fixture::start(case.name, case.seed).await?;
         let observed = http_table::send(&client, &fixture.base, &case).await?;
         corpus.insert(recording(&case, &observed, &allowlist)?);
     }
@@ -319,7 +380,7 @@ pub async fn replay(
     let client = http_table::client();
     let mut results = Vec::new();
     for case in http_table::all_cases() {
-        let fixture = Fixture::start(case.name, case.hold_flow_restore).await?;
+        let fixture = Fixture::start(case.name, case.seed).await?;
         let recording = corpus
             .get(case.name)
             .ok_or_else(|| format!("{}: no recording", case.name))?;
@@ -495,7 +556,7 @@ mod tests {
             expect_gzip: false,
             answer: http_table::Answer::Exact,
             live: http_table::Live::Recorded,
-            hold_flow_restore: false,
+            seed: http_table::Seed::default(),
         }
     }
 

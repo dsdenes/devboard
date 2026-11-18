@@ -8,8 +8,45 @@
       {
         "type": "complexityState",
         "state": {
-          "snapshots": [],
-          "latest": null
+          "snapshots": [
+            {
+              "date": "2026-11-01",
+              "recordedAt": "2026-11-01T00:00:00.000Z",
+              "project": {
+                "files": 1,
+                "functions": 1,
+                "loc": 12,
+                "meanCyclomatic": 2.5,
+                "maxCyclomatic": 3,
+                "functionsOverThreshold": 0,
+                "duplicatedLineRatio": 0.125,
+                "meanMaintainability": 80.5
+              }
+            }
+          ],
+          "latest": {
+            "date": "2026-11-01",
+            "recordedAt": "2026-11-01T00:00:00.000Z",
+            "project": {
+              "files": 1,
+              "functions": 1,
+              "loc": 12,
+              "meanCyclomatic": 2.5,
+              "maxCyclomatic": 3,
+              "functionsOverThreshold": 0,
+              "duplicatedLineRatio": 0.125,
+              "meanMaintainability": 80.5
+            },
+            "files": [
+              {
+                "path": "src/keep.rs",
+                "loc": 12,
+                "functions": 1,
+                "duplicatedLineRatio": 0.125,
+                "maintainability": 80.5
+              }
+            ]
+          }
         }
       }
     ]
