@@ -19,6 +19,7 @@ use crate::acp::{AcpId, AcpQuestion};
 use crate::app::{App, Conn, StateSection};
 use crate::command::Command;
 use crate::detached_run::{DetachedPeer, DetachedPeerOptions, DetachedRunOutcome};
+use crate::skill_frontmatter;
 
 /// One of the seven Discover agents, in sidebar order.
 #[derive(Clone, Copy, Debug)]
@@ -2503,66 +2504,11 @@ pub struct SkillFrontmatter {
     pub body: String,
 }
 
-fn unquote(value: &str) -> String {
-    if value.len() >= 2 {
-        let first = value.chars().next().unwrap_or(' ');
-        let last = value.chars().last().unwrap_or(' ');
-        if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
-            return value[1..value.len() - 1].to_string();
-        }
-    }
-    value.to_string()
-}
-
 pub fn parse_skill(source: &str, path: &str) -> Result<SkillFrontmatter, String> {
-    if !source.starts_with("---\n") {
-        return Err(invalid(path, "must start with YAML frontmatter"));
-    }
-    let Some(end) = source[4..].find("\n---").map(|offset| offset + 4) else {
-        return Err(invalid(path, "must close its frontmatter"));
-    };
-    let frontmatter = &source[4..end];
-    let mut body = &source[end + 4..];
-    body = body
-        .strip_prefix("\r\n")
-        .or_else(|| body.strip_prefix('\n'))
-        .unwrap_or(body);
-    let mut fields = HashMap::new();
-    let mut section = String::new();
-    static FIELD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^\s*([A-Za-z0-9_.-]+):\s*(.*)$").expect("a frontmatter line")
-    });
-    for raw_line in frontmatter.split('\n') {
-        if raw_line.trim().is_empty() || raw_line.trim_start().starts_with('#') {
-            continue;
-        }
-        let indented = raw_line.starts_with(' ') || raw_line.starts_with('\t');
-        let Some(captures) = FIELD.captures(raw_line) else {
-            return Err(invalid(
-                path,
-                format!("cannot read frontmatter line {}", raw_line.trim()),
-            ));
-        };
-        let key = captures
-            .get(1)
-            .map(|capture| capture.as_str())
-            .unwrap_or("");
-        let value = captures
-            .get(2)
-            .map(|capture| capture.as_str())
-            .unwrap_or("")
-            .trim();
-        if !indented && value.is_empty() {
-            section = key.to_string();
-            continue;
-        }
-        let name = if indented && !section.is_empty() {
-            format!("{section}.{key}")
-        } else {
-            key.to_string()
-        };
-        fields.insert(name, unquote(value));
-    }
+    let (fields, body) = skill_frontmatter::block(source).map_err(|error| match error {
+        skill_frontmatter::FenceError::Missing => invalid(path, "must start with YAML frontmatter"),
+        skill_frontmatter::FenceError::Unclosed => invalid(path, "must close its frontmatter"),
+    })?;
     Ok(SkillFrontmatter {
         fields,
         body: body.to_string(),
@@ -6068,10 +6014,12 @@ fn collision_at(repo_dir: &Path, name: &str) -> Option<String> {
             "{name} is unreadable, so Discover will not replace it"
         ));
     };
-    let Ok(parsed) = parse_skill(&text, name) else {
-        return Some(format!(
-            "{name} is an unmanaged skill, so Discover will not replace it"
-        ));
+    let parsed = match parse_skill(&text, name) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            let cause = error.lines().next().unwrap_or_default();
+            return Some(format!("{cause}, so Discover will not replace it"));
+        }
     };
     if parsed
         .fields
@@ -10863,6 +10811,116 @@ mod contribution_document_guard_tests {
         assert!(
             error.contains("must not carry an absolute host path"),
             "{error}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod skill_frontmatter_read_tests {
+    use super::*;
+
+    const NAME: &str = "discover-testing-strategy";
+
+    fn scratch(label: &str) -> PathBuf {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(".test-tmp")
+            .join(format!(
+                "discover-frontmatter-{label}-{}",
+                std::process::id()
+            ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("a scratch root");
+        root
+    }
+
+    fn write_skill(root: &Path, text: &str) {
+        let path = live_skill_path(root, NAME);
+        std::fs::create_dir_all(path.parent().expect("a skill directory"))
+            .expect("the skill directory");
+        std::fs::write(path, text).expect("a skill document");
+    }
+
+    fn folded() -> String {
+        [
+            "---",
+            "name: discover-testing-strategy",
+            "description: >",
+            "  Names how a test-backed change should be proposed here.",
+            "  It quotes the merged exemplars.",
+            "metadata:",
+            "  devboard-managed: \"true\"",
+            "  devboard-family: \"discover\"",
+            "---",
+            "",
+            "# Test the change",
+            "",
+        ]
+        .join("\n")
+    }
+
+    /// The editor's byte-order mark and CRLF save the frontmatter reader
+    /// already accepts, so publication and the Skills page must agree that the
+    /// document is a managed Discover skill.
+    #[test]
+    fn a_byte_order_mark_and_crlf_keep_a_managed_discover_skill() {
+        let root = scratch("bom-crlf");
+        write_skill(
+            &root,
+            &format!("\u{feff}{}", folded().replace('\n', "\r\n")),
+        );
+
+        assert_eq!(
+            collision_at(&root, NAME),
+            None,
+            "the managed document has no collision"
+        );
+        let manifest = json!({"skills": [{"name": NAME}]});
+        assert_eq!(
+            read_skill_view(&root, &manifest, NAME).description,
+            "Names how a test-backed change should be proposed here. \
+             It quotes the merged exemplars."
+        );
+    }
+
+    #[test]
+    fn a_folded_description_reads_as_its_joined_sentence() {
+        let parsed = parse_skill(&folded(), NAME).expect("the document parses");
+        assert_eq!(
+            parsed.fields.get("description").map(String::as_str),
+            Some(
+                "Names how a test-backed change should be proposed here. \
+                 It quotes the merged exemplars."
+            )
+        );
+    }
+
+    #[test]
+    fn a_document_outside_the_fence_keeps_its_path_qualified_error() {
+        let missing = parse_skill("# Test the change\n", "skills/x/SKILL.md")
+            .map(|_| ())
+            .expect_err("no frontmatter is refused");
+        assert_eq!(
+            missing,
+            "skills/x/SKILL.md: must start with YAML frontmatter"
+        );
+        let unclosed = parse_skill("---\nname: x\n\n# Test the change\n", "skills/x/SKILL.md")
+            .map(|_| ())
+            .expect_err("an unclosed fence is refused");
+        assert_eq!(unclosed, "skills/x/SKILL.md: must close its frontmatter");
+    }
+
+    /// A live document no reader can accept names the concrete cause, so the
+    /// operator sees the real defect instead of an unmanaged-skill verdict.
+    #[test]
+    fn an_unparseable_live_skill_names_the_cause() {
+        let root = scratch("cause");
+        write_skill(&root, "# Test the change\n");
+        assert_eq!(
+            collision_at(&root, NAME),
+            Some(format!(
+                "{NAME}: must start with YAML frontmatter, so Discover will not replace it"
+            ))
         );
     }
 }

@@ -69,18 +69,29 @@ pub fn body(source: &str) -> &str {
     frontmatter(source).map(|(_, body)| body).unwrap_or(source)
 }
 
-/// The frontmatter fields and the body that follows the closing fence.
-fn frontmatter(source: &str) -> Option<(HashMap<String, String>, &str)> {
+/// Why a document has no frontmatter block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FenceError {
+    /// The document does not open with a fence line.
+    Missing,
+    /// The document opens with a fence line and never closes it.
+    Unclosed,
+}
+
+/// The flat and one-level `metadata:` fields of a skill document's
+/// frontmatter together with the body that follows the closing fence.
+pub fn block(source: &str) -> Result<(HashMap<String, String>, &str), FenceError> {
     let lines = split_lines(source);
     if !matches!(lines.first(), Some((_, line)) if js_trim(line) == "---") {
-        return None;
+        return Err(FenceError::Missing);
     }
     let close = lines
         .iter()
         .enumerate()
         .skip(1)
         .find(|(_, (_, line))| js_trim(line) == "---")
-        .map(|(index, _)| index)?;
+        .map(|(index, _)| index)
+        .ok_or(FenceError::Unclosed)?;
 
     let fields = read_fields(&lines[1..close]);
     let (close_start, close_text) = lines[close];
@@ -91,7 +102,12 @@ fn frontmatter(source: &str) -> Option<(HashMap<String, String>, &str)> {
             break;
         }
     }
-    Some((fields, &source[body_start..]))
+    Ok((fields, &source[body_start..]))
+}
+
+/// The frontmatter fields and the body that follows the closing fence.
+fn frontmatter(source: &str) -> Option<(HashMap<String, String>, &str)> {
+    block(source).ok()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
