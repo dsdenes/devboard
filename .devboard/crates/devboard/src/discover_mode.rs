@@ -6481,8 +6481,8 @@ fn live_skill_warnings(repo_dir: &Path, manifest: &Value) -> Vec<String> {
         let Some(name) = entry.get("name").and_then(Value::as_str) else {
             continue;
         };
-        if let Ok(text) = fs::read_to_string(live_skill_path(repo_dir, name)) {
-            bodies.push((name.to_string(), text));
+        if let Some(text) = crate::sampling::text_lossy(&live_skill_path(repo_dir, name)) {
+            bodies.push((name.to_string(), text.to_string()));
         }
     }
     skill_contradictions(&bodies)
@@ -6792,8 +6792,8 @@ fn read_skill_view(repo_dir: &Path, manifest: &Value, name: &str) -> SkillView {
         });
     let baseline_file = baseline_path(repo_dir, name);
     let live_file = live_skill_path(repo_dir, name);
-    let baseline = fs::read_to_string(&baseline_file).ok();
-    let live = fs::read_to_string(&live_file).ok();
+    let baseline = crate::sampling::text_lossy(&baseline_file).map(|text| text.to_string());
+    let live = crate::sampling::text_lossy(&live_file).map(|text| text.to_string());
     let baseline_hash = baseline.as_ref().map(|text| sha256_hex(text.as_bytes()));
     let current_hash = live.as_ref().map(|text| sha256_hex(text.as_bytes()));
     let description = parse_skill(live.as_deref().or(baseline.as_deref()).unwrap_or(""), name)
@@ -10468,6 +10468,55 @@ mod warning_tests {
             live_warnings(&root, &artifacts),
             vec![warning(GENERATED, EDITED)]
         );
+    }
+
+    /// One undecodable byte is a decode problem, never an absent file: the
+    /// view keeps lossy text, a hash, and an edited state, so the header shows
+    /// the bytes on disk instead of `Live file missing`.
+    #[test]
+    fn an_undecodable_live_skill_keeps_its_text_and_its_contrast() {
+        let (root, manifest) = published_pair("undecodable");
+        let live = live_skill_path(&root, EDITED);
+        let mut bytes = std::fs::read(&live).expect("the live body");
+        bytes.push(0xff);
+        std::fs::write(&live, bytes).expect("the undecodable live body");
+        let artifacts = read_artifacts(&root)
+            .artifacts
+            .expect("published artifacts");
+        let edited = artifacts
+            .skills
+            .iter()
+            .find(|skill| skill.name == EDITED)
+            .expect("the edited skill");
+        assert_ne!(edited.state, "missing");
+        assert_eq!(
+            edited.live.as_deref(),
+            Some("- Always write tests first.\n\u{fffd}")
+        );
+        assert_eq!(
+            live_warnings(&root, &artifacts),
+            vec![warning(GENERATED, EDITED)]
+        );
+        assert_eq!(
+            live_skill_warnings(&root, &manifest),
+            vec![warning(GENERATED, EDITED)]
+        );
+    }
+
+    #[test]
+    fn a_live_skill_path_that_does_not_exist_still_reads_as_missing() {
+        let (root, _) = published_pair("absent");
+        std::fs::remove_file(live_skill_path(&root, EDITED)).expect("the live file is gone");
+        let artifacts = read_artifacts(&root)
+            .artifacts
+            .expect("published artifacts");
+        let edited = artifacts
+            .skills
+            .iter()
+            .find(|skill| skill.name == EDITED)
+            .expect("the edited skill");
+        assert_eq!(edited.state, "missing");
+        assert_eq!(edited.live, None);
     }
 }
 
