@@ -1038,7 +1038,10 @@ impl Stub {
     }
 
     fn run_flow_change(&self, directory: &str) -> std::result::Result<(), String> {
-        self.log(&format!("flow-change {directory}"));
+        self.log(&format!(
+            "flow-change {directory} cwd={}",
+            self.cwd.display()
+        ));
         self.stream("Classifying the changed files");
         let goal_dir = PathBuf::from(directory);
         let source =
@@ -1112,7 +1115,10 @@ impl Stub {
         let mut parts = rest.split_whitespace();
         let first = parts.next().unwrap_or("");
         let second = parts.next().unwrap_or("");
-        self.log(&format!("flow-widget {first} {second}"));
+        self.log(&format!(
+            "flow-widget {first} {second} cwd={}",
+            self.cwd.display()
+        ));
         self.stream("Reviewing the widget and its diff");
         self.probe_permission();
         self.ask_questions(1)?;

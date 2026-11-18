@@ -1917,6 +1917,11 @@ pub fn capture_children(app: Arc<App>) -> Vec<crate::detached_run::RecordedChild
         .analyst
         .as_ref()
         .and_then(|analyst| analyst.agent.as_ref());
+    let cwd = inner
+        .session
+        .as_ref()
+        .map(|session| session.worktree.clone())
+        .unwrap_or_else(|| mode.repo_dir().display().to_string());
     for agent in [conversation, analyst].into_iter().flatten() {
         let Some(pid) = agent.pid() else {
             continue;
@@ -1924,7 +1929,7 @@ pub fn capture_children(app: Arc<App>) -> Vec<crate::detached_run::RecordedChild
         children.push(crate::detached_run::RecordedChild {
             pid,
             argv: agent.argv(),
-            cwd: mode.repo_dir().display().to_string(),
+            cwd: cwd.clone(),
             start_ticks: crate::supervision::start_ticks(pid),
         });
     }
@@ -4207,12 +4212,12 @@ impl FlowMode {
             Ok(environment) => {
                 if !self.lock().disposed {
                     if let Some(command) = self.agent_command() {
-                        let options = AcpConnectionOptions::new(
-                            command,
-                            self.repo_dir().to_string_lossy().into_owned(),
-                        )
-                        .with_starter("Flow")
-                        .with_env(environment);
+                        // The widgets classify a diff that exists only in the
+                        // session's worktree, so the analysis peer reads that
+                        // tree and never the served checkout.
+                        let options = AcpConnectionOptions::new(command, session.worktree.clone())
+                            .with_starter("Flow")
+                            .with_env(environment);
                         match AcpConnection::connect(options).await {
                             Ok((connection, events)) => {
                                 let connection = Arc::new(connection);
@@ -5465,8 +5470,9 @@ impl FlowMode {
         let context = context_parts.join("\n");
 
         let mode = Arc::clone(self);
+        let worktree = session.worktree.clone();
         tokio::spawn(async move {
-            mode.run_conversation_open(token, widget_id, directory, context)
+            mode.run_conversation_open(token, widget_id, directory, worktree, context)
                 .await;
         });
     }
@@ -5476,6 +5482,7 @@ impl FlowMode {
         token: u64,
         widget_id: String,
         directory: PathBuf,
+        worktree: String,
         context: String,
     ) {
         let environment = match self.peer_environment().await {
@@ -5496,11 +5503,12 @@ impl FlowMode {
         let Some(command) = self.agent_command() else {
             return;
         };
-        let options =
-            AcpConnectionOptions::new(command, self.repo_dir().to_string_lossy().into_owned())
-                .with_starter("Flow")
-                .with_env(environment)
-                .with_permission_policy(PermissionPolicy::ReadOnly);
+        // The widget's change exists only in the session's worktree, so the
+        // read-only peer explains that tree and never the served checkout.
+        let options = AcpConnectionOptions::new(command, worktree)
+            .with_starter("Flow")
+            .with_env(environment)
+            .with_permission_policy(PermissionPolicy::ReadOnly);
         let connected = AcpConnection::connect(options).await;
         let (connection, events) = match connected {
             Ok(connected) => connected,

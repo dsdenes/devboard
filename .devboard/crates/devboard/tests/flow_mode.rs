@@ -192,6 +192,7 @@ struct Fixture {
     repo: PathBuf,
     state: PathBuf,
     forge_log: PathBuf,
+    agent_log: PathBuf,
     _scratch: Scratch,
 }
 
@@ -256,6 +257,7 @@ fn fixture_with(label: &str, seed: impl FnOnce(&Path, &Path)) -> Fixture {
         repo,
         state,
         forge_log,
+        agent_log: scratch.path().join("agent.log"),
         _scratch: scratch,
     }
 }
@@ -524,6 +526,10 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         .await;
     assert_eq!(implementation["sessionId"], session_id);
     assert_eq!(implementation["branch"], format!("flow/{session_id}"));
+    let worktree = implementation["worktree"]
+        .as_str()
+        .expect("the session worktree")
+        .to_string();
 
     let stopped = client
         .wait_for("flowStopped", |frame| frame["type"] == "flowStopped")
@@ -712,6 +718,22 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         })
         .await;
     assert_eq!(question["message"], "Choose an answer");
+    // The peers that explain the change read the tree that holds it. The served
+    // checkout does not contain the change, so a peer started there describes
+    // the base revision and reports a new file as absent.
+    let agent_log = std::fs::read_to_string(&fixture.agent_log).expect("the agent log");
+    for line in [
+        format!(
+            "flow-widget {} {first_id} cwd={worktree}",
+            directory.display()
+        ),
+        format!("flow-change {} cwd={worktree}", directory.display()),
+    ] {
+        assert!(
+            agent_log.lines().any(|entry| entry == line),
+            "the peer reads the session worktree: {line}"
+        );
+    }
     let question_id = question["id"].clone();
     send(
         &app,

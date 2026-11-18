@@ -1298,9 +1298,11 @@ async fn flow_widget_asks_and_the_conversation_stays_read_only() {
         ]
     );
     let log = std::fs::read_to_string(log).unwrap_or_default();
-    assert!(log
-        .lines()
-        .any(|line| line == "flow-widget widget-1 revision-two"));
+    assert!(log.lines().any(|line| line
+        == format!(
+            "flow-widget widget-1 revision-two cwd={}",
+            scratch.path().display()
+        )));
 }
 
 #[tokio::test]
