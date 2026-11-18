@@ -20,7 +20,9 @@ pub struct Config {
     pub agent_command: String,
     pub state_dir: PathBuf,
     pub allowed_hosts: Vec<String>,
-    /// Harness reporting, enabled only by `DEVBOARD_GITEA_URL`.
+    /// The Gitea target harness reporting files with: `DEVBOARD_GITEA_URL`
+    /// supplies it, and the dashboard offers reporting only when the served
+    /// checkout is the harness source.
     pub feedback: Option<FeedbackConfig>,
 }
 
@@ -35,7 +37,8 @@ pub struct FeedbackConfig {
 
 impl FeedbackConfig {
     /// Resolves the configuration from the environment, or `None` when
-    /// harness reporting is disabled.
+    /// `DEVBOARD_GITEA_URL` is absent. The served project kind gates it
+    /// separately: a host project never reports.
     pub fn from_env() -> Option<Self> {
         Self::from_environment(|name| env::var(name).ok())
     }

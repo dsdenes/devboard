@@ -47,6 +47,14 @@ fn fixture_root(label: &str) -> PathBuf {
         .join(format!("endpoints-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("repo/adrs")).expect("a fixture root");
+    // The report fixtures serve the harness source checkout, the only project
+    // kind that owns harness reporting.
+    std::fs::create_dir_all(root.join("repo/.devboard")).expect("a fixture harness directory");
+    std::fs::write(
+        root.join("repo/.devboard/package.json"),
+        "{\"name\":\"@dsdenes/devboard\",\"version\":\"0.1.0\"}\n",
+    )
+    .expect("a fixture source manifest");
     std::fs::create_dir_all(root.join("state")).expect("a fixture state");
     std::fs::create_dir_all(root.join("static")).expect("a fixture static root");
     std::fs::write(root.join("static/index.html"), "<!doctype html>\n").expect("a document");
@@ -1073,7 +1081,21 @@ async fn an_oversized_report_is_refused_before_parsing() {
             .and_then(|value| value.to_str().ok()),
         Some("application/problem+json")
     );
-    assert!(!fixture.root.join("repo").join(".devboard").exists());
+    // The refused report writes nothing: the fixture harness carries only the
+    // source manifest that marks the served checkout, never a report artifact.
+    let harness = fixture.root.join("repo").join(".devboard");
+    let mut entries: Vec<String> = std::fs::read_dir(&harness)
+        .expect("the fixture harness directory")
+        .map(|entry| {
+            entry
+                .expect("a harness entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    entries.sort();
+    assert_eq!(entries, vec!["package.json".to_string()]);
     fixture.handle.abort();
     fixture.stub.abort();
 }

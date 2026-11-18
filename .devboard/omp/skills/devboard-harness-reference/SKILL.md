@@ -498,9 +498,9 @@ instruction `Investigate this error and fix it if it is needed.`, and the card l
 the same page session, a second window, and a later raise of the identical error inside the
 server's 24-hour key retention all link to the issue already filed and file nothing. Warning
 notifications keep the `File issue` button and file one issue per click. When automatic filing
-fails, or reporting is disabled because `DEVBOARD_GITEA_URL` is absent, the card reads
-`Issue not filed:` with the reason and reveals the `File issue` button again, so a retry files
-the issue and replaces the message with the issue link.
+fails, or reporting is disabled because the dashboard is a host project or `DEVBOARD_GITEA_URL` is
+absent, the card reads `Issue not filed:` with the reason and reveals the `File issue` button
+again, so a retry files the issue and replaces the message with the issue link.
 A filing is one forge write, and a forge answers an issue creation in seconds when it is busy, so
 `POST /reports` never waits for it: the server records the report, answers `202` with the record's
 own `Location` and `links.report.href`, and files the issue on its own runtime. The record is
@@ -1009,11 +1009,12 @@ guarantee beyond these two paths: a process that holds no list and finds neither
 recover key material, which is what the loss path reports.
 
 The first detection of a missing or unusable primary is one loss event: one `server-error` journal
-record naming the primary path, one app-wide `{"type":"error"}` frame naming it, and, when
-`DEVBOARD_GITEA_URL` is configured, exactly one issue through the Gitea reporting path with no key
-material. Repeated detections of the same loss add nothing, including across a restart that reads
-the marker; a loss ends when the primary is valid again after repair or a successful mutation, and
-a later loss alarms again. The key-free presence marker `<stateDir>/state/provider-credentials.json`
+record naming the primary path, one app-wide `{"type":"error"}` frame naming it, and, when the
+harness source checkout has `DEVBOARD_GITEA_URL` configured, exactly one issue through the Gitea
+reporting path with no key material. Repeated detections of the same loss add nothing, including
+across a restart that reads the marker; a loss ends when the primary is valid again after repair or
+a successful mutation, and a later loss alarms again. The key-free presence marker
+`<stateDir>/state/provider-credentials.json`
 distinguishes a lost store from a fresh one and records the loss identity and whether its alarm was
 emitted. When both files are missing and no in-memory list exists, the marker makes `providersState`
 and every worker `ProviderUnavailable` report lost credentials naming the primary path and
@@ -4709,11 +4710,11 @@ dashboard-wide error notification.
 
 ## Report, remove, or redesign a UI element
 
-When the server has a Gitea address for harness-owned reporting, every page carries three UI issue
-controls in the activity bar's application actions, beside commands, notifications, and theme:
-`Report UI issue`, `Remove element`, and `Redesign element`. Without `DEVBOARD_GITEA_URL` they are
-not rendered and their palette commands are disabled, so no page offers a filing control that
-cannot work.
+When the dashboard serves the harness source checkout with a Gitea address for harness-owned
+reporting, every page carries three UI issue controls in the activity bar's application actions,
+beside commands, notifications, and theme: `Report UI issue`, `Remove element`, and `Redesign
+element`. A host project, or the harness checkout without `DEVBOARD_GITEA_URL`, renders none of
+them and disables their palette commands, so no page offers a filing control that cannot work.
 Each is a 28px icon control with an accessible name and `aria-pressed="true"` while its action is
 armed; the outcome toast and its error stay out of element picking. `Esc` cancels a mode that is
 not filing, and `app.report.cancel` cancels any active mode from the palette. While one request is
@@ -4844,11 +4845,13 @@ unknown key before any Gitea request or draft write. A present `captured_at` mus
 date-time with upper-case `T` and `Z` separators, such as `2026-11-03T10:32:14.584Z`, and is
 refused with HTTP 400 naming `captured_at` otherwise; an absent value stays optional, and an
 accepted value is stored unchanged, so the filed issue or draft carries its upper-case `T` and `Z`.
-Harness-owned reporting uses only the Gitea API: `DEVBOARD_GITEA_URL` names the instance,
+Harness-owned reporting uses only the Gitea API and only in the harness source checkout:
+`DEVBOARD_GITEA_URL` names the instance,
 `GITEA_TOKEN` (or `DEVBOARD_GITEA_TOKEN`) authenticates it, and `DEVBOARD_RELEASE_REPO` selects
-the repository (default `dsdenes/devboard`),
-whatever host project the interface is serving. Nothing is created in the host's own tracker, and
-no `github.com` repository is used for filing. Starting the dashboard from the canonical
+the repository (default `dsdenes/devboard`), so a report never lands in the host project's own
+tracker and no `github.com` repository is used for filing. A host project's dashboard answers
+`POST /reports` with HTTP 503 naming the project kind and performs no request, because reports are
+the harness checkout's own capability. Starting the dashboard from the canonical
 `.devboard` checkout resolves the HTTP origin itself when the `origin` remote is a Gitea SSH address
 on this machine and neither variable is set: it probes the local listening ports for
 `GET /api/v1/version` and uses the lowest matching loopback port. An explicit variable always wins,

@@ -7,6 +7,6 @@
     "type": "about:blank",
     "title": "Service Unavailable",
     "status": 503,
-    "detail": "Harness reporting is disabled. Set DEVBOARD_GITEA_URL and GITEA_TOKEN to file issues."
+    "detail": "Harness reporting runs only in a harness source checkout; this project is a host project."
   }
 }

@@ -171,9 +171,11 @@ artifact and its checksum for the same version. A failed download, checksum, aut
 install leaves the installed harness and the running server intact; the journal records the
 failure and doctor reports it.
 
-Harness-owned issue reporting uses only the configured Gitea API. Without `DEVBOARD_GITEA_URL` the
-report controls are not rendered and `POST /reports` answers HTTP 503 naming that variable; no
-GitHub request is made. An accepted report answers HTTP 202 with the record the dashboard files,
+Harness-owned issue reporting uses only the configured Gitea API, and only in the harness source
+checkout: a host project renders no report control, reports `feedbackEnabled: false`, and answers
+`POST /reports` with HTTP 503 naming the project kind. Without `DEVBOARD_GITEA_URL` the report
+controls are not rendered and `POST /reports` answers HTTP 503 naming that variable; no GitHub
+request is made. An accepted report answers HTTP 202 with the record the dashboard files,
 and a forge that rejects the reporting credential settles that record as failed with the
 credential named, journaled as activity, never as a server error, because the operator owns that
 fix. A forge that could not serve the creation — an unreachable upstream, a rate limit, or its

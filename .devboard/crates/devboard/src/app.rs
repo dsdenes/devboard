@@ -463,6 +463,9 @@ pub struct App {
     pub resources: Arc<crate::resources::Governor>,
     /// The per-repository delivery mode the sidebar switches.
     pub delivery: Arc<crate::delivery::DeliverySetting>,
+    /// The harness reporting target this checkout may file with. A host
+    /// project that embeds the interface never carries one.
+    reporting: Option<crate::config::FeedbackConfig>,
     /// The dashboard's own handle, for modes that hold a shared reference.
     weak_self: std::sync::Weak<App>,
     /// Replaces this process; absent means the dashboard has no launcher.
@@ -482,7 +485,10 @@ pub struct App {
 /// Routes credential-store repairs to the activity journal and a loss to one
 /// server error, one app-wide error frame, and one Gitea issue when harness
 /// reporting is configured. The message carries the primary path and no key.
-fn provider_audit_sink(shared: &Arc<Shared>) -> crate::providers::AuditSink {
+fn provider_audit_sink(
+    shared: &Arc<Shared>,
+    reporting: Option<crate::config::FeedbackConfig>,
+) -> crate::providers::AuditSink {
     let shared = Arc::clone(shared);
     Arc::new(move |audit: crate::providers::ProviderAudit| match audit {
         crate::providers::ProviderAudit::Activity(detail) => {
@@ -491,7 +497,7 @@ fn provider_audit_sink(shared: &Arc<Shared>) -> crate::providers::AuditSink {
         crate::providers::ProviderAudit::Loss { message, primary } => {
             shared.journal.write("server-error", &message, None);
             shared.broadcast(json!({"type": "error", "message": message}));
-            let Some(feedback) = shared.config.feedback.clone() else {
+            let Some(feedback) = reporting.clone() else {
                 return;
             };
             let target = crate::gitea::GiteaTarget {
@@ -509,7 +515,7 @@ fn provider_audit_sink(shared: &Arc<Shared>) -> crate::providers::AuditSink {
                 primary.display()
             );
             let timeout_ms = feedback.timeout_ms;
-            let reporting = Arc::clone(&shared);
+            let recording = Arc::clone(&shared);
             match tokio::runtime::Handle::try_current() {
                 Ok(handle) => {
                     handle.spawn(async move {
@@ -518,7 +524,7 @@ fn provider_audit_sink(shared: &Arc<Shared>) -> crate::providers::AuditSink {
                                 .await
                         {
                             let line = error.message.lines().next().unwrap_or("unknown error");
-                            reporting.journal.write(
+                            recording.journal.write(
                                 "activity",
                                 &format!(
                                     "providers: the credentials-loss issue could not be filed: {line}"
@@ -528,7 +534,7 @@ fn provider_audit_sink(shared: &Arc<Shared>) -> crate::providers::AuditSink {
                         }
                     });
                 }
-                Err(_) => reporting.journal.write(
+                Err(_) => recording.journal.write(
                     "activity",
                     "providers: the credentials-loss issue could not be filed: no async runtime",
                     None,
@@ -619,12 +625,20 @@ impl App {
             version_facts.published = Some(version.clone());
             version_facts.installed = Some(version);
         }
+        // Harness reporting belongs to the harness source checkout. Reports
+        // describe the harness interface and land in the harness repository, so
+        // a host project that embeds it renders no report control and refuses
+        // the endpoint rather than reaching across projects.
+        let reporting = match crate::project_kind::of(&config_repo_dir(&shared)) {
+            crate::project_kind::ProjectKind::HarnessSource => shared.config.feedback.clone(),
+            crate::project_kind::ProjectKind::Host => None,
+        };
         let providers = crate::providers::ProviderService::with_options(
             config_state_dir(&shared),
             config_repo_dir(&shared),
             crate::providers::ProviderOptions {
                 log: Some(Arc::new(|line: &str| eprintln!("{line}"))),
-                audit: Some(provider_audit_sink(&shared)),
+                audit: Some(provider_audit_sink(&shared, reporting.clone())),
                 ..crate::providers::ProviderOptions::default()
             },
         );
@@ -657,6 +671,7 @@ impl App {
             complexity,
             resources,
             delivery,
+            reporting,
             restart_hook: Mutex::new(None),
             replacement_hook: Mutex::new(None),
             source_refresher: Mutex::new(None),
@@ -1574,13 +1589,20 @@ impl App {
             .broadcast(json!({"type": "error", "message": error}));
     }
 
-    /// Whether harness reporting is configured for this process.
+    /// Whether harness reporting is available to this checkout.
     pub fn feedback_enabled(&self) -> bool {
-        self.config().feedback.is_some()
+        self.reporting.is_some()
+    }
+
+    /// The reason `POST /reports` states when it refuses: the project kind that
+    /// permits reporting, or the configuration the harness checkout lacks.
+    fn reporting_disabled_detail(&self) -> &'static str {
+        crate::project_kind::reporting_refusal(self.delivery.kind())
+            .unwrap_or(Responses::UNCONFIGURED_REPORTING)
     }
 
     /// `POST /reports`: refuses a method other than POST, then answers 503
-    /// until harness reporting is configured.
+    /// until this project may report and harness reporting is configured.
     ///
     /// An accepted report answers `202` with the record this dashboard owns and
     /// files the issue on its own runtime, so the forge's own latency never
@@ -1601,8 +1623,8 @@ impl App {
                 &[("Allow", "POST")],
             );
         }
-        let Some(feedback) = self.config().feedback.clone() else {
-            return Responses::disabled_reporting(headers);
+        let Some(feedback) = self.reporting.clone() else {
+            return Responses::disabled_reporting(headers, self.reporting_disabled_detail());
         };
         if let Some(refusal) = request_refusal(headers, url, &self.shared.allowed_hostnames) {
             return crate::http::refusal_problem(
@@ -1756,8 +1778,7 @@ impl App {
             );
         }
         let timeout_ms = self
-            .config()
-            .feedback
+            .reporting
             .as_ref()
             .map(|feedback| feedback.timeout_ms)
             .unwrap_or(60_000);
@@ -1923,13 +1944,12 @@ fn too_large_answer(headers: &HeaderMap) -> axum::response::Response {
 struct Responses;
 
 impl Responses {
-    fn disabled_reporting(headers: &HeaderMap) -> axum::response::Response {
-        Replies::problem(
-            headers,
-            503,
-            "Harness reporting is disabled. Set DEVBOARD_GITEA_URL and GITEA_TOKEN to file issues.",
-            &[],
-        )
+    /// The reason a harness source checkout without a Gitea target states.
+    const UNCONFIGURED_REPORTING: &'static str =
+        "Harness reporting is disabled. Set DEVBOARD_GITEA_URL and GITEA_TOKEN to file issues.";
+
+    fn disabled_reporting(headers: &HeaderMap, detail: &str) -> axum::response::Response {
+        Replies::problem(headers, 503, detail, &[])
     }
 }
 

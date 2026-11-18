@@ -47,6 +47,22 @@ pub fn disabled_reason(gate: Gate, kind: ProjectKind) -> Option<&'static str> {
     }
 }
 
+/// The reason harness reporting is unavailable on this checkout, or `None`
+/// when the checkout may report.
+///
+/// Reports describe the harness interface and land in the harness repository,
+/// so only the harness source checkout owns them: a host project that embeds
+/// the harness renders no report control and refuses the endpoint.
+pub fn reporting_refusal(kind: ProjectKind) -> Option<&'static str> {
+    match kind {
+        ProjectKind::HarnessSource => None,
+        ProjectKind::Host => Some(
+            "Harness reporting runs only in a harness source checkout; this project is a host \
+             project.",
+        ),
+    }
+}
+
 /// The project kind of one served checkout.
 pub fn of(repo_dir: &Path) -> ProjectKind {
     if crate::version::is_harness_source_checkout(repo_dir) {

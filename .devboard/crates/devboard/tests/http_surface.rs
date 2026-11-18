@@ -394,7 +394,7 @@ async fn mutating_endpoints_enforce_method_and_configuration() {
     assert_eq!(
         status,
         StatusCode::SERVICE_UNAVAILABLE,
-        "reporting without a Gitea target is disabled, never unauthorized"
+        "a host project's reporting is disabled, never unauthorized"
     );
     let (status, _headers, body) = send(
         Method::POST,
@@ -430,10 +430,11 @@ async fn mutating_endpoints_enforce_method_and_configuration() {
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     let parsed: serde_json::Value = serde_json::from_slice(&body).expect("problem JSON");
-    assert!(parsed["detail"]
-        .as_str()
-        .expect("detail")
-        .contains("DEVBOARD_GITEA_URL"));
+    let detail = parsed["detail"].as_str().expect("detail");
+    assert!(
+        detail.contains("harness source checkout") && detail.contains("host project"),
+        "{detail}"
+    );
 
     let (status, _headers, _body) = send(
         Method::GET,
@@ -442,6 +443,32 @@ async fn mutating_endpoints_enforce_method_and_configuration() {
     )
     .await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+/// The harness source checkout owns reporting, so its refusal without a target
+/// names the variable that would enable it.
+#[tokio::test]
+async fn a_harness_checkout_without_a_gitea_target_names_the_variable() {
+    let root = private_root("harness-reporting");
+    let repo = root.join("repo");
+    std::fs::create_dir_all(repo.join(".devboard")).expect("a harness directory");
+    std::fs::write(
+        repo.join(".devboard/package.json"),
+        "{\"name\":\"@dsdenes/devboard\",\"version\":\"0.1.0\"}\n",
+    )
+    .expect("a source manifest");
+    let instance = start_at(root).await;
+
+    let (status, _headers, body) = send(
+        Method::POST,
+        &format!("{}/reports", instance.base),
+        HeaderMap::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let parsed: serde_json::Value = serde_json::from_slice(&body).expect("problem JSON");
+    let detail = parsed["detail"].as_str().expect("detail");
+    assert!(detail.contains("DEVBOARD_GITEA_URL"), "{detail}");
 }
 
 #[tokio::test]

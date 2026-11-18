@@ -158,7 +158,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     disabled: () =>
       disabledWhen(
         !connection.feedbackEnabled,
-        "Harness reporting is disabled; set DEVBOARD_GITEA_URL.",
+        "Harness reporting runs only in the harness source checkout, with DEVBOARD_GITEA_URL set.",
       ),
     run: () => ctx.reportIssue(),
   });
@@ -170,7 +170,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     disabled: () =>
       disabledWhen(
         !connection.feedbackEnabled,
-        "Harness reporting is disabled; set DEVBOARD_GITEA_URL.",
+        "Harness reporting runs only in the harness source checkout, with DEVBOARD_GITEA_URL set.",
       ),
     run: () => ctx.removeElement(),
   });
@@ -182,7 +182,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     disabled: () =>
       disabledWhen(
         !connection.feedbackEnabled,
-        "Harness reporting is disabled; set DEVBOARD_GITEA_URL.",
+        "Harness reporting runs only in the harness source checkout, with DEVBOARD_GITEA_URL set.",
       ),
     run: () => ctx.redesignElement(),
   });

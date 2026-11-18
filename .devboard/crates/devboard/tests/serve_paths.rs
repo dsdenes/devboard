@@ -439,6 +439,38 @@ async fn discovery_reads_the_served_repository_not_the_working_directory() {
     );
 }
 
+/// Harness reporting belongs to the harness source checkout. A host project's
+/// dashboard reports it unavailable and refuses the endpoint, naming the kind
+/// that permits it, even when a Gitea target is configured.
+#[tokio::test]
+async fn a_host_project_refuses_harness_reporting() {
+    let scratch = Scratch::new("host-reporting");
+    let repo = scratch.repository("served");
+    let adrs_dir = repo.join("adrs");
+    let dashboard = Dashboard::start(scratch, &[OsStr::new("--adrs-dir"), adrs_dir.as_os_str()]);
+    let port = dashboard.port().await;
+
+    assert!(
+        !feedback_enabled(port).await,
+        "a host project owns no harness reporting"
+    );
+
+    let answer = client()
+        .post(format!("http://127.0.0.1:{port}/reports"))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("an answer");
+    assert_eq!(answer.status(), 503);
+    let body: Value = answer.json().await.expect("a problem document");
+    let detail = body["detail"].as_str().expect("the refusal detail");
+    assert!(
+        detail.contains("harness source checkout") && detail.contains("host project"),
+        "{detail}"
+    );
+}
+
 #[tokio::test]
 async fn an_unreadable_record_is_reported_instead_of_dropped_from_the_listing() {
     let scratch = Scratch::new("unreadable-record");

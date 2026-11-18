@@ -2037,6 +2037,11 @@ async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
     let repo = root.join("repo");
     let state = root.join("state");
     std::fs::create_dir_all(repo.join(".devboard")).expect("a harness directory");
+    std::fs::write(
+        repo.join(".devboard/package.json"),
+        "{\"name\":\"@dsdenes/devboard\",\"version\":\"0.1.0\"}\n",
+    )
+    .expect("a source manifest");
     let key = "sk-alarm-13572468";
     save_subscriptions(&state, &[subscription("go", ProviderId::OpenCodeGo, key)])
         .expect("credentials");
