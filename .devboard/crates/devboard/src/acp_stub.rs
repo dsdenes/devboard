@@ -458,7 +458,12 @@ impl Stub {
             && !first_line.starts_with('/')
             && !revising
         {
+            // A turn is held for the fixture's delay, so a test can prove the
+            // next prompt starts only after this one ended.
             self.log(&format!("flow-conversation {first_line}"));
+            self.log(&format!("conversation-turn-start {first_line}"));
+            self.sleep_ms(self.number_argument("conversation-turn-delay-ms"));
+            self.log(&format!("conversation-turn-end {first_line}"));
             self.stream(&format!("Developer: {first_line}"));
             return Ok(());
         }

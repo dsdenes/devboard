@@ -1815,6 +1815,20 @@ impl Conversation {
             true
         }
     }
+
+    /// Takes the next queued message and keeps the conversation busy in the
+    /// same step, so the flag `enqueue_message` reads is never false while the
+    /// drain holds a turn. `None` leaves the conversation idle, the one state a
+    /// later message reads as free to prompt itself.
+    fn claim_queued_message(&mut self) -> Option<String> {
+        let text = if self.queue.is_empty() {
+            None
+        } else {
+            Some(self.queue.remove(0))
+        };
+        self.busy = text.is_some();
+        text
+    }
 }
 
 struct Analyst {
@@ -5739,36 +5753,37 @@ impl FlowMode {
         self.finish_conversation_turn(token);
     }
 
-    /// Clears the busy flag, then drains one queued message at a time. The
-    /// queue is drained by a loop rather than a recursive spawn, so the whole
-    /// conversation lives in one bounded future.
+    /// Hands the finished turn on: one lock takes the next queued message and
+    /// keeps the conversation busy, so a message that arrives while a turn runs
+    /// always queues behind it instead of starting a second prompt on the same
+    /// session. The flag clears only when the queue is empty, at which point no
+    /// turn is claimed. The queue is drained by a loop rather than a recursive
+    /// spawn, so the whole conversation lives in one bounded future.
     fn finish_conversation_turn(self: &Arc<Self>, token: u64) {
-        self.set_conversation_busy(token, false);
         let mode = Arc::clone(self);
         tokio::spawn(async move {
             loop {
                 let next = {
                     let mut inner = mode.lock();
                     match inner.conversation.as_mut().filter(|c| c.token == token) {
-                        Some(conversation) if !conversation.queue.is_empty() => {
-                            Some(conversation.queue.remove(0))
-                        }
-                        _ => None,
+                        Some(conversation) => conversation.claim_queued_message(),
+                        None => None,
                     }
                 };
                 let Some(text) = next else {
                     break;
                 };
                 let Some(agent) = mode.conversation_agent(token) else {
+                    // The claimed turn has no peer to run it: release the flag
+                    // so the next message prompts instead of waiting forever.
+                    mode.set_conversation_busy(token, false);
                     break;
                 };
-                mode.set_conversation_busy(token, true);
                 if let Err(error) = agent.prompt(&text).await {
                     if mode.conversation_current(token) {
                         mode.error(&error.to_string());
                     }
                 }
-                mode.set_conversation_busy(token, false);
                 if !mode.conversation_current(token) {
                     break;
                 }
@@ -6673,6 +6688,49 @@ mod tests {
             vec!["And the stored shape?".to_string()]
         );
         assert_eq!(conversation.messages.len(), 2);
+    }
+
+    #[test]
+    fn a_drained_turn_never_leaves_the_conversation_idle() {
+        let mut conversation = Conversation {
+            token: 1,
+            widget_id: "widget-1".to_string(),
+            agent: None,
+            messages: Vec::new(),
+            activity: Vec::new(),
+            question: None,
+            busy: false,
+            queue: Vec::new(),
+        };
+        assert!(conversation.enqueue_message("first"));
+        assert!(!conversation.enqueue_message("second"));
+        assert!(!conversation.enqueue_message("third"));
+
+        // Each claim takes one message and keeps the flag set: a message that
+        // arrives between two drained turns queues behind the claimed one
+        // instead of starting a second prompt on the same session.
+        assert_eq!(
+            conversation.claim_queued_message().as_deref(),
+            Some("second")
+        );
+        assert!(conversation.busy);
+        assert!(!conversation.enqueue_message("fourth"));
+        assert_eq!(
+            conversation.claim_queued_message().as_deref(),
+            Some("third")
+        );
+        assert!(conversation.busy);
+        assert_eq!(
+            conversation.claim_queued_message().as_deref(),
+            Some("fourth")
+        );
+        assert!(conversation.busy);
+
+        // The flag clears only on an empty queue, where no turn is claimed.
+        assert_eq!(conversation.claim_queued_message(), None);
+        assert!(!conversation.busy);
+        assert!(conversation.enqueue_message("fifth"));
+        assert!(conversation.busy);
     }
 
     #[test]

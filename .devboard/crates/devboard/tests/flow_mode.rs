@@ -156,7 +156,8 @@ fn session_frames<'a>(frames: &'a [Value], kind: &str) -> Vec<&'a Value> {
 fn stub_agent_command(scratch: &Scratch) -> String {
     let log = scratch.path().join("agent.log");
     format!(
-        "{} acp-stub --flow-goal --flow-implement --flow-change --flow-widget --log={}",
+        "{} acp-stub --flow-goal --flow-implement --flow-change --flow-widget \
+         --conversation-turn-delay-ms=300 --log={}",
         env!("CARGO_BIN_EXE_devboard"),
         log.display()
     )
@@ -751,11 +752,16 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         })
         .await;
 
+    // Three messages in one burst: the second and third arrive while the stub
+    // still holds the first turn, so only a drain that claims the next message
+    // and keeps the conversation busy in the same step runs them one after
+    // another instead of prompting two turns on one session.
+    let first_text = "Which caller observes this?";
     send(
         &app,
         &client.conn,
         Command::SendFlowConversation {
-            text: Some(json!("Which caller observes this?")),
+            text: Some(json!(first_text)),
         },
     )
     .await;
@@ -763,15 +769,62 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         .wait_for("the developer message frame", |frame| {
             frame["type"] == "flowConversationMessage"
                 && frame["role"] == "developer"
-                && frame["text"] == "Which caller observes this?"
+                && frame["text"] == first_text
         })
         .await;
-    client
-        .wait_for("the conversation's answer", |frame| {
-            frame["type"] == "flowConversationActivity"
-                && frame["text"] == "Developer: Which caller observes this?"
-        })
+    let held = format!("conversation-turn-start {first_text}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let log = std::fs::read_to_string(&fixture.agent_log).unwrap_or_default();
+        if log.lines().any(|line| line == held) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the stub holds the first conversation turn"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    for text in ["And the stored shape?", "And the second caller?"] {
+        send(
+            &app,
+            &client.conn,
+            Command::SendFlowConversation {
+                text: Some(json!(text)),
+            },
+        )
         .await;
+    }
+    for text in [
+        "Which caller observes this?",
+        "And the stored shape?",
+        "And the second caller?",
+    ] {
+        let answer = format!("Developer: {text}");
+        client
+            .wait_for("the conversation's answer", |frame| {
+                frame["type"] == "flowConversationActivity" && frame["text"] == answer
+            })
+            .await;
+    }
+    let turns: Vec<String> = std::fs::read_to_string(&fixture.agent_log)
+        .expect("the agent log")
+        .lines()
+        .filter(|line| line.starts_with("conversation-turn-"))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(
+        turns,
+        [
+            "conversation-turn-start Which caller observes this?",
+            "conversation-turn-end Which caller observes this?",
+            "conversation-turn-start And the stored shape?",
+            "conversation-turn-end And the stored shape?",
+            "conversation-turn-start And the second caller?",
+            "conversation-turn-end And the second caller?",
+        ]
+        .map(str::to_string)
+    );
 
     send(
         &app,
