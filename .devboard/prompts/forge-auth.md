@@ -43,9 +43,11 @@ target is this checkout's own repository:
 ```
 
 That is the canonical invocation, with `<devboard>` the absolute path resolved above: the wrapper
-takes `forge`, `host`, and `project` from the `origin` remote — and on Gitea the HTTP origin from
-`DEVBOARD_GITEA_URL` — so a prompt passes nothing it resolves itself. A prompt that gates a
-specific access level pins only its `--required` value, for example `--required write --json`.
+takes `forge`, `host`, and `project` from the `origin` remote — and on Gitea the HTTP address from
+`--url`, then `DEVBOARD_GITEA_URL`, then the HTTP(S) `origin` remote's own instance address — so a
+prompt passes nothing it resolves itself. A checkout whose `origin` is an HTTP(S) Gitea remote
+therefore needs no `DEVBOARD_GITEA_URL` at all. A prompt that gates a specific access level pins
+only its `--required` value, for example `--required write --json`.
 
 - `<forge>` is `github`, `gitlab`, or `gitea`; an explicit `DEVBOARD_FORGE` decides it first, then
   the remote's host name.

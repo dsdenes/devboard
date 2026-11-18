@@ -267,7 +267,9 @@ pub fn parse_forge_remote(remote: &str, environment: &Environment) -> Option<For
 }
 
 /// The Gitea instance address for a resolved remote: explicit configuration
-/// first, then the HTTP(S) remote's instance address.
+/// first, then the HTTP(S) remote's instance address. This is the one rule
+/// every Gitea caller reads — the dashboard's tracker paths and the
+/// `forge-auth` wrapper both — so an address policy change lands here.
 pub fn gitea_base_url(remote: Option<&ForgeRemote>, environment: &Environment) -> Option<String> {
     let configured = configured_gitea_url(environment);
     if configured.is_some() {

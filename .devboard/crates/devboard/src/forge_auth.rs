@@ -29,14 +29,16 @@ pub const USAGE: &str = concat!(
     "                   <command> <args...>\n",
     "\n",
     "Options:\n",
-    "  --host <host>        forge hostname, e.g. github.com; defaults to the Gitea URL's\n",
-    "                       host for a Gitea target, otherwise the origin remote's host\n",
+    "  --host <host>        forge hostname, e.g. github.com; defaults to the Gitea\n",
+    "                       address's host for a Gitea target, otherwise the origin\n",
+    "                       remote's host\n",
     "  --project <path>     repository path; defaults to the origin remote's path\n",
     "  --forge <name>       github, gitlab, or gitea; inferred from the host when omitted\n",
     "  --required <access>  read or write; default read\n",
     "  --cwd <path>         working directory; default the current directory\n",
     "  --repo <path>        synonym for --cwd, for callers naming the checkout\n",
-    "  --url <url>          Gitea HTTP origin; defaults to DEVBOARD_GITEA_URL\n",
+    "  --url <url>          Gitea HTTP origin; defaults to DEVBOARD_GITEA_URL, then\n",
+    "                       the HTTP(S) origin remote's instance address\n",
     "  --json               machine-readable check output (check only)\n",
     "  --quiet              suppress the selected-identity line on stderr\n",
     "  -h, --help           show this help\n",
@@ -94,11 +96,27 @@ impl UsageError {
 }
 
 /// One forge target named by a remote.
+///
+/// The classified remote is kept whole so this module asks
+/// [`forge::gitea_base_url`] for the instance address instead of carrying a
+/// second copy of that rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OriginTarget {
-    pub host: String,
-    pub project: String,
-    pub forge: Forge,
+    pub remote: forge::ForgeRemote,
+}
+
+impl OriginTarget {
+    pub fn host(&self) -> &str {
+        &self.remote.host
+    }
+
+    pub fn project(&self) -> &str {
+        &self.remote.project
+    }
+
+    pub fn forge(&self) -> Forge {
+        self.remote.forge
+    }
 }
 
 /// The origin remote's forge target, for callers that omit `--host` or
@@ -107,11 +125,7 @@ pub struct OriginTarget {
 pub fn origin_target(cwd: &Path, environment: &Environment) -> Option<OriginTarget> {
     let remote = forge::origin_remote_url(cwd)?;
     let parsed = forge::parse_forge_remote(&remote, environment)?;
-    Some(OriginTarget {
-        host: parsed.host,
-        project: parsed.project,
-        forge: parsed.forge,
-    })
+    Some(OriginTarget { remote: parsed })
 }
 
 /// The host label of one Gitea HTTP origin: its host name, and its port when
@@ -125,17 +139,17 @@ fn host_label(url: &str) -> Option<String> {
     })
 }
 
-/// The host label of the configured Gitea HTTP origin, if any.
-pub fn configured_gitea_host(environment: &Environment) -> Option<String> {
-    host_label(&forge::configured_gitea_url(environment)?)
-}
-
-/// The host label of the Gitea address one invocation uses: the `--url` the
-/// caller supplied, otherwise the configured `DEVBOARD_GITEA_URL`.
-fn gitea_address_host(url: Option<&str>, environment: &Environment) -> Option<String> {
+/// The Gitea HTTP address one invocation uses: the `--url` the caller supplied,
+/// otherwise the rule every dashboard caller shares — `DEVBOARD_GITEA_URL`,
+/// then the HTTP(S) origin's instance address.
+fn gitea_address(
+    url: Option<&str>,
+    origin: Option<&OriginTarget>,
+    environment: &Environment,
+) -> Option<String> {
     match url {
-        Some(url) => host_label(url),
-        None => configured_gitea_host(environment),
+        Some(url) => Some(url.to_string()),
+        None => forge::gitea_base_url(origin.map(|target| &target.remote), environment),
     }
 }
 
@@ -265,14 +279,17 @@ pub fn parse(args: &[String], cwd: &Path, environment: &Environment) -> Result<S
     } else {
         None
     };
-    let origin_host = origin.as_ref().map(|target| target.host.clone());
-    let origin_project = origin.as_ref().map(|target| target.project.clone());
+    let origin_host = origin.as_ref().map(|target| target.host().to_string());
+    let origin_project = origin.as_ref().map(|target| target.project().to_string());
     let gitea_target = match forge_name {
         Some(forge) => forge == Forge::Gitea,
-        None => origin.as_ref().map(|target| target.forge) == Some(Forge::Gitea),
+        None => origin.as_ref().map(OriginTarget::forge) == Some(Forge::Gitea),
     };
     let inferred_host = if gitea_target {
-        gitea_address_host(url.as_deref(), environment).or(origin_host)
+        gitea_address(url.as_deref(), origin.as_ref(), environment)
+            .as_deref()
+            .and_then(host_label)
+            .or(origin_host)
     } else {
         origin_host
     };
@@ -344,56 +361,65 @@ impl Context {
 /// `github.com` is GitHub, a GitLab host is GitLab, an explicit
 /// `DEVBOARD_FORGE` wins, and every other host is Gitea. A Gitea target — a
 /// pinned `--forge gitea`, a Gitea origin, a host inferred from one, or a host
-/// that names the configured Gitea address — resolves from that address before
-/// any `gh` or `glab` probe starts, so a Gitea-only checkout never runs one. An
-/// explicit `--host` that names neither the checkout's Gitea origin nor the
-/// configured address is refused instead of being reported as resolved from a
-/// server it does not name. Every other explicit host keeps the legacy GitHub
-/// and GitLab probe, which a self-hosted GitHub Enterprise `--host` needs.
+/// that names the Gitea address `--url`, `DEVBOARD_GITEA_URL`, or the HTTP(S)
+/// origin decides — resolves from that address before any `gh` or `glab` probe
+/// starts, so a Gitea-only checkout never runs one. An explicit `--host` that
+/// names neither the checkout's Gitea origin nor that address is refused
+/// instead of being reported as resolved from a server it does not name. Every
+/// other explicit host keeps the legacy GitHub and GitLab probe, which a
+/// self-hosted GitHub Enterprise `--host` needs.
 pub async fn resolve(parsed: &Parsed, context: &Context) -> AuthOutcome {
-    let address = gitea_address_host(parsed.url.as_deref(), &context.environment);
     if let Some(forge) = parsed.forge.filter(|forge| *forge != Forge::Gitea) {
-        return resolve_for(parsed, context, forge).await;
+        return resolve_for(parsed, context, forge, None).await;
     }
     if parsed.forge.is_none() {
         let classified = forge::forge_from_host(&parsed.host, &context.environment);
         if classified != Forge::Gitea {
-            return resolve_for(parsed, context, classified).await;
+            return resolve_for(parsed, context, classified, None).await;
         }
     }
     let origin = origin_target(&parsed.cwd, &context.environment);
+    let address = gitea_address(parsed.url.as_deref(), origin.as_ref(), &context.environment);
+    let address_host = address.as_deref().and_then(host_label);
     let gitea_origin = origin
         .as_ref()
-        .is_some_and(|target| target.forge == Forge::Gitea);
-    let names_address = address
+        .is_some_and(|target| target.forge() == Forge::Gitea);
+    let names_address = address_host
         .as_deref()
         .is_some_and(|address| host_matches(&parsed.host, address));
     if parsed.forge == Some(Forge::Gitea) || gitea_origin || names_address {
-        return resolve_gitea_target(parsed, context, address.as_deref(), origin.as_ref()).await;
+        return resolve_gitea_target(
+            parsed,
+            context,
+            address.as_deref(),
+            address_host.as_deref(),
+            origin.as_ref(),
+        )
+        .await;
     }
 
-    let github = resolve_for(parsed, context, Forge::GitHub).await;
+    let github = resolve_for(parsed, context, Forge::GitHub, None).await;
     if !github.is_failure() {
         return github;
     }
-    let gitlab = resolve_for(parsed, context, Forge::GitLab).await;
+    let gitlab = resolve_for(parsed, context, Forge::GitLab, None).await;
     if !gitlab.is_failure() {
         return gitlab;
     }
     // The Gitea probe queries the configured address, so it answers only for a
     // host that address serves. A foreign `--host` must never inherit an
     // identity read from a server it does not name.
-    if let Some(address) = address {
+    if let Some(address_host) = address_host {
         return AuthOutcome::Failure(AuthFailure {
             error: format!(
-                "{} is not the configured Gitea address {address}; pass --host {address} or omit --host\ngh: {}\nglab: {}",
+                "{} is not the configured Gitea address {address_host}; pass --host {address_host} or omit --host\ngh: {}\nglab: {}",
                 parsed.host,
                 failure_message(&github),
                 failure_message(&gitlab),
             ),
         });
     }
-    let gitea = resolve_for(parsed, context, Forge::Gitea).await;
+    let gitea = resolve_for(parsed, context, Forge::Gitea, None).await;
     if !gitea.is_failure() {
         return gitea;
     }
@@ -421,28 +447,37 @@ async fn resolve_gitea_target(
     parsed: &Parsed,
     context: &Context,
     address: Option<&str>,
+    address_host: Option<&str>,
     origin: Option<&OriginTarget>,
 ) -> AuthOutcome {
     let Some(address) = address else {
-        return resolve_for(parsed, context, Forge::Gitea).await;
+        return resolve_for(parsed, context, Forge::Gitea, None).await;
     };
     let names_origin = origin
-        .filter(|target| target.forge == Forge::Gitea)
-        .is_some_and(|target| host_matches(&parsed.host, &target.host));
-    if !names_origin && !host_matches(&parsed.host, address) {
+        .filter(|target| target.forge() == Forge::Gitea)
+        .is_some_and(|target| host_matches(&parsed.host, target.host()));
+    let names_address =
+        address_host.is_some_and(|address_host| host_matches(&parsed.host, address_host));
+    if !names_origin && !names_address {
+        let label = address_host.unwrap_or(address);
         return AuthOutcome::Failure(AuthFailure {
             error: format!(
-                "{} is not the configured Gitea address {address}; pass --host {address} or omit --host",
+                "{} is not the configured Gitea address {label}; pass --host {label} or omit --host",
                 parsed.host
             ),
         });
     }
     let mut reported = parsed.clone();
-    reported.host = address.to_string();
-    resolve_for(&reported, context, Forge::Gitea).await
+    reported.host = address_host.unwrap_or(address).to_string();
+    resolve_for(&reported, context, Forge::Gitea, Some(address.to_string())).await
 }
 
-async fn resolve_for(parsed: &Parsed, context: &Context, forge: Forge) -> AuthOutcome {
+async fn resolve_for(
+    parsed: &Parsed,
+    context: &Context,
+    forge: Forge,
+    base_url: Option<String>,
+) -> AuthOutcome {
     let options = ResolveOptions {
         forge,
         host: parsed.host.clone(),
@@ -451,7 +486,7 @@ async fn resolve_for(parsed: &Parsed, context: &Context, forge: Forge) -> AuthOu
         required: parsed.required,
         env: context.environment.clone(),
         deadline_ms: None,
-        base_url: parsed.url.clone(),
+        base_url,
         gitea_transport: Some(context.transport.clone()),
     };
     forge::resolve_forge_auth(&context.exec, &options).await

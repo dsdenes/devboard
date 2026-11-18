@@ -1062,6 +1062,128 @@ async fn an_inferred_gitea_host_starts_no_forge_cli() {
     assert_no_token(&outcome, "inferred-secret");
 }
 
+// ---------------------------------------------------------------------------
+// The HTTP(S) origin supplies the Gitea address
+
+#[tokio::test]
+async fn the_https_origin_supplies_the_gitea_address_when_none_is_configured() {
+    let server = StubServer::start(private_gitea_handler(
+        json!({"pull": true, "push": true}),
+        "alice",
+    ))
+    .await;
+    let remote = format!("{}/owner/name.git", server.base);
+    let repo = git_repo("origin-address", Some(remote.as_str()));
+    let environment = forge::environment(&[("GITEA_TOKEN", "origin-secret")]);
+    let (exec, calls) = recording_unavailable_exec();
+    let context = Context {
+        exec,
+        transport: forge::default_transport(5_000),
+        environment,
+    };
+
+    let parsed = parsed_of(&["check", "--json"], &repo, &context.environment);
+    assert!(parsed.host_inferred);
+    assert_eq!(parsed.host, server.host());
+
+    let outcome = forge_auth::execute(&parsed, &context).await;
+    assert_eq!(outcome.exit_code, 0, "{}", outcome.stderr);
+    let document = json_of(&outcome);
+    assert_eq!(document["forge"], json!("gitea"));
+    assert_eq!(document["host"], json!(server.host()));
+    assert_eq!(document["project"], json!("owner/name"));
+    assert_eq!(document["login"], json!("alice"));
+    assert_eq!(document["source"], json!("GITEA_TOKEN"));
+    assert_eq!(document["canWrite"], json!(true));
+    assert!(
+        calls.lock().expect("calls").is_empty(),
+        "an origin address starts no gh or glab probe"
+    );
+    assert_no_token(&outcome, "origin-secret");
+}
+
+#[tokio::test]
+async fn the_url_flag_then_the_configured_address_decide_over_the_origin_address() {
+    let origin_server = StubServer::start(private_gitea_handler(
+        json!({"pull": true, "push": true}),
+        "origin-user",
+    ))
+    .await;
+    let configured = StubServer::start(private_gitea_handler(
+        json!({"pull": true, "push": true}),
+        "configured-user",
+    ))
+    .await;
+    let remote = format!("{}/owner/name.git", origin_server.base);
+    let repo = git_repo("address-precedence", Some(remote.as_str()));
+    let environment = forge::environment(&[
+        ("GITEA_TOKEN", "precedence-secret"),
+        ("DEVBOARD_GITEA_URL", configured.base.as_str()),
+    ]);
+    let context = Context {
+        exec: unavailable_exec(),
+        transport: forge::default_transport(5_000),
+        environment,
+    };
+
+    let configured_outcome = forge_auth::execute(
+        &parsed_of(&["check", "--json"], &repo, &context.environment),
+        &context,
+    )
+    .await;
+    assert_eq!(
+        configured_outcome.exit_code, 0,
+        "{}",
+        configured_outcome.stderr
+    );
+    let document = json_of(&configured_outcome);
+    assert_eq!(document["host"], json!(configured.host()));
+    assert_eq!(document["login"], json!("configured-user"));
+    assert!(
+        origin_server.requests().is_empty(),
+        "the configured address decides over the origin: {:?}",
+        origin_server.requests()
+    );
+
+    let flagged = forge_auth::execute(
+        &parsed_of(
+            &["check", "--url", origin_server.base.as_str(), "--json"],
+            &repo,
+            &context.environment,
+        ),
+        &context,
+    )
+    .await;
+    assert_eq!(flagged.exit_code, 0, "{}", flagged.stderr);
+    let document = json_of(&flagged);
+    assert_eq!(document["host"], json!(origin_server.host()));
+    assert_eq!(document["login"], json!("origin-user"));
+    assert_no_token(&flagged, "precedence-secret");
+}
+
+#[tokio::test]
+async fn an_origin_without_an_http_address_still_needs_a_configured_gitea_url() {
+    let repo = git_repo("origin-ssh", Some("git@gitea.test:owner/name.git"));
+    let environment = forge::environment(&[("GITEA_TOKEN", "ssh-secret")]);
+    let context = Context {
+        exec: unavailable_exec(),
+        transport: forge::default_transport(5_000),
+        environment,
+    };
+
+    let parsed = parsed_of(&["check", "--json"], &repo, &context.environment);
+    assert_eq!(parsed.host, "gitea.test");
+
+    let outcome = forge_auth::execute(&parsed, &context).await;
+    assert_eq!(outcome.exit_code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "no Gitea address is configured for gitea.test; set DEVBOARD_GITEA_URL\n"
+    );
+    assert!(outcome.stdout.is_empty());
+    assert_no_token(&outcome, "ssh-secret");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn exec_puts_the_gitea_token_in_the_child_environment_without_a_forge_cli() {
