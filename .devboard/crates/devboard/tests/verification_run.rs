@@ -466,6 +466,116 @@ async fn a_declared_check_runs_through_the_package_manager_that_resolves_node_mo
 }
 
 #[tokio::test]
+async fn a_named_worktree_typechecks_the_tree_the_run_edits() {
+    let fixture = Fixture::new("worktree");
+    let harness = fixture.context.repo_dir.join(".worktree/issue-7/.devboard");
+    std::fs::create_dir_all(&harness).unwrap();
+    for root in [&fixture.context.harness_dir, &harness] {
+        std::fs::write(
+            root.join("package.json"),
+            r#"{"name":"fixture","version":"0.0.0","scripts":{"typecheck":"tsc --noEmit"}}"#,
+        )
+        .unwrap();
+    }
+    // The stub typechecks its own working directory: the defect below is the
+    // worktree's, so a check of the integration checkout stays green over it.
+    write_executable(
+        &fixture.root.join("bin/bun"),
+        &format!(
+            "#!/bin/sh\nprintf '%s|%s\\n' \"$PWD\" \"$*\" >> '{}'\n\
+[ -f broken.ts ] && exit 1\nexit 0\n",
+            fixture.log.display()
+        ),
+    );
+    std::fs::write(
+        harness.join("broken.ts"),
+        "export const broken: number = 'x';\n",
+    )
+    .unwrap();
+    let canonical = fixture
+        .context
+        .harness_dir
+        .canonicalize()
+        .unwrap_or_else(|_| fixture.context.harness_dir.clone());
+    let harness = harness.canonicalize().unwrap_or_else(|_| harness.clone());
+
+    let result = run_with(&fixture, json!({"check": "typecheck"}), 0).await;
+    assert_eq!(
+        result["exitCode"], 0,
+        "the check without a worktree did not run the integration checkout: {result}"
+    );
+    assert_eq!(
+        fixture.calls().last().cloned(),
+        Some(format!("{}|run typecheck", canonical.display())),
+        "the check without a worktree left the integration checkout"
+    );
+
+    let result = run_with(
+        &fixture,
+        json!({"check": "typecheck", "worktree": "issue-7"}),
+        0,
+    )
+    .await;
+    assert_eq!(
+        result["exitCode"], 1,
+        "the worktree's type error passed the check: {result}"
+    );
+    assert_eq!(
+        fixture.calls().last().cloned(),
+        Some(format!("{}|run typecheck", harness.display())),
+        "the check ran outside the worktree it named"
+    );
+
+    std::fs::remove_file(harness.join("broken.ts")).unwrap();
+    let result = run_with(
+        &fixture,
+        json!({"check": "typecheck", "worktree": "issue-7"}),
+        0,
+    )
+    .await;
+    assert_eq!(result["exitCode"], 0, "a clean worktree failed: {result}");
+    assert_eq!(
+        fixture.calls().last().cloned(),
+        Some(format!("{}|run typecheck", harness.display()))
+    );
+}
+
+#[tokio::test]
+async fn a_worktree_name_outside_the_repository_is_refused() {
+    let fixture = Fixture::new("worktree-refused");
+    std::fs::create_dir_all(fixture.context.repo_dir.join(".worktree/issue-8")).unwrap();
+
+    let cases = [
+        (
+            json!({"check": "typecheck", "worktree": "../repo"}),
+            "worktree must not contain \"..\"",
+        ),
+        (
+            json!({"check": "typecheck", "worktree": "/repo"}),
+            "worktree must be relative",
+        ),
+        (
+            json!({"check": "typecheck", "worktree": "missing"}),
+            "worktree does not exist: missing",
+        ),
+        (
+            json!({"check": "typecheck", "worktree": "issue-8"}),
+            "carries no .devboard directory",
+        ),
+    ];
+    for (arguments, expected) in cases {
+        let result = run_with(&fixture, arguments, 0).await;
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(error.contains(expected), "{expected} missing from {error}");
+    }
+    assert!(
+        fixture.calls().is_empty(),
+        "a refused worktree spawned a check: {:?}",
+        fixture.calls()
+    );
+}
+
+#[tokio::test]
 async fn an_unknown_check_names_every_accepted_check() {
     let fixture = Fixture::new("unknown");
     let result = run(&fixture, "nope", 0).await;

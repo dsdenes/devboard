@@ -3606,8 +3606,31 @@ fn verification_run_log_path(context: &McpContext, check: &str) -> PathBuf {
     ))
 }
 
-fn package_scripts(context: &McpContext) -> Result<Map<String, Value>, String> {
-    let path = context.harness_dir.join("package.json");
+/// The `.devboard` a check runs in.
+///
+/// A run edits `<repo>/.worktree/<name>`, so the check that proves its change
+/// has to run there, and the request names that worktree. The name is confined
+/// to the repository's own `.worktree` directory and that worktree's own
+/// `.devboard`; without one the check runs in the harness this context
+/// resolved, which is the integration checkout's.
+fn check_harness(context: &McpContext, args: &Map<String, Value>) -> Result<PathBuf, String> {
+    let Some(value) = args.get("worktree") else {
+        return Ok(resolve_path(&context.harness_dir));
+    };
+    let worktrees = resolve_path(&context.repo_dir).join(".worktree");
+    let (worktree, _) = resolve_contained(&worktrees, Some(value), "worktree", true)?;
+    let harness = resolve_path(&worktree.join(".devboard"));
+    if !harness.is_dir() {
+        return Err(format!(
+            "{} carries no .devboard directory, so no check can run in it.",
+            worktree.to_string_lossy()
+        ));
+    }
+    Ok(harness)
+}
+
+fn package_scripts(harness: &Path) -> Result<Map<String, Value>, String> {
+    let path = harness.join("package.json");
     let text = std::fs::read_to_string(&path).map_err(|_| {
         format!(
             "Cannot read {}; .devboard/package.json is required.",
@@ -3635,7 +3658,7 @@ fn package_scripts(context: &McpContext) -> Result<Map<String, Value>, String> {
     Ok(result)
 }
 
-fn test_paths(context: &McpContext, value: Option<&Value>) -> Result<Vec<String>, String> {
+fn test_paths(harness_root: &Path, value: Option<&Value>) -> Result<Vec<String>, String> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -3647,11 +3670,10 @@ fn test_paths(context: &McpContext, value: Option<&Value>) -> Result<Vec<String>
             "At most {VERIFICATION_PATH_MAX} test paths are accepted."
         ));
     }
-    let harness = resolve_path(&context.harness_dir);
+    let harness = resolve_path(harness_root);
     let mut paths: Vec<String> = Vec::new();
     for entry in entries {
-        let (absolute, _) =
-            resolve_contained(&context.harness_dir, Some(entry), "test path", true)?;
+        let (absolute, _) = resolve_contained(harness_root, Some(entry), "test path", true)?;
         if !absolute.starts_with(&harness) {
             return Err(format!(
                 "A test path must stay inside .devboard: {}",
@@ -3751,6 +3773,9 @@ async fn run_verification_with(
     else {
         return Err("A check name is required.".to_string());
     };
+    // The tree the check reads is the run's own when the request names its
+    // worktree, so a run's edits are what the check compiles.
+    let harness = check_harness(context, args)?;
     // The Rust checks run the harness's own toolchain from the harness
     // directory. They need no `package.json`, so they are resolved before the
     // client scripts are read.
@@ -3806,7 +3831,7 @@ async fn run_verification_with(
     let argv: Vec<String> = if let Some(argv) = rust_argv {
         argv
     } else if check == "test" {
-        let available = package_scripts(context)?;
+        let available = package_scripts(&harness)?;
         if !available.contains_key("test:client") {
             return Err(".devboard/package.json has no \"test:client\" script.".to_string());
         }
@@ -3815,21 +3840,21 @@ async fn run_verification_with(
             "run".to_string(),
             "test:client".to_string(),
         ];
-        let paths = test_paths(context, args.get("paths"))?;
+        let paths = test_paths(&harness, args.get("paths"))?;
         if !paths.is_empty() {
             argv.push("--".to_string());
             argv.extend(paths);
         }
         argv
     } else if check == "typecheck" {
-        let available = package_scripts(context)?;
+        let available = package_scripts(&harness)?;
         if available.contains_key("typecheck") {
             vec!["bun".into(), "run".into(), "typecheck".into()]
         } else {
             vec!["bunx".into(), "tsc".into(), "--noEmit".into()]
         }
     } else if check == "check" || check == "build" {
-        let available = package_scripts(context)?;
+        let available = package_scripts(&harness)?;
         if !available.contains_key(check) {
             return Err(format!(".devboard/package.json has no \"{check}\" script."));
         }
@@ -3841,7 +3866,7 @@ async fn run_verification_with(
         if name.is_empty() {
             return Err(format!(".devboard/package.json has no \"{check}\" script."));
         }
-        let available = package_scripts(context)?;
+        let available = package_scripts(&harness)?;
         let Some(Value::String(script)) = available.get(check) else {
             return Err(format!(".devboard/package.json has no \"{check}\" script."));
         };
@@ -3853,7 +3878,7 @@ async fn run_verification_with(
             "Unknown check: {check}. Allowed checks: test, check, build, typecheck, verify:<name>, rust:fmt, rust:clippy, rust:test."
         ));
     };
-    let cwd = resolve_path(&context.harness_dir);
+    let cwd = harness;
     if !cwd.exists() {
         return Err(format!("{} does not exist.", cwd.to_string_lossy()));
     }

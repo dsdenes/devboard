@@ -183,8 +183,9 @@ and `<REPO_DIR>/.devboard` in the canonical checkout. Run every harness `bun`/`b
 that package root as the working directory: `bun install --frozen-lockfile`, `bun run build`,
 `bun run test`, and `bun run test:client`, each as its own invocation. The typecheck is not a
 bare `bunx tsc --noEmit` shell call: run it through `verification_run` with
-`{"check": "typecheck"}` once per verification pass, as *Typecheck* below requires. The repository
-root has no `package.json`, so a root-level `bun install --frozen-lockfile` exits nonzero with
+`{"check": "typecheck", "worktree": "issue-<number>"}` once per verification pass, as *Typecheck*
+below requires. The repository root has no `package.json`, so a root-level
+`bun install --frozen-lockfile` exits nonzero with
 "Bun could not find a package.json file to install from", and a root-level `bun run build` fails
 with `error: Script not found "build"`.
 
@@ -209,13 +210,14 @@ with `error: Script not found "build"`.
   `bunx tsc --noEmit`, a test, or a verification check: one failed stage must stay attributable.
   Never re-run it to re-inspect output a consumer truncated. Run a build or test gate only when the
   change touches it.
-- `verification_run` runs one allowlisted check from the `.devboard/` that the `devboard_status`
-  result reports as `harnessDirectory`, and it is the preferred entry point for every check:
-  `{"check": "build"}`, `{"check": "check"}`, `{"check": "typecheck"}`, `{"check": "test"}`,
-  `{"check": "rust:fmt"}`, `{"check": "rust:clippy"}`, and `{"check": "rust:test"}`. Its result
-  carries `exitCode`, `output`, and the complete `log` in one read. When it resolves the
-  canonical package root while you work in a worktree, it checks the pre-change revision; run the
-  changed revision once from `<worktree>/.devboard/` as *Verification checks* below requires.
+- `verification_run` is the only entry point for every check, and it checks the tree the run edits:
+  pass `"worktree": "issue-<number>"` and the check runs that worktree's own `.devboard`, with that
+  worktree's `package.json`, its paths, and its working directory. Without `worktree` the check runs
+  the `.devboard/` that the `devboard_status` result reports as `harnessDirectory`, which is the
+  integration checkout's pre-change tree. Its result carries `exitCode`, `output`, and the complete
+  `log` in one read. The checks are `{"check": "build"}`, `{"check": "check"}`,
+  `{"check": "typecheck"}`, `{"check": "test"}`, `{"check": "rust:fmt"}`,
+  `{"check": "rust:clippy"}`, and `{"check": "rust:test"}`.
 - Run the build, the typecheck, the tests, and each verification check as separate invocations,
   never chained into one command, never behind a `mkdir -p .tmp` prefix, and never behind a
   `> .tmp/<name>.log 2>&1` redirect, as *Shell calls* states. When one fails, name the failing
@@ -225,23 +227,26 @@ with `error: Script not found "build"`.
 ## Typecheck
 
 The typecheck has exactly one entry point: the `verification_run` MCP tool with
-`{"check": "typecheck"}`. The tool runs the package root's typecheck (`bunx tsc --noEmit`, or its
-`typecheck` script when one exists) from the resolved `harnessDirectory`, keeps at most 16 KiB of
-captured output, writes the complete output to the returned `log`, and returns `check`, `exitCode`,
-`output`, `truncated`, and `log` in one result.
+`{"check": "typecheck", "worktree": "issue-<number>"}`. The tool runs that worktree harness's
+typecheck (`bunx tsc --noEmit`, or its `typecheck` script when one exists) with the worktree's
+`.devboard` as its working directory, keeps at most 16 KiB of captured output, writes the complete
+output to the returned `log`, and returns `check`, `exitCode`, `output`, `truncated`, and `log` in
+one result.
 
 - Run it once per verification pass: after the batch of edits that can break types, never after
-  every single edit. One `verification_run` call with `{"check": "typecheck"}` covers the pass;
-  `{"check": "check"}` runs the client's `bun run check` as the pass-level gate, not a second
-  typecheck.
+  every single edit. One `verification_run` call with
+  `{"check": "typecheck", "worktree": "issue-<number>"}` covers the pass;
+  `{"check": "check", "worktree": "issue-<number>"}` runs the client's `bun run check` as the
+  pass-level gate, not a second typecheck.
 - Repeat it only after a further type-affecting edit: two identical typecheck runs separated only
   by non-type edits never happen. The typecheck reads the working tree, so an unchanged tree yields
   unchanged output and a second run carries no new information.
 - A bare `bunx tsc --noEmit` shell invocation is not the typecheck path, and repeating it after
   unchanged code is never required. One `verification_run` call is the whole typecheck; never rerun
   it to re-read the same empty output.
-- Run an extra gate only when the change touches it: `{"check": "build"}` after a change to what
-  the build produces, and `{"check": "test", "paths": [...]}` for the tests whose subject the
+- Run an extra gate only when the change touches it:
+  `{"check": "build", "worktree": "issue-<number>"}` after a change to what the build produces, and
+  `{"check": "test", "worktree": "issue-<number>", "paths": [...]}` for the tests whose subject the
   change touched. Never run more than one gate in a single command.
 
 ## Verification checks
@@ -253,10 +258,13 @@ suite under `.devboard/e2e/`, run by hand with
 not a CI gate, and it is the only place a browser test belongs. Add no `verify-*` script and wire
 no browser step into a workflow.
 
-- The Rust checks have exact entry points through `verification_run`, all from the resolved
-  `harnessDirectory`: `{"check": "rust:fmt"}` runs `cargo fmt --check --all` and
-  `{"check": "rust:clippy"}` runs `cargo clippy --workspace --all-targets -- -D warnings`.
-- The local Rust test gate is focused: `{"check": "rust:test", "packages": ["devboard"]}` runs
+- The Rust checks have exact entry points through `verification_run`, all from the worktree the
+  request names in `worktree` and from the resolved `harnessDirectory` when it names none:
+  `{"check": "rust:fmt", "worktree": "issue-<number>"}` runs `cargo fmt --check --all` and
+  `{"check": "rust:clippy", "worktree": "issue-<number>"}` runs
+  `cargo clippy --workspace --all-targets -- -D warnings`.
+- The local Rust test gate is focused:
+  `{"check": "rust:test", "worktree": "issue-<number>", "packages": ["devboard"]}` runs
   `cargo test -p devboard`, and adding `"tests": ["http_surface"]` runs
   `cargo test -p devboard --test http_surface`. Name the packages and test targets the change can
   break, at most 16 of each. `tests` requires `packages`; an empty list, a non-string entry, and a
@@ -266,7 +274,8 @@ no browser step into a workflow.
   runs the full runner when one check must reproduce a suite failure.
 - The client checks keep their existing entry points: `{"check": "build"}` runs the client build,
   `{"check": "check"}` runs its typecheck, `{"check": "typecheck"}` is the raw typecheck, and
-  `{"check": "test"}` runs the client unit suite (optionally with `paths`).
+  `{"check": "test"}` runs the client unit suite (optionally with `paths`). Name the same
+  `"worktree": "issue-<number>"` in each, so they compile the tree you edit.
 - `{"check": "verify:<name>"}` runs only a `verify:<name>` script that `.devboard/package.json`
   actually declares; the current package declares none, so do not name one.
 - Run each check as its own invocation. Never chain a build, check, test, or Rust gate into one
@@ -349,8 +358,9 @@ the prerequisite in another agent's place.
   no login prompt, and no waiting for an operator. Decide from the repository evidence.
 - Complete the work: no stubs, placeholders, disabled checks, or unfinished branches of behavior.
 - Verify the changed surface by running it, then run the checks the change could break. The
-  typecheck is one `verification_run` call with `{"check": "typecheck"}` per verification pass,
-  repeated only after a further type-affecting edit, as *Typecheck* above states.
+  typecheck is one `verification_run` call with
+  `{"check": "typecheck", "worktree": "issue-<number>"}` per verification pass, repeated only after
+  a further type-affecting edit, as *Typecheck* above states.
 - Before landing, read the worktree's `git status --short --branch` line; never fetch for it. An
   unmarked `## issue-<number>...origin/main` line is the synced state, and a marker changes
   nothing either: `devboard land` integrates a moved upstream and rebases the task branch itself,

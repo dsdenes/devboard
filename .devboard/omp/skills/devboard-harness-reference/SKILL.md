@@ -3958,8 +3958,13 @@ from those headers and parses only the matching file, so one read does not cost 
   again by the next call instead of failing this client for its lifetime.
 - `verification_run` runs only `test`, `check`, `build`, `typecheck`, or a `verify:<name>` present
   in `.devboard/package.json`, with `.devboard` as cwd, an optional bounded list of existing test
-  paths, a 900-second deadline, and at most 16 KiB of captured output. It writes the check's complete
-  output to a log unique to that invocation and returns that repository-relative path as `log`, then
+  paths, a 900-second deadline, and at most 16 KiB of captured output. A request that names
+  `worktree` runs the check in that `<repo>/.worktree/<name>` worktree's own `.devboard`, whose
+  `package.json`, paths, and cwd are the ones the check reads; the name is confined to the
+  repository's `.worktree` directory, and a name that escapes it, does not exist, or carries no
+  `.devboard` is refused. Without `worktree` the check runs the resolved `.devboard`, which is the
+  integration checkout's. It writes the check's complete output to a log unique to that invocation
+  and returns that repository-relative path as `log`, then
   publishes the same complete output to `<stateDir>/<check>.log` when the run settles, so two
   concurrent runs never unlink each other's evidence and the 16 KiB `output` bound never shortens it.
   The deadline covers the output reads too and reaps the check's process group, so a descendant that
