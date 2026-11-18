@@ -388,11 +388,13 @@ before the first push. The two modes are exclusive.
 - `merge` is today's behavior: cut the task branch from `origin/main`, implement, land with one
   `devboard land` call, verify the printed `remote ... verified` line, and close the issue. No
   pull request is created.
-- `pull-request` never advances the integration branch. The dashboard supplies the one branch name
-  in `DEVBOARD_PR_BRANCH`: commit in the worktree, push that branch, and open exactly one ready,
-  non-draft pull request against the integration branch whose body contains `Closes #<number>`.
-  Never run `devboard land`, never push to the integration branch, and never merge the pull
-  request. The issue stays open until the operator merges the request.
+- `pull-request` never advances the integration branch. Cut exactly one worktree at
+  `<REPO_DIR>/.worktree/issue-<number>` from the integration branch, commit there, and never work in
+  the canonical checkout. The dashboard supplies the one branch name in `DEVBOARD_PR_BRANCH`: push
+  that branch, and open exactly one ready, non-draft pull request against the integration branch
+  whose body contains `Closes #<number>`. Never run `devboard land`, never push to the integration
+  branch, and never merge the pull request. The issue stays open until the operator merges the
+  request.
 - In `pull-request` mode the maintenance loop is this run's follow-up duty: read the request's
   required checks, mergeability, and review comments; on a failing required check change the
   implementation and push a new commit to the same branch; when the request conflicts with its

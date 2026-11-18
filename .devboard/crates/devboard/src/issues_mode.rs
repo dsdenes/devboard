@@ -8309,33 +8309,43 @@ fn prompt_for(issue: &Issue) -> String {
     format!("{command} {}", issue.number)
 }
 
+/// The worktree rule a pull-request run shares with the `/implement-issue`
+/// prompt: one worktree cut from the integration branch, committed in there,
+/// never in the canonical checkout the dashboard serves.
+const PR_WORKTREE_RULE: &str = concat!(
+    "Cut exactly one worktree at `<REPO_DIR>/.worktree/issue-{number}` from the integration ",
+    "branch, commit there, and never work in the canonical checkout.",
+);
+
 fn prompt_for_delivery(issue: &Issue, branch: &str) -> String {
     let command = if issue.labels.iter().any(|label| label == GOAL_LABEL) {
         IMPLEMENT_GOAL_COMMAND
     } else {
         IMPLEMENT_ISSUE_COMMAND
     };
-    let instructions = concat!(
-        "Delivery mode: Open pull request. Work only in the checkout's integration branch, ",
-        "commit your change locally, then push exactly one branch `",
-        "{branch}",
-        "` and open exactly one ready (non-draft) pull request against the integration ",
-        "branch whose body contains `Closes #",
-        "{number}",
-        "`. Never run `devboard land`, never push to or merge the integration branch, and ",
-        "never merge the pull request. If the pull request already exists for `",
-        "{branch}",
-        "`, reuse it. After the request is open, maintain it: answer each new review ",
-        "comment once and briefly with at most 600 bytes, resolve every thread you ",
-        "addressed or explicitly refused with one concrete safety or correctness reason, ",
-        "leave a thread you cannot answer unresolved, change the implementation and push ",
-        "a new commit to `",
-        "{branch}",
-        "` when a required check fails, and integrate the base into `",
-        "{branch}",
-        "` when the request conflicts. Never force-push and never rewrite a published ",
-        "commit."
-    );
+    let instructions = [
+        "Delivery mode: Open pull request.",
+        PR_WORKTREE_RULE,
+        concat!(
+            "Push exactly one branch `{branch}` and open exactly one ready (non-draft) pull ",
+            "request against the integration branch whose body contains `Closes #{number}`.",
+        ),
+        concat!(
+            "Never run `devboard land`, never push to or merge the integration branch, and ",
+            "never merge the pull request.",
+        ),
+        "If the pull request already exists for `{branch}`, reuse it.",
+        concat!(
+            "After the request is open, maintain it: answer each new review comment once and ",
+            "briefly with at most 600 bytes, resolve every thread you addressed or explicitly ",
+            "refused with one concrete safety or correctness reason, leave a thread you cannot ",
+            "answer unresolved, change the implementation and push a new commit to `{branch}` ",
+            "when a required check fails, and integrate the base into `{branch}` when the ",
+            "request conflicts.",
+        ),
+        "Never force-push and never rewrite a published commit.",
+    ]
+    .join(" ");
     let instructions = instructions
         .replace("{branch}", branch)
         .replace("{number}", &issue.number.to_string());
@@ -10427,6 +10437,44 @@ mod tests {
             "Resume restores the interval read on the next tick"
         );
         assert!(worker.state.poll.last_poll_at.is_some());
+    }
+
+    /// The appended pull-request instruction and the prompt it is appended to
+    /// carry one worktree rule. The appended copy once said `Work only in the
+    /// checkout's integration branch`, so one run was told both to stay out of
+    /// the canonical checkout and to work only in it.
+    #[test]
+    fn delivery_prompt_shares_the_prompt_worktree_rule() {
+        let prompt = prompt_for_delivery(&issue(2190, &["scout"]), "issue-2190");
+        let worktree = PR_WORKTREE_RULE.replace("{number}", "2190");
+        assert!(
+            prompt.contains(&worktree),
+            "the appended instruction names no worktree: {prompt}"
+        );
+        assert!(
+            !prompt.contains("Work only in the checkout"),
+            "the appended instruction still works in the checkout: {prompt}"
+        );
+        assert_eq!(
+            prompt.matches("canonical checkout").count(),
+            1,
+            "the canonical checkout is named once, as the place never to work: {prompt}"
+        );
+        assert!(
+            prompt.contains("never work in the canonical checkout"),
+            "{prompt}"
+        );
+
+        let document = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prompts/implement-issue.md"),
+        )
+        .expect("the implement-issue prompt");
+        let shared = PR_WORKTREE_RULE.replace("{number}", "<number>");
+        let words: Vec<&str> = document.split_whitespace().collect();
+        assert!(
+            words.join(" ").contains(&shared),
+            "the prompt does not carry the shared worktree rule: {shared}"
+        );
     }
 }
 
