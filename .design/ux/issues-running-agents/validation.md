@@ -53,8 +53,8 @@ STATE_DIR=.tmp/validation/state AGENT_COMMAND="true" PORT=8188 bun run server/in
   `scrollWidth <= row width`. These are browser measurements: no automated check asserts the
   geometry, and none is cited here.
 - Duplicate information removed: the hard-coded per-row `running` badge. The lifecycle badge,
-  the Automation `Agents · N running` fact, the panel subtitle `N active`, and the mode rail state
-  dot still state the state once per surface.
+  the Automation `Agents · N running` fact, and the mode rail state dot still state the state once
+  per surface; the panel header itself carries only the needs-answer badge.
 - Console/network: The validation tab reported zero page errors, zero `console.error` entries, and
   zero failed requests.
 - Screenshots (`.design/ux/issues-running-agents/`):

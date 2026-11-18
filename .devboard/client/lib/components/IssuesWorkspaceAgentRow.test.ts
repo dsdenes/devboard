@@ -181,3 +181,24 @@ test("the Overview row and the Agents card word an hour-plus run the same way", 
     jest.useRealTimers();
   }
 });
+
+test("the row exposes its three controls in the order Tab reaches them", async () => {
+  issues.handleEvent(state(null));
+  const view = render(IssuesWorkspace, { props: { tab: OVERVIEW } });
+  await Promise.resolve();
+
+  const item = view.container.querySelector(".issues-agent-summary__item");
+  if (item === null) throw new Error("the running-agent row did not render");
+  const controls = [...item.querySelectorAll("a, button")].map(
+    (control) => `${control.tagName.toLowerCase()}.${control.classList[0] ?? ""}`,
+  );
+
+  // Tracker anchor, then the select button, then the per-row close command:
+  // the packet's declared Tab order is the shipped DOM order, and no fourth
+  // control rides along.
+  expect(controls).toEqual([
+    "a.issues-agent-row__issue",
+    "button.issues-agent-row__open",
+    "button.issues-agent-row__close",
+  ]);
+});

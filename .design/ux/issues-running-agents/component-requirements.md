@@ -2,15 +2,16 @@
 
 Catalog read: `openui.json` (Button, IconButton, Input, PageHeader, StageTrack) and
 `stories/` (design-system overview, PageHeader, StageTrack). The row is a list control, like the
-runs and queue rows, so it is a page-level style over a native button; the `Button` primitive
-sizes and paddings do not fit a full-width list row and wrapping the row in it would add a
-second focus target.
+runs and queue rows, so it is a page-level grid over native elements; the `Button` primitive
+sizes and paddings do not fit a full-width list row. The issue number is a tracker anchor, the
+rest of the strip is one select button, and a separate `Close` command follows it, so a row holds
+three focus stops rather than one.
 
 | Need | Decision | OpenUI entry | Storybook story | Data/state requirements | Accessibility | Token needs |
 |---|---|---|---|---|---|---|
-| Running-agent row: number, title, elapsed, question badge | **Modify** the page-level list row style (`.issues-agent-row`) | None (list row, not a catalog primitive) | — (page-level; the badge and the ticking elapsed cell are covered by `client/lib/components/IssuesWorkspaceAgentRow.test.ts`) | 0 agents; 1 agent; 5+; long titles; missing title (`Issue N`); malformed `startedAt`; question 0/1; narrow and wide panel | Native `button`; visible text names the row; tooltip carries the full title; global focus ring; badge text states the meaning | `foreground`, `muted-foreground`, `border-subtle`, `secondary`, `warning`, `mono-small` |
+| Running-agent row: number, title, version, elapsed, question badge, close command | **Modify** the page-level list row style (`.issues-agent-row`) | None (list row, not a catalog primitive) | — (page-level; the badge and the ticking elapsed cell are covered by `client/lib/components/IssuesWorkspaceAgentRow.test.ts`) | 0 agents; 1 agent; 5+; long titles; missing title (`Issue N`); malformed `startedAt`; question 0/1; narrow and wide panel | Tracker anchor, select button, and `Close` button in that DOM order; visible text names each; tooltip carries the full title; global focus ring on each control; badge text states the meaning | `foreground`, `muted-foreground`, `border-subtle`, `secondary`, `warning`, `mono-small` |
 | Panel body | **Reuse** `.panel__body--flush` and `.panel` | Panel (existing) | — | Empty list, many rows, scroll | Scrolling stays inside the panel | none |
-| Count | **Reuse** `.panel__subtitle` | Existing | — | 0/1/many | Text, no colour-only meaning | `muted-foreground` |
+| Count | **Reuse** the Automation facts line `Agents · N running` | Existing | — | 0/1/many | Text, no colour-only meaning | `muted-foreground` |
 
 ## Data variety
 

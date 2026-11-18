@@ -8,23 +8,30 @@ rows own their full width, matching the queue and runs lists.
 
 ```
 panel (surface, 1px border, 30px header)
-├─ panel header: "Running agents" + "N active" (C9)
+├─ panel header: "Running agents" + needs-answer badge only while an agent waits (C5)
 └─ panel body (flush, scrolls)
    └─ ol.issues-agent-summary
-      └─ li
-         └─ button.issues-agent-row            (one target per agent, C1/C2/C4/C5)
-            ├─ issue number   44px mono, muted                 (C1, P0)
-            ├─ title          minmax(0,1fr), one line ellipsis  (C2, P0)
-            └─ meta           auto, gap 6px                     (C4/C5, P1/P0)
-               ├─ needs answer badge (only with a question)     (C5)
-               └─ elapsed mono-small, tabular, muted            (C4)
+      └─ li.issues-agent-summary__item                    (flex row, gap 8px)
+         ├─ div.issues-agent-row   44px / minmax(0,1fr) / auto   (C1/C2/C4/C5)
+         │  ├─ a.issues-agent-row__issue  44px mono, muted        (C1, C8)
+         │  └─ button.issues-agent-row__open  grid columns 2–3    (C2/C4/C5)
+         │     ├─ span.issues-agent-row__title   one line ellipsis  (C2, P0)
+         │     └─ span.issues-agent-row__meta    auto, gap 6px      (C4/C5, P1/P0)
+         │        ├─ needs answer badge (only with a question)      (C5)
+         │        ├─ worker version mono, muted                     (C13)
+         │        └─ elapsed mono-small, tabular, muted             (C4)
+         └─ button.issues-agent-row__close    per-row close command (C12)
 ```
 
 ## Order and hierarchy
 
 - Identity left, content middle, changing facts right. The eye lands on `#number`, then reads the
   operator-authored title, then checks the right edge for a block or a long run.
-- The row is one button, so the whole strip is the target; there is no separate link or icon.
+- The row carries three controls, in this DOM order: the issue-number anchor opens the tracker,
+  the select button fills the rest of the strip and marks the agent, and the `Close` command sits
+  after the strip and closes the issue as not planned. The anchor stays because the Focus page
+  renders no issue link, so it is the only route from a running agent to its tracker issue (C8).
+  Tab order follows issue order, so each row contributes its own stops rather than one.
 - Rows sort by issue number through the existing store; the list never re-sorts and never
   animates.
 - Row height is 28–30px with 6px 10px padding and a `border-subtle` rule between rows. The
@@ -34,12 +41,12 @@ panel (surface, 1px border, 30px header)
 
 | State | Rendering |
 |---|---|
-| Default row | Issue number, title, elapsed |
+| Default row | Issue number, title, worker version, elapsed, and the `Close` command |
 | Long title | One line, ellipsis, full text in the `title` tooltip; no column resize, no wrap |
-| Question waiting | Adds a `needs answer` warning badge before the elapsed value |
-| Hover | `secondary` fill from the row's left to right edge |
-| Keyboard focus | 2px `ring` outline with 1px offset on the row |
-| Empty | One muted line `No issue is running.` with row padding; not focusable |
+| Question waiting | Adds a `needs answer` warning badge before the version and elapsed values |
+| Hover | `secondary` fill from the row's left to right edge; `Close` strengthens its border and text |
+| Keyboard focus | The global 2px `ring` outline with 1px offset on each of the three controls; the anchor also turns accent and underlines, `Close` also takes the error surface |
+| Empty | One muted line `No agents running.` with row padding; not focusable |
 | Malformed `startedAt` | The raw value renders in the elapsed slot |
 | Many agents | The panel body scrolls; rows keep their height and the header stays fixed |
 
@@ -53,9 +60,13 @@ panel (surface, 1px border, 30px header)
 
 ## Accessibility
 
-- A native `button` per row; Tab order follows issue order, Enter and Space activate.
-- Visible text supplies the accessible name (`#225`, title, `needs answer`, `5m`); the badge is
-  a word, not a colour-only mark; elapsed uses tabular figures but keeps mono-small type.
+- Three focusable controls per row in Tab order: `a.issues-agent-row__issue` (open the tracker),
+  `button.issues-agent-row__open` (select the agent), `button.issues-agent-row__close` (close the
+  issue). Tab order follows issue order, so a five-agent list is fifteen stops; Enter on the anchor
+  leaves the dashboard for the tracker, Enter or Space on the two buttons runs that command.
+- Visible text supplies each accessible name (`#225`, title, `needs answer`, `5m`); the anchor's
+  `aria-label` names the issue number and title, the `Close` button's names the issue number. The
+  badge is a word, not a colour-only mark; elapsed uses tabular figures but keeps mono-small type.
 - The full title is available through the row's tooltip and the focus page heading.
 - The empty state is a plain list item, not an interactive target.
 
