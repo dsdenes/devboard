@@ -2545,8 +2545,6 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Ready"}
-          headers:
-            ETag: {schema: {type: string}}
         "400":
           $ref: "#/components/responses/Problem"
         "403":
@@ -2624,8 +2622,6 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GoalProposal"}
-          headers:
-            ETag: {schema: {type: string}}
         "400":
           $ref: "#/components/responses/Problem"
         "403":
