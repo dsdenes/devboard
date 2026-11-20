@@ -6,18 +6,18 @@ description: Crawl the host and its merged pull-request history read-only and st
 
 Your goal is to record how this host wants a change contributed, and the observable result is the
 run's staged contribution sheet and contribution skill written through the Devboard MCP staging
-tools and then published by the server.
+tools and then finalized by the invoking command.
 
 ## Contract
 
 - `<host>` is the git top level: `git rev-parse --show-toplevel`. If that fails, use the current
-  working directory.
+  working directory. When the invoking command names a worktree root, `<host>` is that root.
 - `<staging-dir>` is the run's staging directory, passed to every staging tool call. The tools are
   the only writers; never create or edit a staged file by hand.
-- The server owns publication and derives the profile. Never write outside `<staging-dir>`, and
+- The invoking command owns finalization and derives the profile. Never write outside `<staging-dir>`, and
   never touch `<host>/.omp/discover/`, `<host>/.omp/skills/`, `<host>/GOAL.md`, anything under
   `<host>/adrs/`, or any host source file.
-- Never write `manifest.json` or `decisions.json`; the server generates both.
+- Never write `manifest.json` or `decisions.json`; the invoking command generates both.
 - This is a read-only crawl. Read files and use only these safe read-only git facts:
   `git rev-parse`, `git log`, `git branch`, `git status`, `git ls-files`, and
   `git remote get-url`. Run no project command, test, build, package-manager step, install,
@@ -26,8 +26,8 @@ tools and then published by the server.
 - Never write to the forge. Never create, comment, label, approve, merge, close, or edit anything
   there. Never copy a token, credential, password, private key, secret, private URL, or URL
   containing user info into any staged file.
-- If `<staging-dir>` is missing, empty, unwritable, or outside `<host>/.omp/discover/staging/`,
-  reply exactly `halt: staging directory is not usable` and stop. Otherwise write no status line.
+- If `<staging-dir>` is missing, empty, or unwritable, reply exactly
+  `halt: staging directory is not usable` and stop. Otherwise write no status line.
 
 ## Crawl
 
@@ -169,7 +169,7 @@ Each `workflow` and `testing` entry is one fact:
   `paths` is a sorted list of representative test paths; `fixtures` is a sorted list of the paths
   that hold fixtures or helpers.
 
-The server derives `pull-request-style`, `pull-request-size`, `conventions`, `review`,
+The invoking command derives `pull-request-style`, `pull-request-size`, `conventions`, `review`,
 `documentation`, `hotspots`, and `evidence` from `source`. Stage no derived fact.
 
 ## Contribution skill
@@ -259,4 +259,4 @@ Confirm all of the following:
 - [ ] Nothing was written outside `<staging-dir>`; `GOAL.md`, `adrs/`, host source, `.omp/discover`,
       `.omp/skills`, and the forge are untouched.
 
-Reply with nothing. The staged files are the result.
+End your turn after staging. The invoking command finalizes the staged slice.

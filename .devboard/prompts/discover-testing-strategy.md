@@ -6,18 +6,18 @@ description: Crawl the host read-only and stage the project's testing-strategy D
 
 Your goal is to record how this project is tested, and the observable result is the run's staged
 testing-strategy Discover skill written through the Devboard MCP skill-staging tool and then
-published by the server.
+published by the invoking command.
 
 ## Contract
 
 - `<host>` is the git top level: `git rev-parse --show-toplevel`. If that fails, use the current
-  working directory.
+  working directory. When the invoking command names a worktree root, `<host>` is that root.
 - `<staging-dir>` is the run's staging directory, passed to every staging tool call. The tools are
   the only writers; never create or edit a staged file by hand.
-- The server owns publication. Never write outside the run's staging directory, and never touch
+- The invoking command owns finalization. Never write outside the run's staging directory, and never touch
   `<host>/.omp/discover/`, `<host>/.omp/skills/`, `<host>/GOAL.md`, anything under `<host>/adrs/`,
   or any host source file.
-- Never write `manifest.json` or `decisions.json`; the server generates both.
+- Never write `manifest.json` or `decisions.json`; the invoking command generates both.
 - This is a read-only crawl. Read files and use only these safe read-only git facts:
   `git rev-parse`, `git log`, `git branch`, `git status`, `git ls-files`. Run no other git
   subcommand and no project command, test, build, package-manager step, install, formatter, code
@@ -26,8 +26,8 @@ published by the server.
 - Record configuration names and environment variable names, never their values. Never copy a
   token, credential, password, private key, secret, private URL, or URL containing user info into
   any staged file.
-- If `<staging-dir>` is missing, empty, unwritable, or outside `<host>/.omp/discover/staging/`,
-  reply exactly `halt: staging directory is not usable` and stop. Otherwise write no status line.
+- If `<staging-dir>` is missing, empty, or unwritable, reply exactly
+  `halt: staging directory is not usable` and stop. Otherwise write no status line.
 
 ## Crawl
 
@@ -111,4 +111,4 @@ Confirm all of the following:
 - [ ] No question was asked and no project command, test, build, install, fetch, or forge query was
       run.
 
-Reply with nothing. The staged file is the result.
+End your turn after staging. The invoking command finalizes the staged slice.

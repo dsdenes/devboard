@@ -1667,13 +1667,23 @@ another agent's question.
 | Architecture & Boundaries | `discover-architecture-boundaries` | `/discover-architecture-boundaries` | `.devboard/prompts/discover-architecture-boundaries.md` |
 | Glossary Agent | `discover-glossary` | `/discover-glossary` | `.devboard/prompts/discover-glossary.md` |
 
-Seven command wrappers under `.devboard/omp/commands/` carry the same seven names. No two agents
-share a prompt file, and each turn stages only its own slice through the Devboard MCP staging
-tools: `discover_sheet_stage`, `discover_contribution_stage`, `discover_glossary_stage`,
-`discover_significance_stage`, and `discover_skill_stage`. Each tool writes the same staged path
-the server publishes and returns the path and identity it wrote; no prompt asks for a staged file
-written by hand. A prompt may name `.omp/discover/sheet.json` and `.omp/discover/glossary/` as
-optional reference it reads, but no agent needs another agent's artifact to succeed.
+Seven command wrappers under `.devboard/omp/commands/` carry the same seven names. A wrapper also
+runs without a dashboard: it reads `.devboard/prompts/discover-standalone.md`, creates an isolated
+worktree under `<host>/.worktree/`, creates a private staging directory under the invoking
+checkout, runs the agent prompt against the worktree, finalizes the staged slice into the worktree
+with `devboard discover finalize`, commits the Discover artifacts, and lands them with one
+`devboard land` call. `devboard discover staging` creates the temporary run directory and prints
+its path; `devboard discover finalize --agent <id> --staging <dir> --repo-dir <worktree>` validates
+that slice and writes the final artifacts there. The dashboard still supplies staging and
+publishes on peer exit; the standalone path changes no server behavior.
+
+No two agents share a prompt file, and each turn stages only its own slice through the Devboard
+MCP staging tools: `discover_sheet_stage`, `discover_contribution_stage`,
+`discover_glossary_stage`, `discover_significance_stage`, and `discover_skill_stage`. Each tool
+writes the same staged path the server publishes and returns the path and identity it wrote; no
+prompt asks for a staged file written by hand. A prompt may name `.omp/discover/sheet.json` and
+`.omp/discover/glossary/` as optional reference it reads, but no agent needs another agent's
+artifact to succeed.
 
 Every card renders its own prompt file's complete bytes in the read-only region
 `data-testid="discover-agent-prompt-text"`, a scrollable monospace `<pre>` inside

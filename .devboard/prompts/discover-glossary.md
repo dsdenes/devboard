@@ -6,18 +6,18 @@ description: Crawl the host read-only and stage the UbiLang glossaries, their si
 
 Your goal is to name the host's own domain language, and the observable result is the run's
 staged glossaries, significance scores, and glossary skill written through the Devboard MCP
-staging tools and then published by the server.
+staging tools and then finalized by the invoking command.
 
 ## Contract
 
 - `<host>` is the git top level: `git rev-parse --show-toplevel`. If that fails, use the current
-  working directory.
+  working directory. When the invoking command names a worktree root, `<host>` is that root.
 - `<staging-dir>` is the run's staging directory, passed to every staging tool call. The tools are
   the only writers; never create or edit a staged file by hand.
-- The server owns publication. Never write outside the run's staging directory, and never touch
+- The invoking command owns finalization. Never write outside the run's staging directory, and never touch
   `<host>/.omp/discover/`, `<host>/.omp/skills/`, `<host>/GOAL.md`, anything under `<host>/adrs/`,
   or any host source file.
-- Never write `manifest.json` or `decisions.json`; the server generates both.
+- Never write `manifest.json` or `decisions.json`; the invoking command generates both.
 - This is a read-only crawl. Read files and use only these safe read-only git facts:
   `git rev-parse`, `git log`, `git branch`, `git status`, `git ls-files`. Run no other git
   subcommand and no project command, test, build, package-manager step, install, formatter, code
@@ -26,8 +26,8 @@ staging tools and then published by the server.
 - Record configuration names and environment variable names, never their values. Never copy a
   token, credential, password, private key, secret, private URL, or URL containing user info into
   any staged file.
-- If `<staging-dir>` is missing, empty, unwritable, or outside `<host>/.omp/discover/staging/`,
-  reply exactly `halt: staging directory is not usable` and stop. Otherwise write no status line.
+- If `<staging-dir>` is missing, empty, or unwritable, reply exactly
+  `halt: staging directory is not usable` and stop. Otherwise write no status line.
 
 ## Crawl
 
@@ -81,7 +81,7 @@ status, origin, standardRef, kind, grounding, broader, related
 - `prefLabels`, `altLabels`, and `definitions` are lists of `{language, text}` with `language`
   `en` or `de`. `prefLabels` is non-empty, has at most one entry per language, and always includes
   an `en` label. Every concept has at least one `en` definition. `altLabels` may be `[]`.
-- `hiddenLabels` is `[]`; a hidden or rejected label is a human decision the server preserves, so
+- `hiddenLabels` is `[]`; a hidden or rejected label is a human decision the invoking command preserves, so
   this crawl never synthesizes one.
 - `scopeNote`, `example`, `historyNote`, `standardRef`, and `broader` may be `null` when unused.
   `related` is a list, `[]` when none. `broader` and `related` name concept ids that exist in the
@@ -89,7 +89,7 @@ status, origin, standardRef, kind, grounding, broader, related
 - `status` is one of `confirmed`, `unconfirmed`, `proposed`, `deprecated`, `invalidated`. This
   crawl writes only `unconfirmed` for a term found in existing code or documentation and
   `proposed` for a term the agent names for an existing but unnamed concept. Never write
-  `confirmed`, `deprecated`, or `invalidated`; those are human decisions the server preserves.
+  `confirmed`, `deprecated`, or `invalidated`; those are human decisions the invoking command preserves.
 - `origin` is one of `owner`, `standard`, `llm`. Grounded existing terms use `owner` or `standard`;
   an agent proposal uses `llm`. `origin: standard` requires a `standardRef`.
 - `kind` is one of `entity`, `event`, `field`, `role`, `actor`, `value`, `rule`.
@@ -117,8 +117,9 @@ status, origin, standardRef, kind, grounding, broader, related
   project's domain does not belong in the glossary.
 
 Never give an invalidated or human-rejected term a new proposed or unconfirmed entry, never
-resurrect an invalidated id, and never restate a human rejection. The server merges human decisions
-during publication; do not copy `confirmed` or `invalidated` statuses into the staged files.
+resurrect an invalidated id, and never restate a human rejection. The invoking command merges human
+decisions during finalization; do not copy `confirmed` or `invalidated` statuses into the staged
+files.
 
 ## Glossary significance
 
@@ -204,4 +205,4 @@ Confirm all of the following:
 - [ ] No question was asked and no project command, test, build, install, fetch, or forge query was
       run.
 
-Reply with nothing. The staged files are the result.
+End your turn after staging. The invoking command finalizes the staged slice.

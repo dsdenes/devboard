@@ -18,9 +18,10 @@ they want; you return the complete replacement prompt text, never a fragment, di
   with `description`; a body that opens with `## Manifesto` whose first sentence names the agent's
   goal and the observable result it produces; no line that opens with a backticked or bare
   slash-command invocation of the prompt itself; the run's `<staging-dir>` passed to the staging
-  tools; the sheet schema and canonical key order; the glossary UbiLang shape; the significance
-  sidecar; the skill heading and imperative-bullet rules; the evidence and secret rules; and
-  staging only through the Devboard MCP `discover_sheet_stage`, `discover_glossary_stage`,
+  tools; the invoking command's ownership of finalization and artifact publication; the sheet
+  schema and canonical key order; the glossary UbiLang shape; the significance sidecar; the skill
+  heading and imperative-bullet rules; the evidence and secret rules; and staging only through the
+  Devboard MCP `discover_sheet_stage`, `discover_glossary_stage`,
   `discover_significance_stage`, and `discover_skill_stage` tools. The prompt must never ask for a
   staged file written by hand or for an answer document.
 - Change only what the operator asked for. Keep the rest byte-for-byte, including wording,
