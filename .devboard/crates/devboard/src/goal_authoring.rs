@@ -38,14 +38,15 @@ const MANAGED_MARKER: &str = "devboard-managed";
 const BUILTIN_MARKER: &str = "devboard-builtin";
 /// The frontmatter field naming a managed skill's family.
 const FAMILY_FIELD: &str = "metadata.devboard-family";
-/// The six skills Discover owns.
-const DISCOVER_SKILLS: [&str; 6] = [
+/// The seven skills Discover owns.
+const DISCOVER_SKILLS: [&str; 7] = [
     "discover-testing-strategy",
     "discover-naming-conventions",
     "discover-coding-conventions",
     "discover-architecture-boundaries",
     "discover-glossary",
-    "discover-contribution",
+    "pr-style-profile",
+    "pr-comment-knowledge",
 ];
 
 // ---------------------------------------------------------------------------

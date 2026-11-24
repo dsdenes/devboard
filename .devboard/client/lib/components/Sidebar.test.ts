@@ -33,23 +33,25 @@ const { DISCOVER_AGENTS } = await import("../../../lib/agent-registry.ts");
 const AGENT_IDS = DISCOVER_AGENTS.map((agent) => agent.id);
 const SKILL_TABS_BY_AGENT: Record<string, string[]> = {
   sheet: [],
-  "discover-contribution": ["contribution", "contribution-skill"],
-  "discover-testing-strategy": ["testing-strategy"],
-  "discover-naming-conventions": ["naming-conventions"],
-  "discover-coding-conventions": ["coding-conventions"],
-  "discover-architecture-boundaries": ["architecture-boundaries"],
-  "discover-glossary": ["glossary", "glossary-skill"],
+  "discover-testing-strategy": ["discover-testing-strategy"],
+  "discover-naming-conventions": ["discover-naming-conventions"],
+  "discover-coding-conventions": ["discover-coding-conventions"],
+  "discover-architecture-boundaries": ["discover-architecture-boundaries"],
+  "discover-glossary": ["glossary", "discover-glossary"],
+  "discover-pr-style": ["pr-style", "pr-style-profile"],
+  "discover-pr-knowledge": ["pr-comment-knowledge"],
 };
 const DISCOVER_TAB_IDS = [
   "overview",
   "glossary",
-  "contribution",
-  "testing-strategy",
-  "naming-conventions",
-  "coding-conventions",
-  "architecture-boundaries",
-  "glossary-skill",
-  "contribution-skill",
+  "pr-style",
+  "pr-comment-knowledge",
+  "discover-testing-strategy",
+  "discover-naming-conventions",
+  "discover-coding-conventions",
+  "discover-architecture-boundaries",
+  "discover-glossary",
+  "pr-style-profile",
 ];
 
 function discoverPayload(options: {
@@ -93,14 +95,16 @@ function discoverPayload(options: {
     sheet: { name: "fixture" },
     dependencyRepositories: {},
     overviewLinks: {},
-    contribution: null,
+    prStyle: null,
+    prKnowledge: null,
     glossaries: options.glossaries ?? [],
     glossaryUsage: {},
     glossarySignificance: {},
     decisions: [],
     skills: options.skills ?? SKILL_TABS.filter((tab) => tab.skill !== null).map((tab) => ({
       name: tab.skill ?? "",
-      state: tab.skill === "discover-contribution" ? ("missing" as const) : ("generated" as const),
+      state:
+        tab.skill === "pr-style-profile" ? ("missing" as const) : ("generated" as const),
       baseline: "",
       live: "",
     })),
@@ -264,15 +268,15 @@ test("each single Discover agent marks only its own entries", async () => {
   }
 });
 
-test("a contribution-only run marks the entry, page, and skill and nothing else", async () => {
+test("a PR Style run marks the page and the skill and nothing else", async () => {
   await showDiscover(
-    discoverPayload({ states: { "discover-contribution": "running" }, activeAgent: "discover-contribution" }),
+    discoverPayload({ states: { "discover-pr-style": "running" }, activeAgent: "discover-pr-style" }),
   );
   const states = discoverRunStates();
-  expectOnlyRunning(states, ["discover-contribution"], ["contribution", "contribution-skill"]);
+  expectOnlyRunning(states, ["discover-pr-style"], ["pr-style", "pr-style-profile"]);
   expect(states.tabs.overview).toBe("idle");
   expect(states.tabs.glossary).toBe("idle");
-  expect(states.tabs["glossary-skill"]).toBe("idle");
+  expect(states.tabs["discover-glossary"]).toBe("idle");
   expect(badgeText(document.querySelector('[data-tab="overview"]'))).toBe("");
   expect(badgeText(document.querySelector('[data-tab="overview"] .badge'))).toBe("");
 });
@@ -294,7 +298,7 @@ test("the Run all suite marks the Overview and its current step while it runs", 
   const states = discoverRunStates();
   expect(states.tabs.overview).toBe("running");
   expect(states.agents["discover-naming-conventions"]).toBe("running");
-  expect(states.tabs["naming-conventions"]).toBe("running");
+  expect(states.tabs["discover-naming-conventions"]).toBe("running");
   expect(states.agents.sheet).toBe("idle");
   expect(states.agents["discover-testing-strategy"]).toBe("idle");
   expect(states.tabs.glossary).toBe("idle");
@@ -329,9 +333,9 @@ test("a failed Run all leaves its step and the Overview failed and later agents 
   const states = discoverRunStates();
   expect(states.tabs.overview).toBe("failed");
   expect(states.agents["discover-naming-conventions"]).toBe("failed");
-  expect(states.tabs["naming-conventions"]).toBe("failed");
+  expect(states.tabs["discover-naming-conventions"]).toBe("failed");
   expect(states.agents["discover-coding-conventions"]).toBe("idle");
-  expect(states.tabs["coding-conventions"]).toBe("idle");
+  expect(states.tabs["discover-coding-conventions"]).toBe("idle");
   expect(states.agents.sheet).toBe("idle");
   const overviewBadge = document.querySelector('[data-tab="overview"] [data-testid="discover-running"]');
   expect(overviewBadge?.textContent?.trim()).toBe("failed");
@@ -353,7 +357,7 @@ test("a suite question marks the Overview and the asking step answer", async () 
   const states = discoverRunStates();
   expect(states.tabs.overview).toBe("answer");
   expect(states.agents.sheet).toBe("answer");
-  expect(states.agents["discover-contribution"]).toBe("idle");
+  expect(states.agents["discover-pr-style"]).toBe("idle");
   expect(document.querySelector('[data-tab="overview"] [data-testid="discover-running"]')?.textContent?.trim()).toBe(
     "answer",
   );
@@ -362,13 +366,13 @@ test("a suite question marks the Overview and the asking step answer", async () 
 test("a single agent's question never marks the Overview", async () => {
   await showDiscover(
     discoverPayload({
-      states: { "discover-contribution": "running" },
-      activeAgent: "discover-contribution",
+      states: { "discover-pr-style": "running" },
+      activeAgent: "discover-pr-style",
     }),
   );
   discover.handleEvent({
     type: "discoverQuestion",
-    agent: "discover-contribution",
+    agent: "discover-pr-style",
     id: "q-2",
     message: "Which branch?",
     options: [{ id: "one", label: "One" }],
@@ -376,9 +380,9 @@ test("a single agent's question never marks the Overview", async () => {
   await tick();
   const states = discoverRunStates();
   expect(states.tabs.overview).toBe("idle");
-  expect(states.agents["discover-contribution"]).toBe("answer");
-  expect(states.tabs.contribution).toBe("answer");
-  expect(states.tabs["contribution-skill"]).toBe("answer");
+  expect(states.agents["discover-pr-style"]).toBe("answer");
+  expect(states.tabs["pr-style"]).toBe("answer");
+  expect(states.tabs["pr-style-profile"]).toBe("answer");
 });
 
 test("idle entries render no run badge and the skill's missing meta survives", async () => {
@@ -387,9 +391,9 @@ test("idle entries render no run badge and the skill's missing meta survives", a
     expect(element.getAttribute("data-run-state")).toBe("idle");
     expect(element.querySelector('[data-testid="run-state-badge"]')).toBeNull();
   }
-  const contributionSkill = document.querySelector('[data-tab="contribution-skill"]');
-  expect(contributionSkill?.getAttribute("data-state")).toBe("missing");
-  expect(contributionSkill?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe("missing");
+  const prStyleSkill = document.querySelector('[data-tab="pr-style-profile"]');
+  expect(prStyleSkill?.getAttribute("data-state")).toBe("missing");
+  expect(prStyleSkill?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe("missing");
 });
 
 const ONE_TERM_GLOSSARY: Glossary = {
@@ -456,12 +460,12 @@ test("an unpublished skill row reads Not generated yet on the muted tone", async
   await showDiscover(
     discoverPayload({ skills: [{ name: "discover-glossary", state: "generated", baseline: "", live: "" }] }),
   );
-  const contributionSkill = document.querySelector('[data-tab="contribution-skill"]');
-  expect(contributionSkill?.getAttribute("data-state")).toBe("pending");
-  const meta = contributionSkill?.querySelector(".sidebar-item__meta");
+  const prStyleSkill = document.querySelector('[data-tab="pr-style-profile"]');
+  expect(prStyleSkill?.getAttribute("data-state")).toBe("pending");
+  const meta = prStyleSkill?.querySelector(".sidebar-item__meta");
   expect(meta?.textContent?.trim()).toBe("Not generated yet");
   expect(meta?.hasAttribute("data-tone")).toBe(false);
-  const glossarySkill = document.querySelector('[data-tab="glossary-skill"]');
+  const glossarySkill = document.querySelector('[data-tab="discover-glossary"]');
   expect(glossarySkill?.getAttribute("data-state")).toBe("generated");
   expect(glossarySkill?.querySelector(".sidebar-item__meta")).toBeNull();
 });
@@ -488,10 +492,10 @@ test("no Discover entry is a tab outside a tablist and the open page stays curre
   }
 
   expect(document.querySelector('[data-tab="overview"]')?.getAttribute("aria-current")).toBe("true");
-  layout.activeTab.discover = "glossary-skill";
+  layout.activeTab.discover = "discover-glossary";
   await tick();
   expect(document.querySelector('[data-tab="overview"]')?.getAttribute("aria-current")).not.toBe("true");
-  expect(document.querySelector('[data-tab="glossary-skill"]')?.getAttribute("aria-current")).toBe(
+  expect(document.querySelector('[data-tab="discover-glossary"]')?.getAttribute("aria-current")).toBe(
     "true",
   );
 });

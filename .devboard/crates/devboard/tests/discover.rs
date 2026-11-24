@@ -115,7 +115,9 @@ fn fixture_repo(scratch: &Scratch, label: &str, harness_source: bool) -> PathBuf
     if let Ok(entries) = std::fs::read_dir(&prompts) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with("discover-") || !name.ends_with(".md") {
+            let shipped = name.starts_with("discover-") && name.ends_with(".md");
+            let shared = name == "pr-style.md" || name == "devboard-collect-pr-knowledge.md";
+            if !shipped && !shared {
                 continue;
             }
             if let Ok(text) = std::fs::read_to_string(entry.path()) {
@@ -313,13 +315,14 @@ async fn discover_project_publishes_every_slice_and_replays() {
             "discover-naming-conventions",
             "discover-coding-conventions",
             "discover-architecture-boundaries",
-            "discover-contribution",
+            "discover-pr-style",
+            "discover-pr-knowledge",
         ]
     );
     let stopped = by_type(&frames, "discoverStopped");
     assert_eq!(stopped.len(), 1);
     assert_eq!(stopped[0]["completed"], json!(true));
-    assert_eq!(stopped[0]["agent"], json!("discover-contribution"));
+    assert_eq!(stopped[0]["agent"], json!("discover-pr-knowledge"));
     assert_eq!(stopped[0]["mode"], json!("all"));
 
     let root = repo.join(".omp");
@@ -334,13 +337,17 @@ async fn discover_project_publishes_every_slice_and_replays() {
         "discover/skills/discover-coding-conventions/SKILL.md",
         "discover/skills/discover-architecture-boundaries/SKILL.md",
         "discover/skills/discover-glossary/SKILL.md",
-        "discover/skills/discover-contribution/SKILL.md",
+        "discover/skills/pr-style-profile/SKILL.md",
+        "discover/skills/pr-comment-knowledge/SKILL.md",
+        "discover/pr-style.json",
+        "discover/pr-comment-knowledge.json",
         "skills/discover-testing-strategy/SKILL.md",
         "skills/discover-naming-conventions/SKILL.md",
         "skills/discover-coding-conventions/SKILL.md",
         "skills/discover-architecture-boundaries/SKILL.md",
         "skills/discover-glossary/SKILL.md",
-        "skills/discover-contribution/SKILL.md",
+        "skills/pr-style-profile/SKILL.md",
+        "skills/pr-comment-knowledge/SKILL.md",
     ] {
         assert!(root.join(relative).is_file(), "{relative} is published");
     }
@@ -348,15 +355,33 @@ async fn discover_project_publishes_every_slice_and_replays() {
         !root.join("discover/staging").exists(),
         "staging is removed"
     );
-    let contribution_skill =
-        std::fs::read_to_string(root.join("skills/discover-contribution/SKILL.md"))
-            .expect("the published contribution skill");
+    let pr_style_skill = std::fs::read_to_string(root.join("skills/pr-style-profile/SKILL.md"))
+        .expect("the published PR style skill");
     assert!(
-        contribution_skill
-            .contains("> - Keep /etc/sysctl.d/99-io-tuning.conf out of the build image."),
-        "a merged body naming a system path publishes and is quoted verbatim: \
-         {contribution_skill}"
+        pr_style_skill.contains("## Exemplars")
+            && pr_style_skill.contains("## Sample")
+            && pr_style_skill.contains("PR #12"),
+        "the analyzer body publishes verbatim under the managed frontmatter: {pr_style_skill}"
     );
+    let knowledge_skill =
+        std::fs::read_to_string(root.join("skills/pr-comment-knowledge/SKILL.md"))
+            .expect("the published knowledge skill");
+    assert!(
+        knowledge_skill.contains("## Rules")
+            && knowledge_skill.contains("Treat an empty order total as zero"),
+        "the merged knowledge publishes its rules: {knowledge_skill}"
+    );
+    let pr_style: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("discover/pr-style.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(pr_style["facts"]["sample"]["count"], json!(4));
+    let knowledge: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("discover/pr-comment-knowledge.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(knowledge["requestedCount"], json!(100));
+    assert_eq!(knowledge["processed"], json!([10, 11, 12]));
     let manifest: Value = serde_json::from_str(
         &std::fs::read_to_string(root.join("discover/manifest.json")).unwrap(),
     )
@@ -368,8 +393,16 @@ async fn discover_project_publishes_every_slice_and_replays() {
     );
     assert_eq!(
         manifest["skills"].as_array().unwrap().len(),
-        6,
-        "six baselines"
+        7,
+        "seven baselines"
+    );
+    assert_eq!(
+        manifest["paths"]["prStyle"],
+        json!(".omp/discover/pr-style.json")
+    );
+    assert_eq!(
+        manifest["paths"]["prKnowledge"],
+        json!(".omp/discover/pr-comment-knowledge.json")
     );
 
     // The state the page reads names the published artifacts.
@@ -382,7 +415,12 @@ async fn discover_project_publishes_every_slice_and_replays() {
     assert!(payload["sheet"].is_object(), "the sheet is published");
     assert_eq!(payload["glossaries"].as_array().unwrap().len(), 1);
     assert_eq!(payload["glossaries"][0]["boundedContext"], json!("orders"));
-    assert_eq!(payload["skills"].as_array().unwrap().len(), 6);
+    assert_eq!(payload["skills"].as_array().unwrap().len(), 7);
+    assert_eq!(payload["prStyle"]["facts"]["sample"]["count"], json!(4));
+    assert_eq!(
+        payload["prKnowledge"]["reviewedRange"],
+        json!({"from": 10, "to": 12})
+    );
     assert_eq!(
         payload["glossarySignificance"]["orders"]["order-total"]["score"],
         json!(90)
@@ -400,7 +438,7 @@ async fn discover_project_publishes_every_slice_and_replays() {
     .await;
     let replay_state = state_of(replayed.last().expect("a discover state"));
     assert!(replay_state["sheet"].is_object());
-    assert_eq!(replay_state["skills"].as_array().unwrap().len(), 6);
+    assert_eq!(replay_state["skills"].as_array().unwrap().len(), 7);
     let tail = drain(&mut replay).await;
     assert!(
         by_type(&tail, "discoverStarted").is_empty(),
@@ -408,7 +446,7 @@ async fn discover_project_publishes_every_slice_and_replays() {
     );
     assert_eq!(
         by_type(&tail, "discoverPromptState").len(),
-        7,
+        8,
         "every card's prompt follows"
     );
 }
@@ -1038,6 +1076,7 @@ async fn discover_refusals_report_the_exact_messages() {
         &conn,
         Command::DiscoverAgent {
             agent: Some(json!("scout")),
+            count: None,
         },
     )
     .await;
@@ -1046,12 +1085,46 @@ async fn discover_refusals_report_the_exact_messages() {
         json!({"type": "discoverError", "message": "Unknown Discover agent: scout."})
     );
 
-    app.command(&conn, Command::DiscoverAgent { agent: None })
-        .await;
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: None,
+            count: None,
+        },
+    )
+    .await;
     assert_eq!(
         next_frame(&mut inbox, Duration::from_secs(10)).await,
         json!({"type": "discoverError", "message": "A Discover start needs an agent id."})
     );
+
+    for (count, expected) in [
+        (
+            json!(""),
+            "The PR Comment Knowledge count is blank. Use 0 for all pull requests or a positive integer.",
+        ),
+        (
+            json!(-1),
+            "PR Comment Knowledge count must be 0 (all pull requests) or a positive integer; got -1.",
+        ),
+        (
+            json!(1.5),
+            "PR Comment Knowledge count must be 0 (all pull requests) or a positive integer; got 1.5.",
+        ),
+    ] {
+        app.command(
+            &conn,
+            Command::DiscoverAgent {
+                agent: Some(json!("discover-pr-knowledge")),
+                count: Some(count),
+            },
+        )
+        .await;
+        assert_eq!(
+            next_frame(&mut inbox, Duration::from_secs(10)).await,
+            json!({"type": "discoverError", "message": expected})
+        );
+    }
 
     app.command(
         &conn,
@@ -1378,7 +1451,8 @@ async fn a_remote_run_retains_its_published_snapshot() {
         "discover-naming-conventions",
         "discover-coding-conventions",
         "discover-architecture-boundaries",
-        "discover-contribution",
+        "discover-pr-style",
+        "discover-pr-knowledge",
     ] {
         assert!(
             agent_log.contains(&format!("harness {command} wrapper,prompt")),
@@ -1734,6 +1808,7 @@ async fn a_graceful_shutdown_removes_the_active_staging() {
         &conn,
         Command::DiscoverAgent {
             agent: Some(json!("discover-testing-strategy")),
+            count: None,
         },
     )
     .await;
@@ -3139,6 +3214,7 @@ async fn a_discover_start_is_admitted_at_the_peer_cap() {
         &conn,
         Command::DiscoverAgent {
             agent: Some(json!("sheet")),
+            count: None,
         },
     )
     .await;
@@ -3274,4 +3350,523 @@ async fn a_discover_start_is_admitted_at_the_peer_cap() {
             other => panic!("{kind} below the reserve must defer on memory: {other:?}"),
         }
     }
+}
+
+// ------------------------------------------------- Discover PR agents
+
+const PR_AGENT_IDS: &[&str] = &[
+    "sheet",
+    "discover-testing-strategy",
+    "discover-naming-conventions",
+    "discover-coding-conventions",
+    "discover-architecture-boundaries",
+    "discover-glossary",
+    "discover-pr-style",
+    "discover-pr-knowledge",
+];
+
+const PR_RUN_ORDER: &[&str] = &[
+    "sheet",
+    "discover-glossary",
+    "discover-testing-strategy",
+    "discover-naming-conventions",
+    "discover-coding-conventions",
+    "discover-architecture-boundaries",
+    "discover-pr-style",
+    "discover-pr-knowledge",
+];
+
+const PR_SKILLS: &[&str] = &[
+    "discover-testing-strategy",
+    "discover-naming-conventions",
+    "discover-coding-conventions",
+    "discover-architecture-boundaries",
+    "discover-glossary",
+    "pr-style-profile",
+    "pr-comment-knowledge",
+];
+
+fn client_file(relative: &str) -> String {
+    std::fs::read_to_string(devboard_root().join(relative))
+        .unwrap_or_else(|error| panic!("{relative} is readable: {error}"))
+}
+
+fn stage_directory(repo: &Path, label: &str) -> PathBuf {
+    let staging = repo.join(".omp/discover/staging").join(label);
+    std::fs::create_dir_all(&staging).expect("a staging directory");
+    staging
+}
+
+fn publish_directory(repo: &Path, staging: &Path, agent: &str) {
+    let facts = devboard::discover_mode::host_facts(repo);
+    devboard::discover_mode::publish_agent_staged(
+        repo,
+        &format!("run-{}", std::process::id()),
+        &facts,
+        staging,
+        "fixture-host",
+        agent,
+    )
+    .unwrap_or_else(|error| panic!("{agent} publishes: {error}"));
+}
+
+fn stage_knowledge(
+    repo: &Path,
+    label: &str,
+    count: u64,
+    pull_requests: &[i64],
+    rules: &[&str],
+    pitfalls: &[&str],
+    open: &[&str],
+) -> PathBuf {
+    let staging = stage_directory(repo, label);
+    let items: Vec<Value> = pull_requests
+        .iter()
+        .map(|number| json!({"number": number, "title": format!("PR {number}")}))
+        .collect();
+    write(
+        &staging.join("pr-comment-knowledge.json"),
+        &serde_json::to_string_pretty(&json!({
+            "schemaVersion": 1,
+            "requestedCount": count,
+            "pullRequests": items,
+            "rules": rules,
+            "pitfalls": pitfalls,
+            "open": open,
+        }))
+        .expect("the knowledge document is JSON"),
+    );
+    staging
+}
+
+fn publish_knowledge(repo: &Path, staging: &Path) -> Value {
+    publish_directory(repo, staging, "discover-pr-knowledge");
+    std::fs::read_to_string(repo.join(".omp/discover/pr-comment-knowledge.json"))
+        .map(|text| serde_json::from_str(&text).expect("the published knowledge is JSON"))
+        .expect("the published knowledge exists")
+}
+
+fn knowledge_numbers(document: &Value, key: &str) -> Vec<i64> {
+    document[key]
+        .as_array()
+        .expect("a number list")
+        .iter()
+        .map(|number| number.as_i64().expect("a pull-request number"))
+        .collect()
+}
+
+#[test]
+fn discover_pr_agents_replace_contribution() {
+    let agent_ids: Vec<&str> = devboard::discover_mode::DISCOVER_AGENTS
+        .iter()
+        .map(|agent| agent.id)
+        .collect();
+    assert_eq!(agent_ids, PR_AGENT_IDS);
+    assert_eq!(devboard::discover_mode::DISCOVER_RUN_ORDER, PR_RUN_ORDER);
+    assert_eq!(devboard::discover_mode::DISCOVER_SKILLS, PR_SKILLS);
+
+    let format = client_file("client/lib/discover-format.ts");
+    for section in ["overview", "glossary", "pr-style", "pr-comment-knowledge"] {
+        assert!(
+            format.contains(&format!("id: \"{section}\"")),
+            "the section tab {section} is registered"
+        );
+    }
+    for skill in PR_SKILLS {
+        assert!(
+            format.contains(&format!("\"{skill}\"")),
+            "the skill tab {skill} is registered"
+        );
+    }
+    let registry = client_file("lib/agent-registry.ts");
+    for agent in PR_AGENT_IDS {
+        assert!(
+            registry.contains(&format!("\"{agent}\"")),
+            "the registry lists {agent}"
+        );
+    }
+    for forbidden in [
+        "DiscoverContribution",
+        "contribution-skill",
+        "Contribution Agent",
+        "data-tab=\"contribution\"",
+        "discover_contribution_stage",
+    ] {
+        let mut roots = vec!["client/lib".to_string(), "contract".to_string()];
+        roots.push("lib/agent-registry.ts".to_string());
+        for root in roots {
+            let path = devboard_root().join(&root);
+            if path.is_file() {
+                assert!(
+                    !std::fs::read_to_string(&path)
+                        .expect("a readable file")
+                        .contains(forbidden),
+                    "{root} still carries {forbidden}"
+                );
+                continue;
+            }
+            let mut stack = vec![path];
+            while let Some(directory) = stack.pop() {
+                let Ok(entries) = std::fs::read_dir(&directory) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        if path.file_name().is_none_or(|name| name != "node_modules") {
+                            stack.push(path);
+                        }
+                        continue;
+                    }
+                    if path
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().ends_with(".test.ts"))
+                    {
+                        continue;
+                    }
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    assert!(
+                        !text.contains(forbidden),
+                        "{} still carries {forbidden}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn pr_comment_knowledge_is_incremental() {
+    let scratch = Scratch::new("pr-knowledge");
+    let repo = fixture_repo(&scratch, "repo", false);
+
+    let first = stage_knowledge(
+        &repo,
+        "run-1",
+        3,
+        &[12, 11, 10],
+        &["Treat an empty order total as zero, never as a missing value."],
+        &["A missing total is not the same as a zero total."],
+        &[],
+    );
+    let document = publish_knowledge(&repo, &first);
+    assert_eq!(document["requestedCount"], json!(3));
+    assert_eq!(document["selection"], json!({"kind": "newest", "count": 3}));
+    assert_eq!(knowledge_numbers(&document, "processed"), vec![10, 11, 12]);
+    assert_eq!(document["reviewedRange"], json!({"from": 10, "to": 12}));
+    assert_eq!(
+        document["rules"],
+        json!(["Treat an empty order total as zero, never as a missing value."])
+    );
+
+    let second = stage_knowledge(
+        &repo,
+        "run-2",
+        3,
+        &[13, 12, 11, 10],
+        &[
+            "Treat an empty order total as zero, never as a missing value.",
+            "Reject a blank option before it reaches the order.",
+        ],
+        &["A missing total is not the same as a zero total."],
+        &[],
+    );
+    let document = publish_knowledge(&repo, &second);
+    assert_eq!(
+        knowledge_numbers(&document, "processed"),
+        vec![10, 11, 12, 13]
+    );
+    assert_eq!(document["reviewedRange"], json!({"from": 10, "to": 13}));
+    assert_eq!(
+        document["rules"],
+        json!([
+            "Treat an empty order total as zero, never as a missing value.",
+            "Reject a blank option before it reaches the order."
+        ]),
+        "the second slice adds only the new fact"
+    );
+
+    let third = stage_knowledge(
+        &repo,
+        "run-3",
+        3,
+        &[13, 12, 11, 10],
+        &[
+            "Treat an empty order total as zero, never as a missing value.",
+            "Reject a blank option before it reaches the order.",
+        ],
+        &["A missing total is not the same as a zero total."],
+        &[],
+    );
+    let before: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo.join(".omp/discover/pr-comment-knowledge.json"))
+            .expect("the second document"),
+    )
+    .expect("the second document is JSON");
+    let document = publish_knowledge(&repo, &third);
+    let after: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo.join(".omp/discover/pr-comment-knowledge.json"))
+            .expect("the third document"),
+    )
+    .expect("the third document is JSON");
+    let without_freshness = |mut document: Value| {
+        document
+            .as_object_mut()
+            .expect("a document")
+            .remove("freshness");
+        document
+    };
+    assert_eq!(
+        without_freshness(before),
+        without_freshness(after),
+        "an identical rerun adds nothing"
+    );
+    assert_eq!(document["rules"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        document["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|fact| {
+                fact.as_str()
+                    == Some("Treat an empty order total as zero, never as a missing value.")
+            })
+            .count(),
+        1,
+        "no fact is duplicated"
+    );
+
+    let all = stage_knowledge(
+        &repo,
+        "run-4",
+        0,
+        &[15, 14, 13, 12, 11, 10],
+        &[
+            "Treat an empty order total as zero, never as a missing value.",
+            "Reject a blank option before it reaches the order.",
+        ],
+        &["A missing total is not the same as a zero total."],
+        &[],
+    );
+    let document = publish_knowledge(&repo, &all);
+    assert_eq!(
+        knowledge_numbers(&document, "processed"),
+        vec![10, 11, 12, 13, 14, 15],
+        "count 0 processes all history"
+    );
+    assert_eq!(document["selection"], json!({"kind": "all", "count": 0}));
+
+    let selection_scratch = Scratch::new("pr-knowledge-count");
+    let selection_repo = fixture_repo(&selection_scratch, "repo", false);
+    let newest = stage_knowledge(
+        &selection_repo,
+        "run-newest",
+        3,
+        &[20, 19, 18, 17, 16],
+        &["Reject a blank option before it reaches the order."],
+        &[],
+        &[],
+    );
+    let document = publish_knowledge(&selection_repo, &newest);
+    assert_eq!(
+        knowledge_numbers(&document, "processed"),
+        vec![18, 19, 20],
+        "count 3 processes only the newest three"
+    );
+    assert_eq!(document["reviewedRange"], json!({"from": 18, "to": 20}));
+}
+
+#[test]
+fn pr_style_reuses_the_analyzer_profile() {
+    let scratch = Scratch::new("pr-style");
+    let repo = fixture_repo(&scratch, "repo", false);
+    for (subject, body) in [
+        (
+            "feat(orders): keep empty totals at zero (#12)",
+            "## Summary\n- Return zero for an empty order.",
+        ),
+        (
+            "fix(orders): reject a blank option (#11)",
+            "## Summary\n- Reject a blank option.",
+        ),
+        (
+            "chore(ci): cache the test job (#10)",
+            "## Summary\n- Cache the test job.",
+        ),
+    ] {
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.name=PR Fixture",
+                "-c",
+                "user.email=fixture@example.test",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                subject,
+                "-m",
+                body,
+            ],
+        );
+    }
+    let output = ProcessCommand::new(env!("CARGO_BIN_EXE_devboard"))
+        .args([
+            "pr-style",
+            "--repo",
+            &repo.to_string_lossy(),
+            "--limit",
+            "25",
+            "--json",
+        ])
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .output()
+        .expect("the analyzer runs");
+    assert!(
+        output.status.success(),
+        "the analyzer prints a profile: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document: Value =
+        serde_json::from_slice(&output.stdout).expect("the analyzer output is JSON");
+    assert_eq!(document["schemaVersion"], json!(1));
+    assert_eq!(document["name"], json!("pr-style-profile"));
+    let facts = document["facts"].clone();
+    assert!(!facts["exemplars"].as_array().unwrap().is_empty());
+
+    let staging = stage_directory(&repo, "pr-style-run");
+    write(
+        &staging.join("pr-style.json"),
+        &serde_json::to_string_pretty(&json!({
+            "schemaVersion": 1,
+            "description": document["description"],
+            "body": document["body"],
+            "facts": facts,
+        }))
+        .expect("the staged profile is JSON"),
+    );
+    let description = document["description"].as_str().expect("a description");
+    let body = document["body"].as_str().expect("a body");
+    let expected_skill =
+        devboard::discover_mode::discover_skill_text("pr-style-profile", description, body);
+    write(
+        &staging.join("skills/pr-style-profile/SKILL.md"),
+        &expected_skill,
+    );
+    publish_directory(&repo, &staging, "discover-pr-style");
+
+    let published: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo.join(".omp/discover/pr-style.json"))
+            .expect("the profile publishes"),
+    )
+    .expect("the published profile is JSON");
+    assert_eq!(
+        published["facts"], facts,
+        "publication copies the analyzer facts without recomputing a statistic"
+    );
+    assert_eq!(published["description"], json!(description));
+    assert_eq!(published["body"], json!(body));
+    let skill = std::fs::read_to_string(repo.join(".omp/skills/pr-style-profile/SKILL.md"))
+        .expect("the skill publishes");
+    assert_eq!(
+        skill, expected_skill,
+        "the skill bytes are the analyzer body under the managed frontmatter"
+    );
+}
+
+#[test]
+fn publish_removes_contribution_artifacts() {
+    let scratch = Scratch::new("contribution-cleanup");
+    let repo = fixture_repo(&scratch, "repo", false);
+    write(
+        &repo.join(".omp/discover/contribution.json"),
+        "{\"schemaVersion\":1}\n",
+    );
+    write(
+        &repo.join(".omp/skills/discover-contribution/SKILL.md"),
+        "---\nname: discover-contribution\ndescription: The retired agent.\nmetadata:\n  devboard-managed: \"true\"\n  devboard-family: \"discover\"\n  devboard-skill: contribution\n---\n\n# Contribution\n\n- Retired.\n",
+    );
+    write(
+        &repo.join(".omp/discover/manifest.json"),
+        &serde_json::to_string_pretty(&json!({
+            "schemaVersion": 1,
+            "fingerprint": "fingerprint",
+            "publishedAt": "2026-01-01T00:00:00Z",
+            "runId": "old",
+            "sheetDigest": Value::Null,
+            "glossaryDigests": {},
+            "skills": [{"name": "discover-contribution", "baselineHash": "x", "currentHash": "x", "state": "generated"}],
+            "paths": {
+                "manifest": ".omp/discover/manifest.json",
+                "sheet": ".omp/discover/sheet.json",
+                "decisions": ".omp/discover/decisions.json",
+                "glossaries": [],
+                "contribution": ".omp/discover/contribution.json",
+            },
+        }))
+        .unwrap(),
+    );
+    let staging = stage_directory(&repo, "cleanup");
+    write(
+        &staging.join("skills/discover-testing-strategy/SKILL.md"),
+        "---\nname: discover-testing-strategy\ndescription: Keep test evidence.\nmetadata:\n  devboard-managed: \"true\"\n  devboard-family: \"discover\"\n  devboard-skill: testing-strategy\n---\n\n# Testing\n\n- Run the suite before review.\n",
+    );
+    publish_directory(&repo, &staging, "discover-testing-strategy");
+
+    assert!(
+        !repo.join(".omp/discover/contribution.json").exists(),
+        "the retired artifact is removed"
+    );
+    assert!(
+        !repo
+            .join(".omp/skills/discover-contribution/SKILL.md")
+            .exists(),
+        "the managed retired skill is removed"
+    );
+    let manifest: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo.join(".omp/discover/manifest.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        manifest["paths"].get("contribution").is_none(),
+        "the manifest loses the retired path"
+    );
+    assert!(
+        !std::fs::read_to_string(repo.join(".omp/discover/manifest.json"))
+            .unwrap()
+            .contains("discover-contribution"),
+        "no published entry names the retired skill"
+    );
+
+    let unmarked_scratch = Scratch::new("contribution-unmarked");
+    let unmarked_repo = fixture_repo(&unmarked_scratch, "repo", false);
+    write(
+        &unmarked_repo.join(".omp/discover/contribution.json"),
+        "{\"schemaVersion\":1}\n",
+    );
+    write(
+        &unmarked_repo.join(".omp/skills/discover-contribution/SKILL.md"),
+        "---\nname: discover-contribution\ndescription: The host's own skill.\n---\n\n# Host contribution\n\n- Keep it.\n",
+    );
+    let staging = stage_directory(&unmarked_repo, "cleanup");
+    write(
+        &staging.join("skills/discover-testing-strategy/SKILL.md"),
+        "---\nname: discover-testing-strategy\ndescription: Keep test evidence.\nmetadata:\n  devboard-managed: \"true\"\n  devboard-family: \"discover\"\n  devboard-skill: testing-strategy\n---\n\n# Testing\n\n- Run the suite before review.\n",
+    );
+    publish_directory(&unmarked_repo, &staging, "discover-testing-strategy");
+    assert!(
+        unmarked_repo
+            .join(".omp/skills/discover-contribution/SKILL.md")
+            .exists(),
+        "an unmarked host skill survives"
+    );
+    assert!(
+        !unmarked_repo
+            .join(".omp/discover/contribution.json")
+            .exists(),
+        "the retired artifact is removed beside an unmarked skill"
+    );
 }

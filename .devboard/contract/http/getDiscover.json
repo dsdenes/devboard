@@ -32,20 +32,6 @@
               }
             },
             {
-              "id": "discover-contribution",
-              "label": "Contribution Agent",
-              "command": "/discover-contribution",
-              "state": "idle",
-              "startedAt": null,
-              "endedAt": null,
-              "error": null,
-              "prompt": {
-                "agent": "discover-contribution",
-                "text": null,
-                "error": ""
-              }
-            },
-            {
               "id": "discover-testing-strategy",
               "label": "Testing Strategy",
               "command": "/discover-testing-strategy",
@@ -114,6 +100,34 @@
                 "text": null,
                 "error": ""
               }
+            },
+            {
+              "id": "discover-pr-style",
+              "label": "PR Style",
+              "command": "/discover-pr-style",
+              "state": "idle",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "prompt": {
+                "agent": "discover-pr-style",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-pr-knowledge",
+              "label": "PR Comment Knowledge",
+              "command": "/discover-pr-knowledge",
+              "state": "idle",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "prompt": {
+                "agent": "discover-pr-knowledge",
+                "text": null,
+                "error": ""
+              }
             }
           ],
           "interrupted": false,
@@ -136,7 +150,8 @@
           "dependencyRepositories": {},
           "overviewLinks": {},
           "glossaries": [],
-          "contribution": null,
+          "prStyle": null,
+          "prKnowledge": null,
           "glossaryUsage": {},
           "glossarySignificance": {},
           "decisions": [],

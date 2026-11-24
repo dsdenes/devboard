@@ -546,7 +546,7 @@ async fn permission_policies_cancel_or_grant_the_probe() {
 }
 
 #[tokio::test]
-async fn discover_stages_the_sheet_glossary_contribution_and_skills() {
+async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
     let scratch = Scratch::new("discover");
     scratch.write("README.md", "# A\n");
     scratch.write("package.json", "{\"name\":\"x\"}\n");
@@ -651,46 +651,50 @@ async fn discover_stages_the_sheet_glossary_contribution_and_skills() {
         })
     );
 
-    let contribution_dir = scratch
+    let pr_style_dir = scratch
         .path()
-        .join(".omp/discover/staging/discover-contribution-run");
+        .join(".omp/discover/staging/discover-pr-style-run");
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        connection.prompt(&format!("/discover-pr-style {}", pr_style_dir.display())),
+    )
+    .await
+    .expect("the PR style turn settles")
+    .expect("the PR style turn succeeds");
+    let pr_style: Value = serde_json::from_str(
+        &std::fs::read_to_string(pr_style_dir.join("pr-style.json")).expect("pr-style.json exists"),
+    )
+    .expect("the PR style document is JSON");
+    assert_eq!(pr_style["schemaVersion"], json!(1));
+    assert_eq!(pr_style["facts"]["sample"]["count"], json!(4));
+    assert_eq!(pr_style["facts"]["exemplars"][0]["number"], json!(12));
+    let pr_style_skill =
+        std::fs::read_to_string(pr_style_dir.join("skills/pr-style-profile/SKILL.md"))
+            .expect("the PR style skill exists");
+    assert!(pr_style_skill.starts_with("---\nname: pr-style-profile\ndescription: "));
+    assert!(pr_style_skill.contains("## Exemplars"));
+
+    let knowledge_dir = scratch
+        .path()
+        .join(".omp/discover/staging/discover-pr-knowledge-run");
     tokio::time::timeout(
         Duration::from_secs(30),
         connection.prompt(&format!(
-            "/discover-contribution {}",
-            contribution_dir.display()
+            "/discover-pr-knowledge {} 3",
+            knowledge_dir.display()
         )),
     )
     .await
-    .expect("the contribution turn settles")
-    .expect("the contribution turn succeeds");
-    let contribution: Value = serde_json::from_str(
-        &std::fs::read_to_string(contribution_dir.join("contribution.json"))
-            .expect("contribution.json exists"),
+    .expect("the knowledge turn settles")
+    .expect("the knowledge turn succeeds");
+    let knowledge: Value = serde_json::from_str(
+        &std::fs::read_to_string(knowledge_dir.join("pr-comment-knowledge.json"))
+            .expect("pr-comment-knowledge.json exists"),
     )
-    .expect("the contribution is JSON");
-    assert_eq!(contribution["schemaVersion"], json!(1));
-    assert_eq!(contribution["source"]["forge"], json!("gitea"));
-    assert_eq!(contribution["source"]["host"], json!("localhost"));
-    assert_eq!(
-        contribution["source"]["window"],
-        json!({ "from": "2026-02-01T08:00:00.000Z", "to": "2026-05-04T10:00:00.000Z" })
-    );
-    assert_eq!(
-        contribution["source"]["closedUnmergedPullRequests"],
-        json!([10])
-    );
-    assert_eq!(
-        contribution["source"]["mergedPullRequests"]
-            .as_array()
-            .expect("merged pull requests are a list")
-            .len(),
-        4
-    );
-    assert_eq!(
-        contribution["source"]["mergedPullRequests"][0]["files"],
-        json!(["src/order.ts", "test/order.test.ts"])
-    );
+    .expect("the knowledge document is JSON");
+    assert_eq!(knowledge["schemaVersion"], json!(1));
+    assert_eq!(knowledge["requestedCount"], json!(3));
+    assert_eq!(knowledge["pullRequests"][0]["number"], json!(12));
 
     for agent in [
         "discover-testing-strategy",
@@ -715,7 +719,6 @@ async fn discover_stages_the_sheet_glossary_contribution_and_skills() {
         "discover-coding-conventions",
         "discover-architecture-boundaries",
         "discover-glossary",
-        "discover-contribution",
     ] {
         let path = scratch.path().join(format!(
             ".omp/discover/staging/{agent}-run/skills/{agent}/SKILL.md"
@@ -761,7 +764,6 @@ async fn discover_variants_stage_the_recorded_defects() {
             "--discover-invalid-sheet".to_string(),
             "--discover-sheet-secret".to_string(),
             "--discover-significance=extra-concept".to_string(),
-            "--discover-contribution-no-forge".to_string(),
         ],
         PermissionPolicy::Allow,
     )
@@ -802,30 +804,6 @@ async fn discover_variants_stage_the_recorded_defects() {
         json!(50)
     );
 
-    let contribution_dir = scratch
-        .path()
-        .join(".omp/discover/staging/defect-contribution");
-    tokio::time::timeout(
-        Duration::from_secs(30),
-        connection.prompt(&format!(
-            "/discover-contribution {}",
-            contribution_dir.display()
-        )),
-    )
-    .await
-    .expect("the contribution turn settles")
-    .expect("the contribution turn succeeds");
-    let contribution: Value = serde_json::from_str(
-        &std::fs::read_to_string(contribution_dir.join("contribution.json"))
-            .expect("contribution exists"),
-    )
-    .expect("contribution is JSON");
-    assert_eq!(contribution["source"]["forge"], Value::Null);
-    assert_eq!(contribution["source"]["mergedPullRequests"], json!([]));
-    let skill =
-        std::fs::read_to_string(contribution_dir.join("skills/discover-contribution/SKILL.md"))
-            .expect("contribution skill exists");
-    assert!(skill.contains("No forge credential or network was available for the target."));
     connection.close();
     drop(connection);
     let _ = drain_events(&mut events).await;

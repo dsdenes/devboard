@@ -106,7 +106,7 @@
 
   /**
    * A Discover section or skill entry reads only the source its page belongs
-   * to: the Overview reads the seven-agent suite, the two page entries read
+   * to: the Overview reads the eight-agent suite, the section entries read
    * their own agent, and every skill entry reads the agent that owns it.
    */
   function tabRun(tab: DiscoverTab): RunState {
@@ -118,8 +118,10 @@
       );
     }
     if (tab.id === "glossary") return agentRun("discover-glossary");
-    if (tab.id === "contribution") return agentRun("discover-contribution");
-    return tab.skill === null ? "idle" : agentRun(tab.skill);
+    if (tab.id === "pr-style") return agentRun("discover-pr-style");
+    if (tab.id === "pr-comment-knowledge") return agentRun("discover-pr-knowledge");
+    const owner = DISCOVER_AGENTS.find((agent) => agent.skill === tab.skill);
+    return owner === undefined ? "idle" : agentRun(owner.id);
   }
 
   /**

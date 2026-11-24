@@ -107,7 +107,7 @@ test("registers every Discover page once, keeping the sidebar ids", () => {
   expect(TABS.map((tab) => tab.id).filter((id) => !ids.has(`discover.tab.${id}`))).toEqual([]);
   expect(ids.has("open.discover.warnings")).toBe(true);
   expect(
-    ["open.discover.overview", "open.discover.glossary", "open.discover.contribution"].filter((id) =>
+    ["open.discover.overview", "open.discover.glossary", "open.discover.pr-style"].filter((id) =>
       ids.has(id),
     ),
   ).toEqual([]);

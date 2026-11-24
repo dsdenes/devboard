@@ -477,34 +477,115 @@ export interface Freshness {
   discoveredAt: string;
 }
 
-/** One fact the Contribution page renders as a value or an explicit empty state. */
-export interface ContributionFact {
-  key: string;
-  label: string;
-  value?: unknown;
-  evidence: string[];
-  confidence: "observed" | "declared" | "inferred" | "unknown";
-  reason?: string;
+/** One measured distribution the PR Style page renders. */
+export interface PrStyleDistribution {
+  count: number;
+  mean: number | null;
+  p25: number | null;
+  p50: number | null;
+  p75: number | null;
+  p90: number | null;
+  max: number | null;
 }
 
-export interface ContributionSection {
-  id: string;
+export interface PrStyleBand {
   label: string;
-  facts: ContributionFact[];
+  count: number;
+  share: number;
 }
 
-export interface ContributionSample {
+export interface PrStyleType {
+  type: string;
+  count: number;
+  share: number;
+}
+
+/** One merged description the analyzer quoted verbatim. */
+export interface PrStyleExemplar {
   number: number;
   title: string;
   body: string;
 }
 
-/** The published contribution sheet: nine ordered sections and its sample. */
-export interface Contribution {
+/** The analyzer's structured facts; every number is its own measurement. */
+export interface PrStyleFacts {
+  project: string;
+  forge: string;
+  host: string;
+  source: string;
+  degraded: boolean;
+  /** The concrete reason a degraded profile could not read the forge. */
+  unavailable: string | null;
+  selection: string;
+  sample: {
+    count: number;
+    limit: number;
+    primary: number;
+    automation: number;
+    automationFamilies: Array<{ family: string; count: number }>;
+  };
+  window: { from: string; to: string } | null;
+  size: {
+    lines: PrStyleDistribution;
+    additions: PrStyleDistribution;
+    deletions: PrStyleDistribution;
+    files: PrStyleDistribution;
+    bands: PrStyleBand[];
+    ceilingLines: number | null;
+    ceilingFiles: number | null;
+    counted: number;
+  };
+  title: {
+    conventional: number;
+    of: number;
+    dominantType: string | null;
+    scopes: Array<{ scope: string; count: number }>;
+    medianChars: number | null;
+    types: PrStyleType[];
+  };
+  description: {
+    withBody: number;
+    empty: number;
+    medianLines: number | null;
+    medianChars: number | null;
+    openers: Array<{ kind: string; count: number }>;
+    headings: Array<{ heading: string; count: number }>;
+  };
+  branch: {
+    of: number;
+    withWorkItem: number;
+    prefixes: Array<{ prefix: string; count: number }>;
+  };
+  exemplars: PrStyleExemplar[];
+}
+
+/** The published PR Style profile and the body its managed skill carries. */
+export interface PrStyleProfile {
   schemaVersion: number;
   freshness: Freshness;
-  sections: ContributionSection[];
-  sample: ContributionSample[];
+  description: string;
+  body: string;
+  facts: PrStyleFacts;
+}
+
+/** The pull requests the requested count selected. */
+export interface PrKnowledgeSelection {
+  kind: "newest" | "all";
+  count: number;
+}
+
+/** The published PR comment knowledge document. */
+export interface PrKnowledge {
+  schemaVersion: number;
+  freshness: Freshness;
+  project: string;
+  requestedCount: number;
+  selection: PrKnowledgeSelection;
+  processed: number[];
+  reviewedRange: { from: number; to: number } | null;
+  rules: string[];
+  pitfalls: string[];
+  open: string[];
 }
 
 /** One remote project whose published bytes the dashboard retains. */
@@ -564,14 +645,14 @@ export interface DiscoverStatePayload {
    * already showed, so an absent or null id drops it.
    */
   questionId?: string | number | null;
-  /** True while the seven agents run as one Run all sequence. */
+  /** True while the eight agents run as one Run all sequence. */
   runningAll: boolean;
   /**
    * The step a Run all sequence halted on, or null. Additive: an older server
    * sends neither field, so the Overview entry stays idle after its failure.
    */
   allFailed?: string | null;
-  /** The seven discovery cards in sidebar order. */
+  /** The eight discovery cards in sidebar order. */
   agents: DiscoverAgentState[];
   interrupted: boolean;
   stale: boolean;
@@ -600,8 +681,10 @@ export interface DiscoverStatePayload {
   dependencyRepositories: Record<string, string>;
   /** The VS Code handoff for each Overview path reference that resolves. */
   overviewLinks: Record<string, string>;
-  /** Null until the contribution agent publishes, or when its file is unreadable. */
-  contribution: Contribution | null;
+  /** Null until the PR Style agent publishes, or when its file is unreadable. */
+  prStyle: PrStyleProfile | null;
+  /** Null until the PR Comment Knowledge agent publishes, or when its file is unreadable. */
+  prKnowledge: PrKnowledge | null;
   glossaries: Glossary[];
   glossaryUsage: GlossaryUsage;
   glossarySignificance: GlossarySignificance;
@@ -612,13 +695,14 @@ export interface DiscoverStatePayload {
 export type DiscoverTabId =
   | "overview"
   | "glossary"
-  | "contribution"
-  | "testing-strategy"
-  | "naming-conventions"
-  | "coding-conventions"
-  | "architecture-boundaries"
-  | "glossary-skill"
-  | "contribution-skill";
+  | "pr-style"
+  | "pr-comment-knowledge"
+  | "discover-testing-strategy"
+  | "discover-naming-conventions"
+  | "discover-coding-conventions"
+  | "discover-architecture-boundaries"
+  | "discover-glossary"
+  | "pr-style-profile";
 
 export interface DiscoverTab {
   id: DiscoverTabId;

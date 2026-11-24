@@ -158,6 +158,7 @@ pub enum Command {
     DiscoverProject,
     DiscoverAgent {
         agent: Option<Value>,
+        count: Option<Value>,
     },
     DiscoverRemote {
         url: String,
@@ -504,6 +505,7 @@ pub fn command_from_json(text: &str) -> Option<Command> {
         "discoverProject" => Command::DiscoverProject,
         "discoverAgent" => Command::DiscoverAgent {
             agent: field("agent"),
+            count: field("count"),
         },
         "discoverRemote" => Command::DiscoverRemote {
             url: object.get("url")?.as_str()?.to_string(),

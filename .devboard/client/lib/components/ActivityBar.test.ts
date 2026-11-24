@@ -212,7 +212,7 @@ test("a single Discover agent's question reaches the rail on a live run", async 
 });
 
 test("a failed Discover agent needs attention when no run is live", async () => {
-  discover.errorAgent = "discover-contribution";
+  discover.errorAgent = "discover-pr-style";
   const view = render(ActivityBar);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-discover"]');

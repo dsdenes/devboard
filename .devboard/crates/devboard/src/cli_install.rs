@@ -156,7 +156,12 @@ fn write_discover_files(
         let Some(name) = file.path().file_name().map(|name| name.to_string_lossy()) else {
             continue;
         };
-        if !name.starts_with("discover-") || !name.ends_with(".md") {
+        let shipped =
+            name.starts_with("discover-") && (name.ends_with(".md") || name.ends_with(".sh"));
+        // The two PR commands share their prompt document with the standalone
+        // OMP command, so the clone receives the same bytes, never a copy.
+        let shared = name == "pr-style.md" || name == "devboard-collect-pr-knowledge.md";
+        if !shipped && !shared {
             continue;
         }
         let label = format!("{target}/{name}");

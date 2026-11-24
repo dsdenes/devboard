@@ -10,40 +10,46 @@ import type {
   Labelled,
 } from "./types";
 
-/** Tabs that show the published sheet or glossary rather than a skill. */
+/** Tabs that show a published document rather than a skill. */
 export const SECTION_TABS: DiscoverTab[] = [
   { id: "overview", label: "Overview", skill: null },
   { id: "glossary", label: "Glossary", skill: null },
-  { id: "contribution", label: "Contribution", skill: null },
+  { id: "pr-style", label: "PR Style", skill: null },
+  { id: "pr-comment-knowledge", label: "PR Comment Knowledge", skill: null },
 ];
 
-/** The six generated skills; the sidebar groups them under Skills. */
+/** The seven generated skills; the sidebar groups them under Skills. */
 export const SKILL_TABS: DiscoverTab[] = [
   {
-    id: "testing-strategy",
+    id: "discover-testing-strategy",
     label: "Testing Strategy",
     skill: "discover-testing-strategy",
   },
   {
-    id: "naming-conventions",
+    id: "discover-naming-conventions",
     label: "Naming Conventions",
     skill: "discover-naming-conventions",
   },
   {
-    id: "coding-conventions",
+    id: "discover-coding-conventions",
     label: "Coding Conventions",
     skill: "discover-coding-conventions",
   },
   {
-    id: "architecture-boundaries",
+    id: "discover-architecture-boundaries",
     label: "Architecture & Boundaries",
     skill: "discover-architecture-boundaries",
   },
-  { id: "glossary-skill", label: "Glossary", skill: "discover-glossary" },
+  { id: "discover-glossary", label: "Glossary", skill: "discover-glossary" },
   {
-    id: "contribution-skill",
-    label: "Contribution",
-    skill: "discover-contribution",
+    id: "pr-style-profile",
+    label: "PR Style",
+    skill: "pr-style-profile",
+  },
+  {
+    id: "pr-comment-knowledge",
+    label: "PR Comment Knowledge",
+    skill: "pr-comment-knowledge",
   },
 ];
 

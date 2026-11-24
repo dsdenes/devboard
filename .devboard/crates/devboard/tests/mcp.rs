@@ -34,7 +34,7 @@ fn field_names(tool: &Value) -> Vec<&str> {
 fn the_catalog_holds_every_tool_in_name_order() {
     let payload = devboard::mcp::tool_list_payload();
     let tools = payload["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 36);
+    assert_eq!(tools.len(), 37);
     let names: Vec<&str> = tools
         .iter()
         .map(|tool| tool["name"].as_str().expect("a tool name"))

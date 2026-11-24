@@ -1,4 +1,4 @@
-//! Discover Mode: the project sheet, glossary, skill, and contribution crawl.
+//! Discover Mode: the project sheet, glossary, skills, and pull-request crawl.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -21,7 +21,7 @@ use crate::command::Command;
 use crate::detached_run::{DetachedPeer, DetachedPeerOptions, DetachedRunOutcome};
 use crate::skill_frontmatter;
 
-/// One of the seven Discover agents, in sidebar order.
+/// One of the eight Discover agents, in sidebar order.
 #[derive(Clone, Copy, Debug)]
 pub struct AgentDescriptor {
     pub id: &'static str,
@@ -39,14 +39,6 @@ pub const DISCOVER_AGENTS: &[AgentDescriptor] = &[
         command: "/discover-sheet",
         prompt_file: "discover-sheet.md",
         skill: None,
-        glossary: false,
-    },
-    AgentDescriptor {
-        id: "discover-contribution",
-        label: "Contribution Agent",
-        command: "/discover-contribution",
-        prompt_file: "discover-contribution.md",
-        skill: Some("discover-contribution"),
         glossary: false,
     },
     AgentDescriptor {
@@ -89,6 +81,22 @@ pub const DISCOVER_AGENTS: &[AgentDescriptor] = &[
         skill: Some("discover-glossary"),
         glossary: true,
     },
+    AgentDescriptor {
+        id: "discover-pr-style",
+        label: "PR Style",
+        command: "/discover-pr-style",
+        prompt_file: "pr-style.md",
+        skill: Some("pr-style-profile"),
+        glossary: false,
+    },
+    AgentDescriptor {
+        id: "discover-pr-knowledge",
+        label: "PR Comment Knowledge",
+        command: "/discover-pr-knowledge",
+        prompt_file: "devboard-collect-pr-knowledge.md",
+        skill: Some("pr-comment-knowledge"),
+        glossary: false,
+    },
 ];
 
 /// The fixed Run all order: the sheet and glossary ground the skills that follow.
@@ -99,7 +107,8 @@ pub const DISCOVER_RUN_ORDER: &[&str] = &[
     "discover-naming-conventions",
     "discover-coding-conventions",
     "discover-architecture-boundaries",
-    "discover-contribution",
+    "discover-pr-style",
+    "discover-pr-knowledge",
 ];
 
 /// The longest skill description accepted, counted in characters.
@@ -110,14 +119,15 @@ pub const SKILL_DESCRIPTION_MAX_CHARS: usize = 1024;
 /// agent does not own is refused in the agent's turn.
 pub const DISCOVER_AGENT_ENV: &str = "DEVBOARD_DISCOVER_AGENT";
 
-/// The six project-local skills Discover publishes.
+/// The seven project-local skills Discover publishes.
 pub const DISCOVER_SKILLS: &[&str] = &[
     "discover-testing-strategy",
     "discover-naming-conventions",
     "discover-coding-conventions",
     "discover-architecture-boundaries",
     "discover-glossary",
-    "discover-contribution",
+    "pr-style-profile",
+    "pr-comment-knowledge",
 ];
 
 fn discover_agent(id: &str) -> Option<&'static AgentDescriptor> {
@@ -216,12 +226,6 @@ fn iso_time(time: OffsetDateTime) -> String {
     const FORMAT: &[FormatItem<'static>] =
         format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
     time.format(FORMAT)
-        .unwrap_or_else(|_| "1970-01-01T00:00:00.000Z".to_string())
-}
-
-fn iso_from_millis(millis: i64) -> String {
-    OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000)
-        .map(iso_time)
         .unwrap_or_else(|_| "1970-01-01T00:00:00.000Z".to_string())
 }
 
@@ -2595,28 +2599,6 @@ pub(crate) fn validate_skill_text(
             "must name the skill's role",
         ));
     }
-    let contribution = name == "discover-contribution";
-    if contribution {
-        if role != "contribution" {
-            return Err(invalid(
-                &format!("{path}:metadata.devboard-skill"),
-                "must equal \"contribution\"",
-            ));
-        }
-        let sentences = sentence_terminators(&description);
-        if !description
-            .chars()
-            .last()
-            .map(|last| matches!(last, '.' | '!' | '?'))
-            .unwrap_or(false)
-            || sentences != 1
-        {
-            return Err(invalid(
-                &format!("{path}:description"),
-                "must be one sentence",
-            ));
-        }
-    }
     let authored = authored_body(&parsed.body);
     if has_secret(&description) || has_secret(&role) || has_secret(&authored) {
         return Err(invalid(path, "must not carry a secret value"));
@@ -2628,24 +2610,11 @@ pub(crate) fn validate_skill_text(
         return Err(invalid(path, "must carry a body"));
     }
     let lines: Vec<&str> = parsed.body.split('\n').collect();
-    if contribution {
-        let first = lines
-            .iter()
-            .find(|line| !line.trim().is_empty())
-            .map(|line| line.trim())
-            .unwrap_or("");
-        if !Regex::new(r"^# \S").expect("a heading").is_match(first) {
-            return Err(invalid(path, "body must open with one # heading"));
-        }
-    }
     let mut bullets = 0;
     static BULLET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-*+]\s+").expect("a bullet"));
     for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if contribution && (line.starts_with("> ") || *line == ">") {
             continue;
         }
         if !BULLET.is_match(line.trim_start()) {
@@ -2662,16 +2631,104 @@ pub(crate) fn validate_skill_text(
     if bullets == 0 {
         return Err(invalid(path, "must carry at least one imperative bullet"));
     }
-    if contribution
-        && parsed.body.contains('>')
-        && !Regex::new(r"(?m)^## Exemplars\s*$")
-            .expect("a heading")
-            .is_match(&parsed.body)
+    Ok(StagedSkill {
+        name: name.to_string(),
+        text: text.to_string(),
+        body: parsed.body,
+    })
+}
+
+/// The validation a prose skill gets: the same frontmatter, secret, and
+/// absolute-path rules as a bullet skill, without requiring every body line to
+/// be a directive. The PR style and PR comment knowledge documents carry
+/// tables, paragraphs, and quoted pull-request text the analyzer produced.
+pub(crate) fn validate_prose_skill_text(
+    name: &str,
+    text: &str,
+    path: &str,
+) -> Result<StagedSkill, String> {
+    let parsed = parse_skill(text, path)?;
+    let declared = parsed.fields.get("name").cloned().unwrap_or_default();
+    if declared != name {
+        return Err(invalid(
+            &format!("{path}:name"),
+            format!("must equal the directory name {name}"),
+        ));
+    }
+    if !kebab_pattern().is_match(&declared) {
+        return Err(invalid(&format!("{path}:name"), "must be kebab-case"));
+    }
+    if declared.chars().count() > 64 {
+        return Err(invalid(
+            &format!("{path}:name"),
+            "must be at most 64 characters",
+        ));
+    }
+    let description = parsed
+        .fields
+        .get("description")
+        .cloned()
+        .unwrap_or_default();
+    if description.trim().is_empty() {
+        return Err(invalid(&format!("{path}:description"), "must not be empty"));
+    }
+    if description.chars().count() > SKILL_DESCRIPTION_MAX_CHARS {
+        return Err(invalid(
+            &format!("{path}:description"),
+            format!("must be at most {SKILL_DESCRIPTION_MAX_CHARS} characters"),
+        ));
+    }
+    if parsed
+        .fields
+        .get("metadata.devboard-managed")
+        .map(String::as_str)
+        != Some("true")
     {
         return Err(invalid(
-            path,
-            "quoted exemplars must follow a ## Exemplars heading",
+            &format!("{path}:metadata.devboard-managed"),
+            "must be \"true\"",
         ));
+    }
+    if parsed
+        .fields
+        .get("metadata.devboard-family")
+        .map(String::as_str)
+        != Some("discover")
+    {
+        return Err(invalid(
+            &format!("{path}:metadata.devboard-family"),
+            "must be \"discover\"",
+        ));
+    }
+    let role = parsed
+        .fields
+        .get("metadata.devboard-skill")
+        .cloned()
+        .unwrap_or_default();
+    if role.trim().is_empty() {
+        return Err(invalid(
+            &format!("{path}:metadata.devboard-skill"),
+            "must name the skill's role",
+        ));
+    }
+    if parsed.body.trim().is_empty() {
+        return Err(invalid(path, "must carry a body"));
+    }
+    let first = parsed
+        .body
+        .split('\n')
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.trim())
+        .unwrap_or("");
+    if !Regex::new(r"^# \S").expect("a heading").is_match(first) {
+        return Err(invalid(path, "body must open with one # heading"));
+    }
+    let authored = authored_body(&parsed.body);
+    if has_secret(&description) || has_secret(&role) || has_secret(&authored) {
+        return Err(invalid(path, "must not carry a secret value"));
+    }
+    if contains_absolute_host_path(&authored) {
+        return Err(invalid(path, "must not carry an absolute host path"));
     }
     Ok(StagedSkill {
         name: name.to_string(),
@@ -2682,9 +2739,9 @@ pub(crate) fn validate_skill_text(
 
 /// The authored part of a skill body: every line before the `## Exemplars`
 /// heading, and every non-quoted line after it. The quoted exemplars — marker
-/// titles and body lines alike — are forge text the contribution prompt
-/// requires verbatim, so the secret and absolute-path guards, which keep
-/// authored prose from leaking a host path or credential, never read them.
+/// titles and body lines alike — are forge text a prompt requires verbatim, so
+/// the secret and absolute-path guards, which keep authored prose from leaking
+/// a host path or credential, never read them.
 /// A body with no exemplar heading is authored throughout.
 fn authored_body(body: &str) -> String {
     static EXEMPLARS: LazyLock<Regex> =
@@ -2800,2046 +2857,6 @@ pub fn skill_contradictions(skills: &[(String, String)]) -> Vec<(String, String,
     contradictions
 }
 
-// ----------------------------------------------------------- contribution
-
-const CONTRIBUTION_SECTION_IDS: &[&str] = &[
-    "workflow",
-    "testing",
-    "pull-request-style",
-    "pull-request-size",
-    "conventions",
-    "review",
-    "documentation",
-    "hotspots",
-    "evidence",
-];
-
-const WORKFLOW_FACT_KEYS: &[&str] = &[
-    "entryPoints",
-    "steps",
-    "prerequisites",
-    "install",
-    "build",
-    "lint",
-    "typecheck",
-    "run",
-];
-const TESTING_FACT_KEYS: &[&str] = &["suite", "levels"];
-
-fn section_label(section: &str) -> &'static str {
-    match section {
-        "workflow" => "Workflow",
-        "testing" => "Testing",
-        "pull-request-style" => "Pull request style",
-        "pull-request-size" => "Pull request size",
-        "conventions" => "Conventions",
-        "review" => "Review",
-        "documentation" => "Documentation",
-        "hotspots" => "Hotspots",
-        "evidence" => "Evidence",
-        _ => "",
-    }
-}
-
-fn fact_label(section: &str, key: &str) -> String {
-    let label = match (section, key) {
-        ("workflow", "entryPoints") => "Contribution entry points",
-        ("workflow", "steps") => "Contribution steps",
-        ("workflow", "prerequisites") => "Prerequisites",
-        ("workflow", "install") => "Install",
-        ("workflow", "build") => "Build",
-        ("workflow", "lint") => "Lint",
-        ("workflow", "typecheck") => "Typecheck",
-        ("workflow", "run") => "Run",
-        ("testing", "suite") => "Whole suite",
-        ("testing", "levels") => "Test levels",
-        ("pull-request-style", "titlePatterns") => "Title patterns",
-        ("pull-request-style", "titleWords") => "Title words",
-        ("pull-request-style", "bodyHeadings") => "Body section headings",
-        ("pull-request-style", "bodyWords") => "Body words",
-        ("pull-request-style", "bodyLines") => "Body lines",
-        ("pull-request-style", "bulletRatio") => "Bullet lines",
-        ("pull-request-style", "voice") => "Voice and tense",
-        ("pull-request-style", "vocabulary") => "Vocabulary",
-        ("pull-request-style", "issueLinking") => "Issue linking",
-        ("pull-request-style", "templates") => "Templates",
-        ("pull-request-style", "granularity") => "Change granularity",
-        ("pull-request-size", "additions") => "Additions",
-        ("pull-request-size", "deletions") => "Deletions",
-        ("pull-request-size", "filesChanged") => "Files changed",
-        ("pull-request-size", "testFileShare") => "Test-file share",
-        ("pull-request-size", "largest") => "Largest accepted pull request",
-        ("pull-request-size", "testsShare") => "Pull requests that change tests",
-        ("pull-request-size", "documentationShare") => "Pull requests that change documentation",
-        ("pull-request-size", "testsAndDocumentationShare") => {
-            "Pull requests that change tests and documentation"
-        }
-        ("conventions", "commitSubject") => "Commit subjects",
-        ("conventions", "commitBody") => "Commit bodies",
-        ("conventions", "branchNaming") => "Branch naming",
-        ("conventions", "mergeMethod") => "Merge method",
-        ("conventions", "issueReferences") => "Issue references",
-        ("review", "requiredApprovals") => "Required approvals",
-        ("review", "requiredChecks") => "Required checks",
-        ("review", "labels") => "Labels",
-        ("review", "draftUsage") => "Draft usage",
-        ("review", "mergeMethod") => "Merge method",
-        ("documentation", "documentationShare") => "Documentation changes",
-        ("documentation", "changelogShare") => "Changelog changes",
-        ("documentation", "convention") => "Documentation convention",
-        ("hotspots", "directories") => "Directories",
-        ("hotspots", "files") => "Files",
-        ("hotspots", "typicalFiles") => "Typical file set",
-        ("evidence", "forge") => "Forge",
-        ("evidence", "host") => "Host",
-        ("evidence", "sampleSize") => "Merged sample size",
-        ("evidence", "window") => "Merge window",
-        ("evidence", "closedUnmerged") => "Closed, unmerged pull requests",
-        ("evidence", "unknownFacts") => "Unknown facts",
-        _ => key,
-    };
-    label.to_string()
-}
-
-#[derive(Clone)]
-pub struct MergedPullRequest {
-    pub number: i64,
-    pub title: String,
-    pub body: String,
-    pub merged_at: String,
-    pub additions: i64,
-    pub deletions: i64,
-    pub files_changed: i64,
-    pub files: Vec<String>,
-    pub test_files: i64,
-    pub documentation_files: i64,
-    pub labels: Vec<String>,
-    pub draft: bool,
-    pub approvals: i64,
-    pub checks: Vec<String>,
-    pub commits: Vec<(String, String)>,
-    pub branch: String,
-    pub merge_method: String,
-    pub references: Vec<i64>,
-}
-
-#[derive(Clone)]
-pub struct ParsedFact {
-    pub key: String,
-    pub value: Option<Value>,
-    pub evidence: Vec<String>,
-    pub confidence: String,
-    pub reason: Option<String>,
-}
-
-#[derive(Clone)]
-pub struct StagedContribution {
-    pub forge: Option<String>,
-    pub host: Option<String>,
-    pub unavailable: Option<String>,
-    pub window: Option<(String, String)>,
-    pub merged: Vec<MergedPullRequest>,
-    pub closed_unmerged: Vec<i64>,
-    pub workflow: Vec<ParsedFact>,
-    pub testing: Vec<ParsedFact>,
-}
-
-fn contribution_text(value: &Value, path: &str, max: usize) -> Result<String, String> {
-    let Some(text) = value.as_str() else {
-        return Err(invalid(path, "must be a string"));
-    };
-    if text.chars().count() > max {
-        return Err(invalid(path, format!("must be at most {max} characters")));
-    }
-    Ok(text.to_string())
-}
-
-fn contribution_string(value: &Value, path: &str, max: usize) -> Result<String, String> {
-    let text = contribution_text(value, path, max)?;
-    if has_secret(&text) {
-        return Err(invalid(path, "must not carry a secret value"));
-    }
-    if contains_absolute_host_path(&text) {
-        return Err(invalid(path, "must not carry an absolute host path"));
-    }
-    Ok(text)
-}
-
-fn contribution_single_line(text: &str, path: &str) -> Result<String, String> {
-    if !single_line(text) {
-        return Err(invalid(path, "must be a single line"));
-    }
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Err(invalid(path, "must not be empty"));
-    }
-    Ok(trimmed.to_string())
-}
-
-fn contribution_line(value: &Value, path: &str, max: usize) -> Result<String, String> {
-    let text = contribution_string(value, path, max)?;
-    contribution_single_line(&text, path)
-}
-
-/// A merged pull request's title and body are the forge's own text, quoted
-/// verbatim into the contribution skill and its document, so the secret and
-/// absolute-path guards, which keep authored prose from leaking a host path
-/// or credential, never read them. Only the shape and the bounds are checked.
-fn contribution_forge_line(value: &Value, path: &str, max: usize) -> Result<String, String> {
-    let text = contribution_text(value, path, max)?;
-    contribution_single_line(&text, path)
-}
-
-fn contribution_int(value: &Value, path: &str, min: i64, max: i64) -> Result<i64, String> {
-    let number = value.as_i64();
-    match number.filter(|number| (min..=max).contains(number)) {
-        Some(number) => Ok(number),
-        None => Err(invalid(
-            path,
-            format!("must be an integer between {min} and {max}"),
-        )),
-    }
-}
-
-fn contribution_evidence(value: &Value, path: &str) -> Result<Vec<String>, String> {
-    let Some(items) = value.as_array() else {
-        return Err(invalid(path, "must be a list of evidence entries"));
-    };
-    if items.len() > 32 {
-        return Err(invalid(path, "must carry at most 32 entries"));
-    }
-    static COMMIT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^commit [0-9a-f]{7,40}$").expect("a commit"));
-    static PR: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^PR #[1-9][0-9]*$").expect("a pull request"));
-    let mut entries = std::collections::BTreeSet::new();
-    for (index, entry) in items.iter().enumerate() {
-        let text = contribution_line(entry, &format!("{path}[{index}]"), 160)?;
-        let fixed = matches!(
-            text.as_str(),
-            "git log" | "git status" | "git branch" | "git ls-files" | "forge records"
-        ) || PR.is_match(&text)
-            || COMMIT.is_match(&text);
-        if !fixed {
-            if text.contains("://") {
-                return Err(invalid(&format!("{path}[{index}]"), "must not be a URL"));
-            }
-            if text.split('/').any(|segment| segment == "..") {
-                return Err(invalid(
-                    &format!("{path}[{index}]"),
-                    "must stay inside the host",
-                ));
-            }
-            let excluded = ["omp", "git", "devboard", "worktree"]
-                .iter()
-                .any(|root| text == format!(".{root}") || text.starts_with(&format!(".{root}/")));
-            if excluded {
-                return Err(invalid(
-                    &format!("{path}[{index}]"),
-                    "must not cite an excluded crawl path",
-                ));
-            }
-        }
-        entries.insert(text);
-    }
-    Ok(entries.into_iter().collect())
-}
-
-fn contribution_string_list(value: &Value, path: &str, max: usize) -> Result<Vec<String>, String> {
-    let Some(items) = value.as_array() else {
-        return Err(invalid(path, "must be a list"));
-    };
-    if items.len() > max {
-        return Err(invalid(path, format!("must carry at most {max} entries")));
-    }
-    let mut entries = std::collections::BTreeSet::new();
-    for (index, entry) in items.iter().enumerate() {
-        entries.insert(contribution_line(entry, &format!("{path}[{index}]"), 160)?);
-    }
-    Ok(entries.into_iter().collect())
-}
-
-fn contribution_number_list(value: &Value, path: &str) -> Result<Vec<i64>, String> {
-    let Some(items) = value.as_array() else {
-        return Err(invalid(path, "must be a list of numbers"));
-    };
-    let mut numbers = std::collections::BTreeSet::new();
-    for (index, entry) in items.iter().enumerate() {
-        numbers.insert(contribution_int(
-            entry,
-            &format!("{path}[{index}]"),
-            1,
-            1_000_000_000,
-        )?);
-    }
-    Ok(numbers.into_iter().collect())
-}
-
-fn contribution_timestamp(value: &Value, path: &str) -> Result<String, String> {
-    let Some(text) = value.as_str().filter(|text| !text.is_empty()) else {
-        return Err(invalid(path, "must be an ISO timestamp"));
-    };
-    match parse_iso_millis(text) {
-        Some(millis) => Ok(iso_from_millis(millis)),
-        None => Err(invalid(path, "must be an ISO timestamp")),
-    }
-}
-
-fn contribution_body_text(value: &Value, path: &str) -> Result<String, String> {
-    let Some(text) = value.as_str() else {
-        return Err(invalid(path, "must be a string"));
-    };
-    let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let text = text.trim().to_string();
-    if text.chars().count() > 20_000 {
-        return Err(invalid(path, "must be at most 20000 characters"));
-    }
-    Ok(text)
-}
-
-fn contribution_body(value: &Value, path: &str) -> Result<String, String> {
-    let text = contribution_body_text(value, path)?;
-    if has_secret(&text) {
-        return Err(invalid(path, "must not carry a secret value"));
-    }
-    if contains_absolute_host_path(&text) {
-        return Err(invalid(path, "must not carry an absolute host path"));
-    }
-    Ok(text)
-}
-
-/// The forge text counterpart of `contribution_body`: a merged pull request's
-/// body is quoted verbatim, so the guards never read it.
-fn contribution_forge_body(value: &Value, path: &str) -> Result<String, String> {
-    contribution_body_text(value, path)
-}
-
-fn contribution_file_path(value: &Value, path: &str) -> Result<String, String> {
-    let text = contribution_line(value, path, 512)?;
-    let excluded = ["omp", "git", "devboard", "worktree"]
-        .iter()
-        .any(|root| text == format!(".{root}") || text.starts_with(&format!(".{root}/")));
-    if excluded {
-        return Err(invalid(path, "must not cite an excluded crawl path"));
-    }
-    if text.split('/').any(|segment| segment == "..") {
-        return Err(invalid(path, "must stay inside the host"));
-    }
-    Ok(text)
-}
-
-fn contribution_record<'a>(
-    value: &'a Value,
-    path: &str,
-    keys: &[&str],
-) -> Result<&'a Map<String, Value>, String> {
-    let Some(record) = value.as_object() else {
-        return Err(invalid(path, "must be an object"));
-    };
-    for key in record.keys() {
-        if !keys.contains(&key.as_str()) {
-            return Err(invalid(
-                &format!("{path}.{key}"),
-                "is not part of this record",
-            ));
-        }
-    }
-    Ok(record)
-}
-
-fn parse_merged_pull_request(value: &Value, index: usize) -> Result<MergedPullRequest, String> {
-    let path = format!("source.mergedPullRequests[{index}]");
-    let keys = [
-        "number",
-        "title",
-        "body",
-        "mergedAt",
-        "additions",
-        "deletions",
-        "filesChanged",
-        "files",
-        "testFiles",
-        "documentationFiles",
-        "labels",
-        "draft",
-        "approvals",
-        "checks",
-        "commits",
-        "branch",
-        "mergeMethod",
-        "references",
-    ];
-    let raw = contribution_record(value, &path, &keys)?;
-    let field = |key: &str| raw.get(key).unwrap_or(&Value::Null);
-    let files_changed = contribution_int(
-        field("filesChanged"),
-        &format!("{path}.filesChanged"),
-        0,
-        100_000,
-    )?;
-    let Some(file_items) = field("files").as_array() else {
-        return Err(invalid(&format!("{path}.files"), "must be a list of paths"));
-    };
-    if file_items.len() as i64 != files_changed {
-        return Err(invalid(
-            &format!("{path}.files"),
-            "must list exactly filesChanged paths",
-        ));
-    }
-    let mut files = std::collections::BTreeSet::new();
-    for (file_index, entry) in file_items.iter().enumerate() {
-        files.insert(contribution_file_path(
-            entry,
-            &format!("{path}.files[{file_index}]"),
-        )?);
-    }
-    if files.len() as i64 != files_changed {
-        return Err(invalid(&format!("{path}.files"), "must not repeat a path"));
-    }
-    let test_files = contribution_int(
-        field("testFiles"),
-        &format!("{path}.testFiles"),
-        0,
-        files_changed,
-    )?;
-    let documentation_files = contribution_int(
-        field("documentationFiles"),
-        &format!("{path}.documentationFiles"),
-        0,
-        files_changed,
-    )?;
-    let Some(commit_items) = field("commits").as_array() else {
-        return Err(invalid(&format!("{path}.commits"), "must be a list"));
-    };
-    if commit_items.len() > 64 {
-        return Err(invalid(
-            &format!("{path}.commits"),
-            "must carry at most 64 commits",
-        ));
-    }
-    let mut commits = Vec::new();
-    for (commit_index, entry) in commit_items.iter().enumerate() {
-        let commit_path = format!("{path}.commits[{commit_index}]");
-        let record = contribution_record(entry, &commit_path, &["subject", "body"])?;
-        commits.push((
-            contribution_line(
-                record.get("subject").unwrap_or(&Value::Null),
-                &format!("{commit_path}.subject"),
-                300,
-            )?,
-            contribution_body(
-                record.get("body").unwrap_or(&Value::Null),
-                &format!("{commit_path}.body"),
-            )?,
-        ));
-    }
-    let merge_method = contribution_line(field("mergeMethod"), &format!("{path}.mergeMethod"), 16)?;
-    if !["merge", "squash", "rebase"].contains(&merge_method.as_str()) {
-        return Err(invalid(
-            &format!("{path}.mergeMethod"),
-            "must be merge, squash, or rebase",
-        ));
-    }
-    let Some(draft) = field("draft").as_bool() else {
-        return Err(invalid(&format!("{path}.draft"), "must be a boolean"));
-    };
-    Ok(MergedPullRequest {
-        number: contribution_int(field("number"), &format!("{path}.number"), 1, 1_000_000_000)?,
-        title: contribution_forge_line(field("title"), &format!("{path}.title"), 300)?,
-        body: contribution_forge_body(field("body"), &format!("{path}.body"))?,
-        merged_at: contribution_timestamp(field("mergedAt"), &format!("{path}.mergedAt"))?,
-        additions: contribution_int(
-            field("additions"),
-            &format!("{path}.additions"),
-            0,
-            100_000_000,
-        )?,
-        deletions: contribution_int(
-            field("deletions"),
-            &format!("{path}.deletions"),
-            0,
-            100_000_000,
-        )?,
-        files_changed,
-        files: files.into_iter().collect(),
-        test_files,
-        documentation_files,
-        labels: contribution_string_list(field("labels"), &format!("{path}.labels"), 64)?,
-        draft,
-        approvals: contribution_int(field("approvals"), &format!("{path}.approvals"), 0, 1_000)?,
-        checks: contribution_string_list(field("checks"), &format!("{path}.checks"), 64)?,
-        commits,
-        branch: contribution_line(field("branch"), &format!("{path}.branch"), 200)?,
-        merge_method,
-        references: contribution_number_list(field("references"), &format!("{path}.references"))?,
-    })
-}
-
-fn parse_contribution_source(
-    value: &Value,
-) -> Result<
-    (
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<(String, String)>,
-        Vec<MergedPullRequest>,
-        Vec<i64>,
-    ),
-    String,
-> {
-    let keys = [
-        "forge",
-        "host",
-        "unavailable",
-        "window",
-        "mergedPullRequests",
-        "closedUnmergedPullRequests",
-    ];
-    let raw = contribution_record(value, "source", &keys)?;
-    let forge = raw.get("forge").unwrap_or(&Value::Null);
-    let forge = if forge.is_null() {
-        None
-    } else {
-        let text = forge.as_str().unwrap_or_default();
-        if !["github", "gitlab", "gitea"].contains(&text) {
-            return Err(invalid(
-                "source.forge",
-                "must be github, gitlab, gitea, or null",
-            ));
-        }
-        Some(text.to_string())
-    };
-    let host = match raw.get("host").unwrap_or(&Value::Null) {
-        Value::Null => None,
-        value => Some(contribution_line(value, "source.host", 200)?),
-    };
-    let unavailable = match raw.get("unavailable").unwrap_or(&Value::Null) {
-        Value::Null => None,
-        value => Some(contribution_line(value, "source.unavailable", 200)?),
-    };
-    let Some(merged_items) = raw.get("mergedPullRequests").and_then(Value::as_array) else {
-        return Err(invalid("source.mergedPullRequests", "must be a list"));
-    };
-    if merged_items.len() > 50 {
-        return Err(invalid(
-            "source.mergedPullRequests",
-            "must carry at most 50 pull requests",
-        ));
-    }
-    let mut merged = Vec::new();
-    for (index, entry) in merged_items.iter().enumerate() {
-        merged.push(parse_merged_pull_request(entry, index)?);
-    }
-    let mut numbers = HashSet::new();
-    for (index, pull_request) in merged.iter().enumerate() {
-        if !numbers.insert(pull_request.number) {
-            return Err(invalid(
-                &format!("source.mergedPullRequests[{index}].number"),
-                "must be unique",
-            ));
-        }
-    }
-    let closed_unmerged = contribution_number_list(
-        raw.get("closedUnmergedPullRequests")
-            .unwrap_or(&Value::Null),
-        "source.closedUnmergedPullRequests",
-    )?;
-    if closed_unmerged
-        .iter()
-        .any(|number| numbers.contains(number))
-    {
-        return Err(invalid(
-            "source.closedUnmergedPullRequests",
-            "must not repeat a merged pull request",
-        ));
-    }
-    let window = match raw.get("window").unwrap_or(&Value::Null) {
-        Value::Null => None,
-        value => {
-            let record = contribution_record(value, "source.window", &["from", "to"])?;
-            Some((
-                contribution_timestamp(
-                    record.get("from").unwrap_or(&Value::Null),
-                    "source.window.from",
-                )?,
-                contribution_timestamp(
-                    record.get("to").unwrap_or(&Value::Null),
-                    "source.window.to",
-                )?,
-            ))
-        }
-    };
-    if unavailable.is_some() {
-        if !merged.is_empty() || !closed_unmerged.is_empty() {
-            return Err(invalid(
-                "source.unavailable",
-                "must accompany empty pull-request lists",
-            ));
-        }
-        if window.is_some() {
-            return Err(invalid(
-                "source.window",
-                "must be null when the forge was unavailable",
-            ));
-        }
-        if host.is_some() {
-            return Err(invalid(
-                "source.host",
-                "must be null when the forge was unavailable",
-            ));
-        }
-        if forge.is_some() {
-            return Err(invalid(
-                "source.forge",
-                "must be null when the forge was unavailable",
-            ));
-        }
-    }
-    if !merged.is_empty() {
-        if forge.is_none() {
-            return Err(invalid(
-                "source.forge",
-                "must name the forge that supplied the sample",
-            ));
-        }
-        if host.is_none() {
-            return Err(invalid(
-                "source.host",
-                "must name the host that supplied the sample",
-            ));
-        }
-        let mut times: Vec<i64> = merged
-            .iter()
-            .filter_map(|pull_request| parse_iso_millis(&pull_request.merged_at))
-            .collect();
-        times.sort_unstable();
-        let computed = (
-            times.first().copied().unwrap_or(0),
-            times.last().copied().unwrap_or(0),
-        );
-        let expected = window.as_ref().and_then(|(from, to)| {
-            let parse = |text: &str| parse_iso_millis(text);
-            Some((parse(from)?, parse(to)?))
-        });
-        if expected != Some(computed) {
-            return Err(invalid(
-                "source.window",
-                "must span the merged sample's merge times",
-            ));
-        }
-    }
-    Ok((forge, host, unavailable, window, merged, closed_unmerged))
-}
-
-fn validate_contribution_value(value: &Value, path: &str) -> Result<(), String> {
-    static CAMEL_CASE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"([a-z0-9])([A-Z])").expect("camel case"));
-    match value {
-        Value::Null | Value::Bool(_) => Ok(()),
-        Value::Number(number) => {
-            if number.as_f64().is_none() {
-                Err(invalid(path, "must be a finite number"))
-            } else {
-                Ok(())
-            }
-        }
-        Value::String(text) => {
-            contribution_string(value, path, 20_000)?;
-            let _ = text;
-            Ok(())
-        }
-        Value::Array(items) => {
-            if items.len() > 64 {
-                return Err(invalid(path, "must carry at most 64 entries"));
-            }
-            for (index, entry) in items.iter().enumerate() {
-                validate_contribution_value(entry, &format!("{path}[{index}]"))?;
-            }
-            Ok(())
-        }
-        Value::Object(object) => {
-            if object.len() > 16 {
-                return Err(invalid(path, "must carry at most 16 keys"));
-            }
-            for (key, entry) in object {
-                let kebab = CAMEL_CASE.replace_all(key, "$1-$2").to_lowercase();
-                if !kebab_pattern().is_match(&kebab) {
-                    return Err(invalid(
-                        &format!("{path}.{key}"),
-                        "must be a camelCase field name",
-                    ));
-                }
-                validate_contribution_value(entry, &format!("{path}.{key}"))?;
-            }
-            Ok(())
-        }
-    }
-}
-
-fn parse_contribution_fact(value: &Value, path: &str, key: &str) -> Result<ParsedFact, String> {
-    let raw = contribution_record(
-        value,
-        path,
-        &["key", "value", "evidence", "confidence", "reason"],
-    )?;
-    if raw.get("key").and_then(Value::as_str) != Some(key) {
-        return Err(invalid(&format!("{path}.key"), format!("must be {key}")));
-    }
-    let Some(confidence) = raw.get("confidence").and_then(Value::as_str) else {
-        return Err(invalid(
-            &format!("{path}.confidence"),
-            "must be observed, declared, inferred, or unknown",
-        ));
-    };
-    if !CONFIDENCES.contains(&confidence) {
-        return Err(invalid(
-            &format!("{path}.confidence"),
-            "must be observed, declared, inferred, or unknown",
-        ));
-    }
-    let evidence = contribution_evidence(
-        raw.get("evidence").unwrap_or(&Value::Null),
-        &format!("{path}.evidence"),
-    )?;
-    if confidence == "unknown" {
-        if raw.contains_key("value") {
-            return Err(invalid(
-                &format!("{path}.value"),
-                "must be absent on an unknown fact",
-            ));
-        }
-        if !evidence.is_empty() {
-            return Err(invalid(
-                &format!("{path}.evidence"),
-                "must be empty on an unknown fact",
-            ));
-        }
-        let reason = contribution_line(
-            raw.get("reason").unwrap_or(&Value::Null),
-            &format!("{path}.reason"),
-            200,
-        )?;
-        return Ok(ParsedFact {
-            key: key.to_string(),
-            value: None,
-            evidence,
-            confidence: confidence.to_string(),
-            reason: Some(reason),
-        });
-    }
-    if !raw.contains_key("value") {
-        return Err(invalid(
-            &format!("{path}.value"),
-            "must be present on a known fact",
-        ));
-    }
-    if evidence.is_empty() {
-        return Err(invalid(
-            &format!("{path}.evidence"),
-            "must ground a known fact",
-        ));
-    }
-    if raw.contains_key("reason") {
-        return Err(invalid(
-            &format!("{path}.reason"),
-            "belongs only to an unknown fact",
-        ));
-    }
-    validate_contribution_value(
-        raw.get("value").unwrap_or(&Value::Null),
-        &format!("{path}.value"),
-    )?;
-    Ok(ParsedFact {
-        key: key.to_string(),
-        value: raw.get("value").cloned(),
-        evidence,
-        confidence: confidence.to_string(),
-        reason: None,
-    })
-}
-
-fn parse_contribution_facts(
-    value: &Value,
-    section: &str,
-    keys: &[&str],
-) -> Result<Vec<ParsedFact>, String> {
-    let Some(items) = value.as_array() else {
-        return Err(invalid(section, "must be a list of facts"));
-    };
-    let mut by_key: HashMap<String, &Value> = HashMap::new();
-    for (index, entry) in items.iter().enumerate() {
-        if !is_record(entry) {
-            return Err(invalid(
-                &format!("{section}[{index}]"),
-                "must be a fact object",
-            ));
-        }
-        let key = entry.get("key").and_then(Value::as_str);
-        let Some(key) = key.filter(|key| keys.contains(key)) else {
-            return Err(invalid(
-                &format!("{section}[{index}].key"),
-                format!("must be one of {}", keys.join(", ")),
-            ));
-        };
-        if by_key.insert(key.to_string(), entry).is_some() {
-            return Err(invalid(
-                &format!("{section}[{index}].key"),
-                format!("must appear once for {key}"),
-            ));
-        }
-    }
-    let mut facts = Vec::new();
-    for key in keys {
-        let Some(entry) = by_key.get(*key) else {
-            return Err(invalid(&format!("{section}.{key}"), "must carry this fact"));
-        };
-        facts.push(parse_contribution_fact(
-            entry,
-            &format!("{section}.{key}"),
-            key,
-        )?);
-    }
-    Ok(facts)
-}
-
-fn parse_staged_contribution(raw: &Value) -> Result<StagedContribution, String> {
-    let record = contribution_record(
-        raw,
-        "contribution.json",
-        &["schemaVersion", "source", "workflow", "testing"],
-    )?;
-    if record.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
-        return Err(invalid("contribution.json.schemaVersion", "must equal 1"));
-    }
-    let (forge, host, unavailable, window, merged, closed_unmerged) =
-        parse_contribution_source(record.get("source").unwrap_or(&Value::Null))?;
-    Ok(StagedContribution {
-        forge,
-        host,
-        unavailable,
-        window,
-        merged,
-        closed_unmerged,
-        workflow: parse_contribution_facts(
-            record.get("workflow").unwrap_or(&Value::Null),
-            "workflow",
-            WORKFLOW_FACT_KEYS,
-        )?,
-        testing: parse_contribution_facts(
-            record.get("testing").unwrap_or(&Value::Null),
-            "testing",
-            TESTING_FACT_KEYS,
-        )?,
-    })
-}
-// ------------------------------------------------ contribution derivation
-
-fn median(values: &[f64]) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
-    let middle = sorted.len() / 2;
-    if sorted.len() % 2 == 1 {
-        return sorted[middle];
-    }
-    let average = (sorted[middle - 1] + sorted[middle]) / 2.0;
-    (average * 10.0).round() / 10.0
-}
-
-fn number(value: f64) -> Value {
-    serde_json::Number::from_f64(value)
-        .map(Value::Number)
-        .unwrap_or(Value::Null)
-}
-
-fn integer(value: i64) -> Value {
-    Value::Number(serde_json::Number::from(value))
-}
-
-fn spread(values: &[f64]) -> Value {
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
-    json!({
-        "median": number(median(&sorted)),
-        "min": number(sorted.first().copied().unwrap_or(0.0)),
-        "max": number(sorted.last().copied().unwrap_or(0.0)),
-    })
-}
-
-fn spread_int(values: &[i64]) -> Value {
-    spread(&values.iter().map(|value| *value as f64).collect::<Vec<_>>())
-}
-
-fn percent(part: usize, total: usize) -> Value {
-    if total == 0 {
-        return integer(0);
-    }
-    integer(((part as f64 / total as f64) * 100.0).round() as i64)
-}
-
-fn words_of(text: &str) -> Vec<&str> {
-    text.split_whitespace()
-        .filter(|word| !word.is_empty())
-        .collect()
-}
-
-fn stop_words() -> &'static HashSet<&'static str> {
-    static WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-        [
-            "the", "and", "for", "this", "that", "with", "from", "into", "when", "then", "than",
-            "have", "has", "had", "was", "were", "are", "but", "not", "its", "our", "their",
-            "they", "them", "you", "your", "will", "would", "can", "could", "should", "must",
-            "may", "also", "only", "just", "now", "pull", "request", "requests", "branch",
-            "commit", "commits", "code", "file", "files", "test", "tests", "change", "changes",
-            "changed", "add", "adds", "added", "update", "updates", "updated", "fix", "fixes",
-            "fixed", "use", "uses", "used", "make", "makes", "made", "more", "less", "one", "two",
-            "new", "all", "any", "out", "over", "under", "after", "before", "about", "which",
-            "where", "there", "here", "been", "being", "does", "did", "doing", "what", "why",
-            "how", "who", "each",
-        ]
-        .into_iter()
-        .collect()
-    });
-    &WORDS
-}
-
-fn evidence_of(merged: &[MergedPullRequest]) -> Vec<String> {
-    let mut numbers: Vec<i64> = merged
-        .iter()
-        .map(|pull_request| pull_request.number)
-        .collect();
-    numbers.sort_unstable();
-    numbers
-        .into_iter()
-        .take(32)
-        .map(|number| format!("PR #{number}"))
-        .collect()
-}
-
-fn sorted_evidence(evidence: &[String]) -> Value {
-    let mut unique: Vec<String> = evidence.to_vec();
-    unique.sort();
-    unique.dedup();
-    Value::Array(unique.into_iter().map(Value::String).collect())
-}
-
-fn fact(section: &str, key: &str, value: Value, evidence: &[String], confidence: &str) -> Value {
-    json!({
-        "key": key,
-        "label": fact_label(section, key),
-        "evidence": sorted_evidence(evidence),
-        "confidence": confidence,
-        "value": value,
-    })
-}
-
-fn unknown_fact(section: &str, key: &str, reason: &str) -> Value {
-    let reason: String = reason.chars().take(200).collect();
-    json!({
-        "key": key,
-        "label": fact_label(section, key),
-        "evidence": [],
-        "confidence": "unknown",
-        "reason": reason,
-    })
-}
-
-fn parsed_fact(section: &str, parsed: &ParsedFact) -> Value {
-    let base = json!({
-        "key": parsed.key,
-        "label": fact_label(section, &parsed.key),
-        "evidence": sorted_evidence(&parsed.evidence),
-        "confidence": parsed.confidence,
-    });
-    let mut out = base.as_object().cloned().unwrap_or_default();
-    if parsed.confidence == "unknown" {
-        out.insert(
-            "reason".to_string(),
-            Value::String(
-                parsed
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| "Unknown.".to_string()),
-            ),
-        );
-    } else {
-        out.insert(
-            "value".to_string(),
-            parsed.value.clone().unwrap_or(Value::Null),
-        );
-    }
-    Value::Object(out)
-}
-
-/// Counts each value in a map, returning the entries sorted by count desc then key.
-fn ranked(counts: &HashMap<String, i64>) -> Vec<(String, i64)> {
-    let mut entries: Vec<(String, i64)> = counts
-        .iter()
-        .map(|(key, count)| (key.clone(), *count))
-        .collect();
-    entries.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
-    entries
-}
-
-fn collision_patterns() -> (&'static Regex, &'static Regex) {
-    static TITLE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^([a-z]+)(?:\(([a-z0-9._/-]+)\))?(!?):\s+").expect("a title pattern")
-    });
-    static HEADING: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^#{1,6}\s+(.+?)\s*$").expect("a heading"));
-    (&TITLE, &HEADING)
-}
-
-fn pattern_summary(captures: Option<&regex::Captures<'_>>, fallback: &str) -> String {
-    match captures {
-        None => fallback.to_string(),
-        Some(captures) => {
-            let kind = captures
-                .get(1)
-                .map(|capture| capture.as_str())
-                .unwrap_or("");
-            let scope = captures.get(2).map(|capture| capture.as_str());
-            let bang = captures
-                .get(3)
-                .map(|capture| capture.as_str())
-                .unwrap_or("");
-            match scope {
-                Some(scope) => format!("{kind}({scope}){bang}: summary"),
-                None => format!("{kind}{bang}: summary"),
-            }
-        }
-    }
-}
-
-fn style_facts(merged: &[MergedPullRequest]) -> Vec<Value> {
-    let section = "pull-request-style";
-    let evidence = evidence_of(merged);
-    let titles: Vec<&str> = merged
-        .iter()
-        .map(|pull_request| pull_request.title.as_str())
-        .collect();
-    let bodies: Vec<&str> = merged
-        .iter()
-        .map(|pull_request| pull_request.body.as_str())
-        .collect();
-    let (title_pattern, heading_pattern) = collision_patterns();
-    let mut counts: HashMap<String, i64> = HashMap::new();
-    for title in &titles {
-        let pattern = pattern_summary(title_pattern.captures(title).as_ref(), "free-form summary");
-        *counts.entry(pattern).or_insert(0) += 1;
-    }
-    let title_patterns: Vec<Value> = ranked(&counts)
-        .into_iter()
-        .take(8)
-        .map(|(pattern, count)| Value::String(format!("{pattern} ({count})")))
-        .collect();
-    let mut heading_counts: HashMap<String, i64> = HashMap::new();
-    let mut heading_first: HashMap<String, f64> = HashMap::new();
-    for (body_index, body) in bodies.iter().enumerate() {
-        for line in body.split('\n') {
-            let Some(captures) = heading_pattern.captures(line) else {
-                continue;
-            };
-            let heading = captures
-                .get(1)
-                .map(|capture| capture.as_str())
-                .unwrap_or("");
-            *heading_counts.entry(heading.to_string()).or_insert(0) += 1;
-            if !heading_first.contains_key(heading) {
-                heading_first.insert(
-                    heading.to_string(),
-                    heading_first.len() as f64 + body_index as f64 * 0.001,
-                );
-            }
-        }
-    }
-    let mut headings: Vec<(String, i64)> = heading_counts.into_iter().collect();
-    headings.sort_by(|left, right| {
-        right.1.cmp(&left.1).then_with(|| {
-            heading_first
-                .get(&left.0)
-                .partial_cmp(&heading_first.get(&right.0))
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| left.0.cmp(&right.0))
-        })
-    });
-    let body_headings: Vec<Value> = headings
-        .into_iter()
-        .take(10)
-        .map(|(heading, _)| Value::String(heading))
-        .collect();
-    let bullet_pattern = Regex::new(r"^\s*[-*+]\s+").expect("a bullet");
-    let mut total_lines = 0;
-    let mut bullet_lines = 0;
-    for body in &bodies {
-        let lines: Vec<&str> = body
-            .split('\n')
-            .filter(|line| !line.trim().is_empty())
-            .collect();
-        total_lines += lines.len();
-        bullet_lines += lines
-            .iter()
-            .filter(|line| bullet_pattern.is_match(line))
-            .count();
-    }
-    let imperative = Regex::new(
-        r"^(Add|Allow|Avoid|Build|Bump|Change|Clean|Convert|Create|Document|Drop|Enable|Ensure|Expose|Fix|Handle|Improve|Introduce|Keep|Make|Move|Prefer|Rename|Remove|Replace|Restore|Return|Show|Support|Test|Update|Use|Validate)\b",
-    )
-    .expect("imperative");
-    let past = Regex::new(
-        r"^(Added|Allowed|Built|Bumped|Changed|Converted|Created|Documented|Dropped|Enabled|Ensured|Exposed|Fixed|Handled|Improved|Introduced|Kept|Made|Moved|Renamed|Removed|Replaced|Restored|Returned|Showed|Supported|Tested|Updated|Used|Validated)\b",
-    )
-    .expect("past");
-    let imperative_titles = titles
-        .iter()
-        .filter(|title| imperative.is_match(title))
-        .count();
-    let past_titles = titles.iter().filter(|title| past.is_match(title)).count();
-    let first_person = Regex::new(r"\b(?:I|we)\b").expect("first person");
-    let first_person_bodies = bodies
-        .iter()
-        .filter(|body| first_person.is_match(body))
-        .count();
-    let mut voice = Vec::new();
-    if imperative_titles > 0 && imperative_titles >= past_titles {
-        voice.push("imperative");
-    }
-    if past_titles > imperative_titles {
-        voice.push("past tense");
-    }
-    if first_person_bodies > 0 && first_person_bodies * 2 >= merged.len() {
-        voice.push("first person");
-    }
-    voice.sort();
-    let mut word_counts: HashMap<String, i64> = HashMap::new();
-    let strip = Regex::new(r"[^a-z0-9-]").expect("word punctuation");
-    for body in &bodies {
-        for word in words_of(&body.to_lowercase()) {
-            let word = strip.replace_all(word, "").to_string();
-            if word.len() < 4 || stop_words().contains(word.as_str()) {
-                continue;
-            }
-            *word_counts.entry(word).or_insert(0) += 1;
-        }
-    }
-    let vocabulary: Vec<Value> = ranked(&word_counts)
-        .into_iter()
-        .filter(|(_, count)| *count >= 2)
-        .take(8)
-        .map(|(word, _)| Value::String(word))
-        .collect();
-    let closing = Regex::new(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#[0-9]+")
-        .expect("a closing keyword");
-    let reference = Regex::new(r"#[0-9]+").expect("a reference");
-    let checklist = Regex::new(r"- \[[ xX]\]").expect("a checklist");
-    let screenshot = Regex::new(r"!\[|screenshot").expect("a screenshot");
-    let test_plan = Regex::new(r"(?im)^#{1,6}\s+test plan\b").expect("a test plan");
-    let checklist_count = merged
-        .iter()
-        .filter(|pull_request| checklist.is_match(&pull_request.body))
-        .count();
-    let screenshot_count = merged
-        .iter()
-        .filter(|pull_request| screenshot.is_match(&pull_request.body))
-        .count();
-    let test_plan_count = merged
-        .iter()
-        .filter(|pull_request| test_plan.is_match(&pull_request.body))
-        .count();
-    let reference_count = merged
-        .iter()
-        .filter(|pull_request| reference.is_match(&pull_request.body))
-        .count();
-    let closing_count = merged
-        .iter()
-        .filter(|pull_request| closing.is_match(&pull_request.body))
-        .count();
-    let sizes: Vec<i64> = merged
-        .iter()
-        .map(|pull_request| pull_request.files_changed)
-        .collect();
-    let size = spread_int(&sizes);
-    vec![
-        fact(
-            section,
-            "titlePatterns",
-            Value::Array(title_patterns),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "titleWords",
-            spread_int(
-                &titles
-                    .iter()
-                    .map(|title| words_of(title).len() as i64)
-                    .collect::<Vec<_>>(),
-            ),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "bodyHeadings",
-            Value::Array(body_headings),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "bodyWords",
-            spread_int(
-                &bodies
-                    .iter()
-                    .map(|body| words_of(body).len() as i64)
-                    .collect::<Vec<_>>(),
-            ),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "bodyLines",
-            spread_int(
-                &bodies
-                    .iter()
-                    .map(|body| body.split('\n').count() as i64)
-                    .collect::<Vec<_>>(),
-            ),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "bulletRatio",
-            percent(bullet_lines, total_lines),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "voice",
-            Value::Array(
-                voice
-                    .into_iter()
-                    .map(|entry| Value::String(entry.to_string()))
-                    .collect(),
-            ),
-            &evidence,
-            "inferred",
-        ),
-        fact(
-            section,
-            "vocabulary",
-            Value::Array(vocabulary),
-            &evidence,
-            "inferred",
-        ),
-        fact(
-            section,
-            "issueLinking",
-            json!({
-                "referenceShare": percent(reference_count, merged.len()),
-                "closingShare": percent(closing_count, merged.len()),
-            }),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "templates",
-            json!({
-                "checklistShare": percent(checklist_count, merged.len()),
-                "screenshotShare": percent(screenshot_count, merged.len()),
-                "testPlanShare": percent(test_plan_count, merged.len()),
-            }),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "granularity",
-            Value::String(format!(
-                "One accepted change touches a median of {} files (range {}-{}).",
-                size_json_number(&size, "median"),
-                size_json_number(&size, "min"),
-                size_json_number(&size, "max"),
-            )),
-            &evidence,
-            "inferred",
-        ),
-    ]
-}
-
-fn size_json_number(size: &Value, key: &str) -> String {
-    size.get(key)
-        .map(crate::jsjson::stringify)
-        .unwrap_or_else(|| "0".to_string())
-}
-
-fn merge_method_of(merged: &[MergedPullRequest]) -> String {
-    let mut counts: HashMap<String, i64> = HashMap::new();
-    for pull_request in merged {
-        *counts.entry(pull_request.merge_method.clone()).or_insert(0) += 1;
-    }
-    ranked(&counts)
-        .into_iter()
-        .next()
-        .map(|(method, _)| method)
-        .unwrap_or_else(|| "merge".to_string())
-}
-
-fn size_facts(merged: &[MergedPullRequest]) -> Vec<Value> {
-    let section = "pull-request-size";
-    let evidence = evidence_of(merged);
-    let test_shares: Vec<i64> = merged
-        .iter()
-        .map(|pull_request| {
-            ((pull_request.test_files as f64 / pull_request.files_changed as f64) * 100.0).round()
-                as i64
-        })
-        .collect();
-    let mut largest = merged.to_vec();
-    largest.sort_by(|left, right| {
-        let left_total = left.additions + left.deletions;
-        let right_total = right.additions + right.deletions;
-        right_total
-            .cmp(&left_total)
-            .then_with(|| right.files_changed.cmp(&left.files_changed))
-            .then_with(|| right.number.cmp(&left.number))
-    });
-    let largest = largest.first().expect("a merged sample");
-    let with_tests = merged
-        .iter()
-        .filter(|pull_request| pull_request.test_files > 0)
-        .count();
-    let with_docs = merged
-        .iter()
-        .filter(|pull_request| pull_request.documentation_files > 0)
-        .count();
-    let with_both = merged
-        .iter()
-        .filter(|pull_request| pull_request.test_files > 0 && pull_request.documentation_files > 0)
-        .count();
-    vec![
-        fact(
-            section,
-            "additions",
-            spread_int(
-                &merged
-                    .iter()
-                    .map(|pull_request| pull_request.additions)
-                    .collect::<Vec<_>>(),
-            ),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "deletions",
-            spread_int(
-                &merged
-                    .iter()
-                    .map(|pull_request| pull_request.deletions)
-                    .collect::<Vec<_>>(),
-            ),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "filesChanged",
-            spread_int(
-                &merged
-                    .iter()
-                    .map(|pull_request| pull_request.files_changed)
-                    .collect::<Vec<_>>(),
-            ),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "testFileShare",
-            spread_int(&test_shares),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "largest",
-            json!({
-                "number": largest.number,
-                "additions": largest.additions,
-                "deletions": largest.deletions,
-                "filesChanged": largest.files_changed,
-            }),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "testsShare",
-            percent(with_tests, merged.len()),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "documentationShare",
-            percent(with_docs, merged.len()),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "testsAndDocumentationShare",
-            percent(with_both, merged.len()),
-            &evidence,
-            "observed",
-        ),
-    ]
-}
-
-fn convention_facts(merged: &[MergedPullRequest]) -> Vec<Value> {
-    let section = "conventions";
-    let evidence = evidence_of(merged);
-    let commits: Vec<&(String, String)> = merged
-        .iter()
-        .flat_map(|pull_request| &pull_request.commits)
-        .collect();
-    let (subject_pattern_regex, _) = collision_patterns();
-    let mut subject_counts: HashMap<String, i64> = HashMap::new();
-    for (subject, _) in &commits {
-        let pattern = pattern_summary(
-            subject_pattern_regex.captures(subject).as_ref(),
-            "free-form subject",
-        );
-        *subject_counts.entry(pattern).or_insert(0) += 1;
-    }
-    let subject_pattern = ranked(&subject_counts).into_iter().next();
-    let with_body = commits.iter().filter(|(_, body)| !body.is_empty()).count();
-    let mut branch_prefixes: HashMap<String, i64> = HashMap::new();
-    for pull_request in merged {
-        let prefix = if pull_request.branch.contains('/') {
-            format!("{}/", pull_request.branch.split('/').next().unwrap_or(""))
-        } else {
-            "no-prefix".to_string()
-        };
-        *branch_prefixes.entry(prefix).or_insert(0) += 1;
-    }
-    let branch_naming: Vec<Value> = ranked(&branch_prefixes)
-        .into_iter()
-        .take(8)
-        .map(|(prefix, count)| Value::String(format!("{prefix} ({count})")))
-        .collect();
-    let merge_method = merge_method_of(merged);
-    let reference = Regex::new(r"#[0-9]+").expect("a reference");
-    let referenced = merged
-        .iter()
-        .filter(|pull_request| {
-            !pull_request.references.is_empty()
-                || pull_request
-                    .commits
-                    .iter()
-                    .any(|(subject, body)| reference.is_match(&format!("{subject} {body}")))
-        })
-        .count();
-    vec![
-        fact(
-            section,
-            "commitSubject",
-            json!({
-                "pattern": subject_pattern.as_ref().map(|(pattern, _)| pattern.clone()).unwrap_or_else(|| "free-form subject".to_string()),
-                "share": percent(subject_pattern.as_ref().map(|(_, count)| *count as usize).unwrap_or(0), commits.len()),
-            }),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "commitBody",
-            json!({
-                "share": percent(with_body, commits.len()),
-                "medianLines": number(median(
-                    &commits
-                        .iter()
-                        .filter(|(_, body)| !body.is_empty())
-                        .map(|(_, body)| body.split('\n').count() as f64)
-                        .collect::<Vec<_>>()
-                )),
-            }),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "branchNaming",
-            Value::Array(branch_naming),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "mergeMethod",
-            Value::String(merge_method),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "issueReferences",
-            json!({"referenceShare": percent(referenced, merged.len())}),
-            &evidence,
-            "observed",
-        ),
-    ]
-}
-
-fn review_facts(merged: &[MergedPullRequest]) -> Vec<Value> {
-    let section = "review";
-    let evidence = evidence_of(merged);
-    let mut checks: Vec<String> = merged
-        .iter()
-        .flat_map(|pull_request| pull_request.checks.clone())
-        .collect();
-    checks.sort();
-    checks.dedup();
-    let mut labels: Vec<String> = merged
-        .iter()
-        .flat_map(|pull_request| pull_request.labels.clone())
-        .collect();
-    labels.sort();
-    labels.dedup();
-    let approvals = merged
-        .iter()
-        .map(|pull_request| pull_request.approvals)
-        .min()
-        .unwrap_or(0);
-    let drafts = merged
-        .iter()
-        .filter(|pull_request| pull_request.draft)
-        .count();
-    vec![
-        fact(
-            section,
-            "requiredApprovals",
-            json!(approvals),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "requiredChecks",
-            Value::Array(checks.into_iter().map(Value::String).collect()),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "labels",
-            Value::Array(labels.into_iter().map(Value::String).collect()),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "draftUsage",
-            percent(drafts, merged.len()),
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "mergeMethod",
-            Value::String(merge_method_of(merged)),
-            &evidence,
-            "observed",
-        ),
-    ]
-}
-
-fn documentation_facts(merged: &[MergedPullRequest]) -> Vec<Value> {
-    let section = "documentation";
-    let evidence = evidence_of(merged);
-    let docs = merged
-        .iter()
-        .filter(|pull_request| pull_request.documentation_files > 0)
-        .count();
-    let changelog_pattern =
-        Regex::new(r"(?i)(?:^|/)(?:changelog|changes|release[-_]?notes)(?:\.[A-Za-z0-9]+)?$")
-            .expect("a changelog");
-    let changelog = merged
-        .iter()
-        .filter(|pull_request| {
-            pull_request
-                .files
-                .iter()
-                .any(|file| changelog_pattern.is_match(file))
-        })
-        .count();
-    let docs_share = percent(docs, merged.len());
-    let changelog_share = percent(changelog, merged.len());
-    let convention = if docs_share == integer(0) {
-        "Merged pull requests do not change documentation."
-    } else if changelog_share == integer(0) {
-        "Merged pull requests change documentation in the same pull request, with no changelog file."
-    } else {
-        "Merged pull requests change documentation and the changelog in the same pull request."
-    };
-    vec![
-        fact(
-            section,
-            "documentationShare",
-            docs_share,
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "changelogShare",
-            changelog_share,
-            &evidence,
-            "observed",
-        ),
-        fact(
-            section,
-            "convention",
-            Value::String(convention.to_string()),
-            &evidence,
-            "inferred",
-        ),
-    ]
-}
-
-fn hotspot_facts(merged: &[MergedPullRequest]) -> Vec<Value> {
-    let section = "hotspots";
-    let evidence = evidence_of(merged);
-    let mut directory_counts: HashMap<String, i64> = HashMap::new();
-    let mut file_counts: HashMap<String, i64> = HashMap::new();
-    for pull_request in merged {
-        for file in &pull_request.files {
-            *file_counts.entry(file.clone()).or_insert(0) += 1;
-            let parts: Vec<&str> = file.split('/').collect();
-            let directory = if parts.len() > 1 {
-                parts[..parts.len() - 1].join("/")
-            } else {
-                ".".to_string()
-            };
-            *directory_counts.entry(directory).or_insert(0) += 1;
-        }
-    }
-    let top = |counts: &HashMap<String, i64>| -> Value {
-        Value::Array(
-            ranked(counts)
-                .into_iter()
-                .take(8)
-                .map(|(path, count)| json!({"path": path, "count": count}))
-                .collect(),
-        )
-    };
-    vec![
-        fact(
-            section,
-            "directories",
-            top(&directory_counts),
-            &evidence,
-            "observed",
-        ),
-        fact(section, "files", top(&file_counts), &evidence, "observed"),
-        fact(
-            section,
-            "typicalFiles",
-            spread_int(
-                &merged
-                    .iter()
-                    .map(|pull_request| pull_request.files_changed)
-                    .collect::<Vec<_>>(),
-            ),
-            &evidence,
-            "observed",
-        ),
-    ]
-}
-
-fn section_json(id: &str, facts: Vec<Value>) -> Value {
-    json!({
-        "id": id,
-        "label": section_label(id),
-        "facts": facts,
-    })
-}
-
-fn unknown_ledger(sections: &[Value]) -> Vec<String> {
-    let mut ledger = Vec::new();
-    for section in sections {
-        let id = section
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if let Some(facts) = section.get("facts").and_then(Value::as_array) {
-            for entry in facts {
-                if entry.get("confidence").and_then(Value::as_str) == Some("unknown") {
-                    ledger.push(format!(
-                        "{id}.{}: {}",
-                        entry.get("key").and_then(Value::as_str).unwrap_or_default(),
-                        entry
-                            .get("reason")
-                            .and_then(Value::as_str)
-                            .unwrap_or("unknown"),
-                    ));
-                }
-            }
-        }
-    }
-    ledger
-}
-
-pub fn derive_contribution(staged: &StagedContribution, freshness: &Value) -> Value {
-    let merged = &staged.merged;
-    let unavailable = staged.unavailable.clone();
-    let empty_reason = unavailable.clone().unwrap_or_else(|| {
-        if merged.is_empty() {
-            "No merged pull requests were found for the target.".to_string()
-        } else {
-            String::new()
-        }
-    });
-    let evidence = evidence_of(merged);
-    let mut sections: Vec<Value> = Vec::new();
-    sections.push(section_json(
-        "workflow",
-        staged
-            .workflow
-            .iter()
-            .map(|entry| parsed_fact("workflow", entry))
-            .collect(),
-    ));
-    sections.push(section_json(
-        "testing",
-        staged
-            .testing
-            .iter()
-            .map(|entry| parsed_fact("testing", entry))
-            .collect(),
-    ));
-    let profiles: [(&str, &[&str], fn(&[MergedPullRequest]) -> Vec<Value>); 6] = [
-        (
-            "pull-request-style",
-            &[
-                "titlePatterns",
-                "titleWords",
-                "bodyHeadings",
-                "bodyWords",
-                "bodyLines",
-                "bulletRatio",
-                "voice",
-                "vocabulary",
-                "issueLinking",
-                "templates",
-                "granularity",
-            ],
-            style_facts,
-        ),
-        (
-            "pull-request-size",
-            &[
-                "additions",
-                "deletions",
-                "filesChanged",
-                "testFileShare",
-                "largest",
-                "testsShare",
-                "documentationShare",
-                "testsAndDocumentationShare",
-            ],
-            size_facts,
-        ),
-        (
-            "conventions",
-            &[
-                "commitSubject",
-                "commitBody",
-                "branchNaming",
-                "mergeMethod",
-                "issueReferences",
-            ],
-            convention_facts,
-        ),
-        (
-            "review",
-            &[
-                "requiredApprovals",
-                "requiredChecks",
-                "labels",
-                "draftUsage",
-                "mergeMethod",
-            ],
-            review_facts,
-        ),
-        (
-            "documentation",
-            &["documentationShare", "changelogShare", "convention"],
-            documentation_facts,
-        ),
-        (
-            "hotspots",
-            &["directories", "files", "typicalFiles"],
-            hotspot_facts,
-        ),
-    ];
-    for (id, keys, derive) in profiles {
-        let facts = if merged.is_empty() {
-            keys.iter()
-                .map(|key| {
-                    unknown_fact(
-                        id,
-                        key,
-                        if empty_reason.is_empty() {
-                            "No evidence."
-                        } else {
-                            &empty_reason
-                        },
-                    )
-                })
-                .collect()
-        } else {
-            derive(merged)
-        };
-        sections.push(section_json(id, facts));
-    }
-    let forge_fact = if unavailable.is_some() || staged.forge.is_none() {
-        unknown_fact(
-            "evidence",
-            "forge",
-            unavailable
-                .as_deref()
-                .unwrap_or("The forge could not be determined."),
-        )
-    } else {
-        fact(
-            "evidence",
-            "forge",
-            Value::String(staged.forge.clone().unwrap_or_default()),
-            &["forge records".to_string()],
-            "observed",
-        )
-    };
-    let host_fact = if unavailable.is_some() || staged.host.is_none() {
-        unknown_fact(
-            "evidence",
-            "host",
-            unavailable
-                .as_deref()
-                .unwrap_or("The forge host could not be determined."),
-        )
-    } else {
-        fact(
-            "evidence",
-            "host",
-            Value::String(staged.host.clone().unwrap_or_default()),
-            &["forge records".to_string()],
-            "observed",
-        )
-    };
-    let sample_fact = match &unavailable {
-        Some(reason) => unknown_fact("evidence", "sampleSize", reason),
-        None => fact(
-            "evidence",
-            "sampleSize",
-            json!(merged.len()),
-            &evidence,
-            "observed",
-        ),
-    };
-    let window_fact = if unavailable.is_some() || staged.window.is_none() {
-        unknown_fact(
-            "evidence",
-            "window",
-            unavailable
-                .as_deref()
-                .unwrap_or("No merged pull requests were found."),
-        )
-    } else {
-        let (from, to) = staged.window.clone().unwrap_or_default();
-        fact(
-            "evidence",
-            "window",
-            json!({"from": from, "to": to}),
-            &evidence,
-            "observed",
-        )
-    };
-    let closed_fact = match &unavailable {
-        Some(reason) => unknown_fact("evidence", "closedUnmerged", reason),
-        None => fact(
-            "evidence",
-            "closedUnmerged",
-            json!(staged.closed_unmerged.len()),
-            &["forge records".to_string()],
-            "observed",
-        ),
-    };
-    let mut evidence_facts = vec![forge_fact, host_fact, sample_fact, window_fact, closed_fact];
-    let mut with_evidence = sections.clone();
-    with_evidence.push(section_json("evidence", evidence_facts.clone()));
-    let ledger = unknown_ledger(&with_evidence);
-    evidence_facts.push(fact(
-        "evidence",
-        "unknownFacts",
-        Value::Array(ledger.into_iter().map(Value::String).collect()),
-        &if unavailable.is_none() {
-            vec!["forge records".to_string()]
-        } else {
-            vec!["git log".to_string()]
-        },
-        "observed",
-    ));
-    sections.push(section_json("evidence", evidence_facts));
-    let mut out = Map::new();
-    out.insert("schemaVersion".to_string(), json!(1));
-    out.insert("freshness".to_string(), freshness.clone());
-    out.insert("sections".to_string(), Value::Array(sections));
-    out.insert("sample".to_string(), contribution_sample(merged));
-    Value::Object(out)
-}
-
-pub fn contribution_sample(merged: &[MergedPullRequest]) -> Value {
-    let mut sorted = merged.to_vec();
-    sorted.sort_by(|left, right| {
-        let left_time = parse_iso_millis(&left.merged_at).unwrap_or(0);
-        let right_time = parse_iso_millis(&right.merged_at).unwrap_or(0);
-        right_time
-            .cmp(&left_time)
-            .then_with(|| right.number.cmp(&left.number))
-    });
-    Value::Array(
-        sorted
-            .into_iter()
-            .take(3)
-            .map(|pull_request| {
-                json!({
-                    "number": pull_request.number,
-                    "title": pull_request.title,
-                    "body": pull_request.body,
-                })
-            })
-            .collect(),
-    )
-}
-
-fn contribution_exemplars(body: &str) -> Vec<(i64, String, String)> {
-    static MARKER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^> PR #([1-9][0-9]*) — (.+)$").expect("an exemplar marker"));
-    let mut exemplars: Vec<(i64, String, String)> = Vec::new();
-    let mut current: Option<(i64, String, String)> = None;
-    for line in body.split('\n') {
-        if let Some(captures) = MARKER.captures(line) {
-            if let Some(finished) = current.take() {
-                exemplars.push(finished);
-            }
-            current = Some((
-                captures
-                    .get(1)
-                    .and_then(|capture| capture.as_str().parse().ok())
-                    .unwrap_or(0),
-                captures
-                    .get(2)
-                    .map(|capture| capture.as_str().trim())
-                    .unwrap_or("")
-                    .to_string(),
-                String::new(),
-            ));
-            continue;
-        }
-        let Some((number, title, text)) = current.as_mut() else {
-            continue;
-        };
-        if line == ">" {
-            text.push('\n');
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("> ") {
-            text.push_str(rest);
-            text.push('\n');
-            continue;
-        }
-        exemplars.push((*number, title.clone(), text.clone()));
-        current = None;
-    }
-    if let Some(finished) = current {
-        exemplars.push(finished);
-    }
-    exemplars
-        .into_iter()
-        .map(|(number, title, body)| {
-            (
-                number,
-                title,
-                body.strip_suffix('\n').unwrap_or(&body).to_string(),
-            )
-        })
-        .collect()
-}
-
-fn validate_contribution_skill(
-    body: &str,
-    path: &str,
-    sample: &Value,
-    unavailable: Option<&str>,
-) -> Result<(), String> {
-    let exemplars = contribution_exemplars(body);
-    let samples = sample.as_array().cloned().unwrap_or_default();
-    if samples.is_empty() {
-        if !exemplars.is_empty() {
-            return Err(invalid(
-                path,
-                "must quote no exemplar when the merged sample is empty",
-            ));
-        }
-        if !body.to_lowercase().contains("unknown") {
-            return Err(invalid(
-                path,
-                "must state that its pull-request-derived rules are unknown",
-            ));
-        }
-        if let Some(unavailable) = unavailable {
-            if !body.contains(unavailable) {
-                return Err(invalid(
-                    path,
-                    "must state why the merged sample is unavailable",
-                ));
-            }
-        }
-        return Ok(());
-    }
-    if exemplars.len() != samples.len() {
-        return Err(invalid(
-            path,
-            format!("must quote exactly {} merged exemplars", samples.len()),
-        ));
-    }
-    for (index, (number, title, body_text)) in exemplars.iter().enumerate() {
-        let expected = &samples[index];
-        let expected_number = expected.get("number").and_then(Value::as_i64).unwrap_or(0);
-        let expected_title = expected.get("title").and_then(Value::as_str).unwrap_or("");
-        let expected_body = expected.get("body").and_then(Value::as_str).unwrap_or("");
-        if *number != expected_number || title != expected_title || body_text != expected_body {
-            return Err(invalid(
-                path,
-                format!(
-                    "exemplar {} must quote PR #{expected_number} verbatim",
-                    index + 1
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
 // ----------------------------------------------------------------- remote
 
 pub const REMOTE_SCRATCH_NAME: &str = "discover-remote";
@@ -5526,7 +3543,8 @@ pub struct Ownership {
     pub skills: Vec<String>,
     pub sheet: bool,
     pub glossary: bool,
-    pub contribution: bool,
+    pub pr_style: bool,
+    pub pr_knowledge: bool,
 }
 
 fn agent_ownership(id: &str) -> Option<Ownership> {
@@ -5542,7 +3560,8 @@ fn agent_ownership(id: &str) -> Option<Ownership> {
         skills,
         sheet: descriptor.skill.is_none(),
         glossary: descriptor.glossary,
-        contribution: descriptor.id == "discover-contribution",
+        pr_style: descriptor.id == "discover-pr-style",
+        pr_knowledge: descriptor.id == "discover-pr-knowledge",
     })
 }
 
@@ -5551,6 +3570,272 @@ fn agent_ownership(id: &str) -> Option<Ownership> {
 /// of at publication, which judges the same set.
 pub(crate) fn owned_skills(agent_id: &str) -> Option<Vec<String>> {
     agent_ownership(agent_id).map(|ownership| ownership.skills)
+}
+
+/// The one composition of a managed Discover skill document. The MCP staging
+/// tool and the knowledge renderer both call it, so every Discover skill the
+/// client shows carries the same frontmatter.
+pub fn discover_skill_text(name: &str, description: &str, body: &str) -> String {
+    let skill = name.strip_prefix("discover-").unwrap_or(name);
+    let quoted = crate::jsjson::stringify(&Value::String(description.trim().to_string()));
+    [
+        "---",
+        &format!("name: {name}"),
+        &format!("description: {quoted}"),
+        "metadata:",
+        "  devboard-managed: \"true\"",
+        "  devboard-family: \"discover\"",
+        &format!("  devboard-skill: {skill}"),
+        "---",
+        "",
+        body.trim_end(),
+        "",
+    ]
+    .join("\n")
+}
+
+/// Reads the analyzer-shaped profile the PR Style agent staged. Every section
+/// the result page renders must be present; nothing is recomputed here.
+fn parse_pr_style_document(raw: &Value) -> Result<StagedPrStyle, String> {
+    if !is_record(raw) || raw.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err(invalid("pr-style.json", "must be a schemaVersion 1 object"));
+    }
+    let description = text_value(
+        raw.get("description").unwrap_or(&Value::Null),
+        "pr-style.json.description",
+        1024,
+    )?;
+    let Some(body) = raw.get("body").and_then(Value::as_str) else {
+        return Err(invalid("pr-style.json.body", "must be the analyzer body"));
+    };
+    if !body.trim_start().starts_with("# ") || !body.contains("## Sample") {
+        return Err(invalid(
+            "pr-style.json.body",
+            "must be the analyzer's markdown body",
+        ));
+    }
+    let Some(facts) = raw.get("facts").and_then(Value::as_object) else {
+        return Err(invalid("pr-style.json.facts", "must be an object"));
+    };
+    for key in ["sample", "window", "size", "title", "description", "branch"] {
+        if !facts.contains_key(key) {
+            return Err(invalid(
+                &format!("pr-style.json.facts.{key}"),
+                "is required by the PR Style page",
+            ));
+        }
+    }
+    let Some(exemplars) = facts.get("exemplars").and_then(Value::as_array) else {
+        return Err(invalid("pr-style.json.facts.exemplars", "must be a list"));
+    };
+    if exemplars.is_empty() {
+        return Err(invalid(
+            "pr-style.json.facts.exemplars",
+            "must quote at least one merged description",
+        ));
+    }
+    for (index, exemplar) in exemplars.iter().enumerate() {
+        let path = format!("pr-style.json.facts.exemplars[{index}]");
+        if !is_record(exemplar) {
+            return Err(invalid(&path, "must be an object"));
+        }
+        if exemplar
+            .get("number")
+            .and_then(Value::as_i64)
+            .filter(|number| *number > 0)
+            .is_none()
+        {
+            return Err(invalid(
+                &format!("{path}.number"),
+                "must be a positive pull-request number",
+            ));
+        }
+        // Quoted forge text: the analyzer already bounded it. A merged body may
+        // legitimately start with a path or contain a token-shaped word, so the
+        // authored-text guards do not read it.
+        let Some(title) = exemplar.get("title").and_then(Value::as_str) else {
+            return Err(invalid(&format!("{path}.title"), "must be a string"));
+        };
+        if title.trim().is_empty() || !single_line(title) || title.chars().count() > 400 {
+            return Err(invalid(
+                &format!("{path}.title"),
+                "must be one non-empty line of at most 400 characters",
+            ));
+        }
+        let Some(body) = exemplar.get("body").and_then(Value::as_str) else {
+            return Err(invalid(&format!("{path}.body"), "must be a string"));
+        };
+        if body.trim().is_empty() || body.chars().count() > 20_000 {
+            return Err(invalid(
+                &format!("{path}.body"),
+                "must be a non-empty quoted description",
+            ));
+        }
+    }
+    for (key, expected) in [
+        ("sample", "object"),
+        ("size", "object"),
+        ("title", "object"),
+        ("description", "object"),
+        ("branch", "object"),
+    ] {
+        if !facts.get(key).map(Value::is_object).unwrap_or(false) {
+            return Err(invalid(
+                &format!("pr-style.json.facts.{key}"),
+                format!("must be an {expected}"),
+            ));
+        }
+    }
+    let window = facts.get("window").unwrap_or(&Value::Null);
+    if !window.is_null() && !window.is_object() {
+        return Err(invalid(
+            "pr-style.json.facts.window",
+            "must be an object or null",
+        ));
+    }
+    Ok(StagedPrStyle {
+        description,
+        body: body.trim().to_string(),
+        facts: Value::Object(facts.clone()),
+    })
+}
+
+/// One list of settled facts, normalized so the document never carries the
+/// same bullet twice in two spellings. A URL or a date is what a fresh comment
+/// would have to restate, so a durable fact may not carry one.
+fn knowledge_facts(value: Option<&Value>, path: &str) -> Result<Vec<String>, String> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Err(invalid(path, "must be a list of facts"));
+    };
+    if items.len() > 500 {
+        return Err(invalid(path, "has too many entries"));
+    }
+    let mut facts = Vec::new();
+    for (index, entry) in items.iter().enumerate() {
+        let text = text_value(entry, &format!("{path}[{index}]"), 500)?;
+        if text.contains("://") {
+            return Err(invalid(&format!("{path}[{index}]"), "must not carry a URL"));
+        }
+        if date_pattern().is_match(&text) {
+            return Err(invalid(
+                &format!("{path}[{index}]"),
+                "must not carry a date",
+            ));
+        }
+        if text.starts_with("- ") || text.starts_with("* ") {
+            return Err(invalid(
+                &format!("{path}[{index}]"),
+                "must not carry its own bullet marker",
+            ));
+        }
+        facts.push(text);
+    }
+    Ok(facts)
+}
+
+fn knowledge_key(text: &str) -> String {
+    text.trim()
+        .trim_end_matches(['.', '!', '?'])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn parse_pr_knowledge_document(raw: &Value) -> Result<StagedPrKnowledge, String> {
+    if !is_record(raw) || raw.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err(invalid(
+            "pr-comment-knowledge.json",
+            "must be a schemaVersion 1 object",
+        ));
+    }
+    let requested_count = raw
+        .get("requestedCount")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            invalid(
+                "pr-comment-knowledge.json.requestedCount",
+                "must be 0 (all) or a positive integer",
+            )
+        })?;
+    let Some(items) = raw.get("pullRequests").and_then(Value::as_array) else {
+        return Err(invalid(
+            "pr-comment-knowledge.json.pullRequests",
+            "must be the collected pull requests, newest first",
+        ));
+    };
+    if items.is_empty() {
+        return Err(
+            "the agent collected no pull request, so no knowledge was published".to_string(),
+        );
+    }
+    if items.len() > 5000 {
+        return Err(invalid(
+            "pr-comment-knowledge.json.pullRequests",
+            "has too many entries",
+        ));
+    }
+    let mut pull_requests: Vec<i64> = Vec::new();
+    for (index, entry) in items.iter().enumerate() {
+        let path = format!("pr-comment-knowledge.json.pullRequests[{index}]");
+        if !is_record(entry) {
+            return Err(invalid(&path, "must be an object"));
+        }
+        let number = entry
+            .get("number")
+            .and_then(Value::as_i64)
+            .filter(|number| *number > 0)
+            .ok_or_else(|| invalid(&format!("{path}.number"), "must be a positive integer"))?;
+        if let Some(previous) = pull_requests.last() {
+            if number >= *previous {
+                return Err(invalid(
+                    &format!("{path}.number"),
+                    format!("must be older than {previous}; pull requests arrive newest first"),
+                ));
+            }
+        }
+        if let Some(title) = entry.get("title") {
+            if !title.is_null() {
+                text_value(title, &format!("{path}.title"), 400)?;
+            }
+        }
+        if let Some(merged_at) = entry.get("mergedAt") {
+            if !merged_at.is_null() {
+                let value = text_value(merged_at, &format!("{path}.mergedAt"), 64)?;
+                if !date_pattern().is_match(&value) && !value.contains('T') {
+                    return Err(invalid(
+                        &format!("{path}.mergedAt"),
+                        "must be an ISO timestamp",
+                    ));
+                }
+            }
+        }
+        pull_requests.push(number);
+    }
+    let rules = knowledge_facts(raw.get("rules"), "pr-comment-knowledge.json.rules")?;
+    let pitfalls = knowledge_facts(raw.get("pitfalls"), "pr-comment-knowledge.json.pitfalls")?;
+    let open = knowledge_facts(raw.get("open"), "pr-comment-knowledge.json.open")?;
+    let mut seen = HashSet::new();
+    for (section, facts) in [("rules", &rules), ("pitfalls", &pitfalls), ("open", &open)] {
+        for fact in facts {
+            let key = knowledge_key(fact);
+            if !seen.insert(key) {
+                return Err(format!(
+                    "pr-comment-knowledge.json.{section} repeats a fact already stated"
+                ));
+            }
+        }
+    }
+    if rules.is_empty() && pitfalls.is_empty() && open.is_empty() {
+        return Err("the agent settled no durable fact, so no knowledge was published".to_string());
+    }
+    Ok(StagedPrKnowledge {
+        requested_count,
+        pull_requests,
+        rules,
+        pitfalls,
+        open,
+    })
 }
 
 fn walk_files(root: &Path, prefix: &str, files: &mut Vec<String>) -> std::io::Result<()> {
@@ -5571,12 +3856,33 @@ fn walk_files(root: &Path, prefix: &str, files: &mut Vec<String>) -> std::io::Re
     Ok(())
 }
 
+/// The analyzer's PR style profile as the agent staged it. Publication writes
+/// it unchanged apart from its freshness header; nothing here is recomputed.
+#[derive(Clone)]
+pub struct StagedPrStyle {
+    pub description: String,
+    pub body: String,
+    pub facts: Value,
+}
+
+/// One PR comment knowledge slice: the pull requests the agent collected,
+/// newest first, and the facts it settled from their human comments.
+#[derive(Clone)]
+pub struct StagedPrKnowledge {
+    pub requested_count: u64,
+    pub pull_requests: Vec<i64>,
+    pub rules: Vec<String>,
+    pub pitfalls: Vec<String>,
+    pub open: Vec<String>,
+}
+
 #[derive(Clone)]
 pub struct AgentStaged {
     pub sheet: Option<Value>,
     pub glossaries: Vec<Glossary>,
     pub significance: Option<Value>,
-    pub contribution: Option<StagedContribution>,
+    pub pr_style: Option<StagedPrStyle>,
+    pub pr_knowledge: Option<StagedPrKnowledge>,
     pub skills: Vec<StagedSkill>,
 }
 
@@ -5599,7 +3905,8 @@ pub fn validate_agent_staged(
     for file in &files {
         let parts: Vec<&str> = file.split('/').collect();
         let allowed = (ownership.sheet && file == "sheet.json")
-            || (ownership.contribution && file == "contribution.json")
+            || (ownership.pr_style && file == "pr-style.json")
+            || (ownership.pr_knowledge && file == "pr-comment-knowledge.json")
             || (ownership.glossary
                 && (file == "glossary/significance.json"
                     || (parts.first() == Some(&"glossary")
@@ -5622,7 +3929,8 @@ pub fn validate_agent_staged(
         sheet: None,
         glossaries: Vec::new(),
         significance: None,
-        contribution: None,
+        pr_style: None,
+        pr_knowledge: None,
         skills: Vec::new(),
     };
     if ownership.sheet {
@@ -5669,24 +3977,70 @@ pub fn validate_agent_staged(
         )?);
         staged.glossaries = glossaries;
     }
-    if ownership.contribution {
-        if !files_set.contains("contribution.json") {
-            return Err("the agent left no contribution.json".to_string());
+    if ownership.pr_style {
+        if !files_set.contains("pr-style.json") {
+            return Err("the agent left no pr-style.json".to_string());
         }
-        let text = fs::read_to_string(staging_dir.join("contribution.json"))
-            .map_err(|error| format!("could not read contribution.json: {error}"))?;
+        let text = fs::read_to_string(staging_dir.join("pr-style.json"))
+            .map_err(|error| format!("could not read pr-style.json: {error}"))?;
         let raw: Value = serde_json::from_str(&text)
-            .map_err(|error| format!("contribution.json is not valid JSON: {error}"))?;
-        staged.contribution = Some(parse_staged_contribution(&raw)?);
+            .map_err(|error| format!("pr-style.json is not valid JSON: {error}"))?;
+        staged.pr_style = Some(parse_pr_style_document(&raw)?);
+    }
+    if ownership.pr_knowledge {
+        if !files_set.contains("pr-comment-knowledge.json") {
+            return Err("the agent left no pr-comment-knowledge.json".to_string());
+        }
+        let text = fs::read_to_string(staging_dir.join("pr-comment-knowledge.json"))
+            .map_err(|error| format!("could not read pr-comment-knowledge.json: {error}"))?;
+        let raw: Value = serde_json::from_str(&text)
+            .map_err(|error| format!("pr-comment-knowledge.json is not valid JSON: {error}"))?;
+        staged.pr_knowledge = Some(parse_pr_knowledge_document(&raw)?);
     }
     for name in &ownership.skills {
+        // The knowledge skill is rendered from its merged document during
+        // publication, so the agent stages the document alone.
+        if ownership.pr_knowledge && name == "pr-comment-knowledge" {
+            continue;
+        }
         let file = format!("skills/{name}/SKILL.md");
         if !files_set.contains(file.as_str()) {
             return Err(format!("the agent left no {name} skill"));
         }
         let text = fs::read_to_string(staging_dir.join(&file))
             .map_err(|error| format!("could not read {file}: {error}"))?;
-        staged.skills.push(validate_skill_text(name, &text, &file)?);
+        let skill = if ownership.pr_style {
+            validate_prose_skill_text(name, &text, &file)?
+        } else {
+            validate_skill_text(name, &text, &file)?
+        };
+        staged.skills.push(skill);
+    }
+    if let Some(pr_style) = &staged.pr_style {
+        if ownership.pr_style {
+            let skill = staged
+                .skills
+                .iter()
+                .find(|skill| skill.name == "pr-style-profile")
+                .ok_or_else(|| "the agent left no pr-style-profile skill".to_string())?;
+            let parsed = parse_skill(&skill.text, "skills/pr-style-profile/SKILL.md")?;
+            let description = parsed
+                .fields
+                .get("description")
+                .cloned()
+                .unwrap_or_default();
+            if description != pr_style.description {
+                return Err(
+                    "skills/pr-style-profile/SKILL.md does not carry the analyzer description"
+                        .to_string(),
+                );
+            }
+            if parsed.body.trim() != pr_style.body.trim() {
+                return Err(
+                    "skills/pr-style-profile/SKILL.md does not carry the analyzer body".to_string(),
+                );
+            }
+        }
     }
     let glossary_skill = staged
         .skills
@@ -5703,25 +4057,6 @@ pub fn validate_agent_staged(
         if !names {
             return Err(format!("discover-glossary does not name {path}"));
         }
-    }
-    if ownership.contribution {
-        let skill = staged
-            .skills
-            .iter()
-            .find(|skill| skill.name == "discover-contribution");
-        let Some(contribution) = &staged.contribution else {
-            return Err("the agent left no discover-contribution skill".to_string());
-        };
-        let Some(skill) = skill else {
-            return Err("the agent left no discover-contribution skill".to_string());
-        };
-        let sample = contribution_sample(&contribution.merged);
-        validate_contribution_skill(
-            &skill.body,
-            "skills/discover-contribution/SKILL.md",
-            &sample,
-            contribution.unavailable.as_deref(),
-        )?;
     }
     Ok(staged)
 }
@@ -5909,15 +4244,17 @@ fn validated_manifest_paths(
             )?),
         );
     }
-    if let Some(contribution) = record.get("contribution") {
-        out.insert(
-            "contribution".to_string(),
-            Value::String(validated_manifest_path(
-                repo_dir,
-                contribution,
-                &format!("{field}.contribution"),
-            )?),
-        );
+    for (key, name) in [("prStyle", "prStyle"), ("prKnowledge", "prKnowledge")] {
+        if let Some(path) = record.get(key) {
+            out.insert(
+                name.to_string(),
+                Value::String(validated_manifest_path(
+                    repo_dir,
+                    path,
+                    &format!("{field}.{name}"),
+                )?),
+            );
+        }
     }
     Ok(out)
 }
@@ -6042,6 +4379,196 @@ fn collision_at(repo_dir: &Path, name: &str) -> Option<String> {
         ));
     }
     None
+}
+
+/// Removes the artifacts and the managed skill the retired Contribution agent
+/// wrote. An unmarked host skill of the same name belongs to the host and is
+/// left alone.
+fn contribution_cleanup(repo_dir: &Path, deletions: &mut Vec<PathBuf>) {
+    let artifact = repo_dir.join(".omp/discover/contribution.json");
+    if artifact.is_file() {
+        deletions.push(artifact);
+    }
+    let baseline = baseline_path(repo_dir, "discover-contribution");
+    if baseline.is_file() {
+        deletions.push(baseline);
+    }
+    let live = live_skill_path(repo_dir, "discover-contribution");
+    let managed = fs::read_to_string(&live)
+        .ok()
+        .and_then(|text| parse_skill(&text, "discover-contribution").ok())
+        .map(|parsed| {
+            parsed
+                .fields
+                .get("metadata.devboard-managed")
+                .map(String::as_str)
+                == Some("true")
+                && parsed
+                    .fields
+                    .get("metadata.devboard-family")
+                    .map(String::as_str)
+                    == Some("discover")
+        })
+        .unwrap_or(false);
+    if managed {
+        deletions.push(live);
+    }
+}
+
+/// Reads the published knowledge document this checkout already holds, when
+/// there is one. A damaged document is an error: a merge that cannot read what
+/// it would extend must not overwrite it.
+fn read_published_pr_knowledge(repo_dir: &Path) -> Result<Option<Value>, String> {
+    let path = repo_dir.join(".omp/discover/pr-comment-knowledge.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(&path)
+        .map_err(|error| format!("pr-comment-knowledge.json is unreadable: {error}"))?;
+    let raw: Value = serde_json::from_str(&text)
+        .map_err(|error| format!("pr-comment-knowledge.json is not valid JSON: {error}"))?;
+    if !is_record(&raw) || raw.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err("pr-comment-knowledge.json has an unsupported version".to_string());
+    }
+    Ok(Some(raw))
+}
+
+fn previous_facts(previous: &Value, key: &str) -> Vec<String> {
+    previous
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn knowledge_skill_body(
+    project: &str,
+    reviewed: Option<(i64, i64)>,
+    rules: &[String],
+    pitfalls: &[String],
+    open: &[String],
+) -> String {
+    let range = reviewed
+        .map(|(from, to)| format!("PRs #{from}–#{to}"))
+        .unwrap_or_else(|| "no pull request".to_string());
+    let mut out = vec![
+        format!("# Pull request knowledge — {project}"),
+        String::new(),
+        format!(
+            "Rules and pitfalls from human pull request comments only ({range}); no descriptions, diffs, commits, or bots. Generated by the `/discover-pr-knowledge` command; do not hand-edit."
+        ),
+        String::new(),
+    ];
+    for (heading, facts) in [("Rules", rules), ("Pitfalls", pitfalls), ("Open", open)] {
+        if facts.is_empty() {
+            continue;
+        }
+        out.push(format!("## {heading}"));
+        out.push(String::new());
+        for fact in facts {
+            out.push(format!("- {fact}"));
+        }
+        out.push(String::new());
+    }
+    out.join("\n")
+}
+
+/// Merges one staged knowledge slice into the published document. The
+/// processed set only grows, the reviewed range follows it, and a slice with
+/// no new pull request leaves the facts exactly as they were. New evidence is
+/// authoritative for the facts: the agent has already narrowed, replaced, or
+/// removed whatever the new comments contradicted.
+fn merge_pr_knowledge(
+    previous: Option<&Value>,
+    staged: &StagedPrKnowledge,
+    project: &str,
+    freshness: &Value,
+) -> Result<(Value, StagedSkill), String> {
+    let previous_processed: Vec<i64> = previous
+        .map(|document| {
+            document
+                .get("processed")
+                .and_then(Value::as_array)
+                .map(|numbers| numbers.iter().filter_map(Value::as_i64).collect())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+    let selected: Vec<i64> = if staged.requested_count == 0 {
+        staged.pull_requests.clone()
+    } else {
+        staged
+            .pull_requests
+            .iter()
+            .take(usize::try_from(staged.requested_count).unwrap_or(usize::MAX))
+            .copied()
+            .collect()
+    };
+    if selected.is_empty() {
+        return Err("the requested count selected no pull request".to_string());
+    }
+    let mut processed: Vec<i64> = previous_processed.clone();
+    for number in &selected {
+        if !processed.contains(number) {
+            processed.push(*number);
+        }
+    }
+    processed.sort_unstable();
+    let new_count = selected
+        .iter()
+        .filter(|number| !previous_processed.contains(number))
+        .count();
+    let (rules, pitfalls, open) = match previous {
+        Some(document) if new_count == 0 => (
+            previous_facts(document, "rules"),
+            previous_facts(document, "pitfalls"),
+            previous_facts(document, "open"),
+        ),
+        _ => (
+            staged.rules.clone(),
+            staged.pitfalls.clone(),
+            staged.open.clone(),
+        ),
+    };
+    let reviewed = processed
+        .first()
+        .zip(processed.last())
+        .map(|(from, to)| (*from, *to));
+    let selection = if staged.requested_count == 0 {
+        json!({"kind": "all", "count": 0})
+    } else {
+        json!({"kind": "newest", "count": staged.requested_count})
+    };
+    let document = json!({
+        "schemaVersion": 1,
+        "freshness": freshness,
+        "project": project,
+        "requestedCount": staged.requested_count,
+        "selection": selection,
+        "processed": processed,
+        "reviewedRange": reviewed
+            .map(|(from, to)| json!({"from": from, "to": to}))
+            .unwrap_or(Value::Null),
+        "rules": rules,
+        "pitfalls": pitfalls,
+        "open": open,
+    });
+    let description = format!(
+        "Read before implementing or reviewing a change in {project}: durable rules and pitfalls learned from human pull request comments there."
+    );
+    let body = knowledge_skill_body(project, reviewed, &rules, &pitfalls, &open);
+    let text = discover_skill_text("pr-comment-knowledge", &description, &body);
+    let skill = validate_prose_skill_text(
+        "pr-comment-knowledge",
+        &text,
+        "skills/pr-comment-knowledge/SKILL.md",
+    )?;
+    Ok((document, skill))
 }
 
 fn merge_glossary(existing: Option<&Glossary>, staged: &Glossary) -> Glossary {
@@ -6201,7 +4728,7 @@ pub fn publish_agent_staged(
         "discoveredAt": discovered_at,
         "fingerprint": facts.fingerprint,
     });
-    let staged = validate_agent_staged(repo_dir, staging_dir, &freshness, agent)?;
+    let mut staged = validate_agent_staged(repo_dir, staging_dir, &freshness, agent)?;
     for name in &ownership.skills {
         if let Some(collision) = collision_at(repo_dir, name) {
             return Err(collision);
@@ -6229,6 +4756,7 @@ pub fn publish_agent_staged(
     let previous_skills = skill_entries.clone();
     let mut writes: Vec<FileWrite> = Vec::new();
     let mut deletions: Vec<PathBuf> = Vec::new();
+    contribution_cleanup(repo_dir, &mut deletions);
     let mut merged_glossaries: Option<Vec<Glossary>> = None;
     if ownership.glossary {
         let previous_glossaries = read_published_glossaries(repo_dir, previous_manifest.as_ref())?;
@@ -6314,6 +4842,37 @@ pub fn publish_agent_staged(
         }
         merged_glossaries = Some(merged);
     }
+    if ownership.pr_style {
+        let Some(pr_style) = &staged.pr_style else {
+            return Err("the agent left no pr-style.json".to_string());
+        };
+        writes.push(FileWrite {
+            path: repo_dir.join(".omp/discover/pr-style.json"),
+            content: render_json(&json!({
+                "schemaVersion": 1,
+                "freshness": freshness,
+                "description": pr_style.description,
+                "body": pr_style.body,
+                "facts": pr_style.facts,
+            })),
+        });
+    }
+    if ownership.pr_knowledge {
+        let Some(knowledge) = &staged.pr_knowledge else {
+            return Err("the agent left no pr-comment-knowledge.json".to_string());
+        };
+        let previous = read_published_pr_knowledge(repo_dir)?;
+        let (document, skill) =
+            merge_pr_knowledge(previous.as_ref(), knowledge, project, &freshness)?;
+        writes.push(FileWrite {
+            path: repo_dir.join(".omp/discover/pr-comment-knowledge.json"),
+            content: render_json(&document),
+        });
+        staged
+            .skills
+            .retain(|skill| skill.name != "pr-comment-knowledge");
+        staged.skills.push(skill);
+    }
     for staged_skill in &staged.skills {
         let publication = publish_skill(
             repo_dir,
@@ -6335,16 +4894,6 @@ pub fn publish_agent_staged(
         writes.push(FileWrite {
             path: repo_dir.join(".omp/discover/sheet.json"),
             content: render_json(sheet),
-        });
-    }
-    if ownership.contribution {
-        let Some(contribution) = &staged.contribution else {
-            return Err("the agent left no contribution.json".to_string());
-        };
-        let document = derive_contribution(contribution, &freshness);
-        writes.push(FileWrite {
-            path: repo_dir.join(".omp/discover/contribution.json"),
-            content: render_json(&document),
         });
     }
     let ordered_skills: Vec<Value> = DISCOVER_SKILLS
@@ -6435,15 +4984,27 @@ pub fn publish_agent_staged(
     } else {
         paths.insert("significance".to_string(), significance);
     }
-    let contribution_path = if ownership.contribution {
-        Some(Value::String(".omp/discover/contribution.json".to_string()))
+    let pr_style_path = if ownership.pr_style {
+        Some(Value::String(".omp/discover/pr-style.json".to_string()))
     } else {
         previous_paths
             .as_ref()
-            .and_then(|paths| paths.get("contribution").cloned())
+            .and_then(|paths| paths.get("prStyle").cloned())
     };
-    if let Some(contribution_path) = contribution_path {
-        paths.insert("contribution".to_string(), contribution_path);
+    if let Some(path) = pr_style_path {
+        paths.insert("prStyle".to_string(), path);
+    }
+    let pr_knowledge_path = if ownership.pr_knowledge {
+        Some(Value::String(
+            ".omp/discover/pr-comment-knowledge.json".to_string(),
+        ))
+    } else {
+        previous_paths
+            .as_ref()
+            .and_then(|paths| paths.get("prKnowledge").cloned())
+    };
+    if let Some(path) = pr_knowledge_path {
+        paths.insert("prKnowledge".to_string(), path);
     }
     let manifest = json!({
         "schemaVersion": 1,
@@ -6602,7 +5163,8 @@ pub struct Artifacts {
     pub significance: Value,
     pub decisions: Vec<Value>,
     pub skills: Vec<SkillView>,
-    pub contribution: Option<Value>,
+    pub pr_style: Option<Value>,
+    pub pr_knowledge: Option<Value>,
 }
 
 pub struct ArtifactsRead {
@@ -6616,7 +5178,8 @@ struct PublishedRead {
     glossaries: Vec<Glossary>,
     significance: Value,
     decisions: Vec<Value>,
-    contribution: Option<Value>,
+    pr_style: Option<Value>,
+    pr_knowledge: Option<Value>,
 }
 
 fn read_significance(repo_dir: &Path, relative_path: &str, glossaries: &[Glossary]) -> Value {
@@ -6670,29 +5233,58 @@ fn read_significance(repo_dir: &Path, relative_path: &str, glossaries: &[Glossar
     Value::Object(published)
 }
 
-fn read_contribution_artifact(repo_dir: &Path, relative_path: &str) -> Result<Value, String> {
+fn read_pr_style_artifact(repo_dir: &Path, relative_path: &str) -> Result<Value, String> {
     let source = fs::read_to_string(repo_dir.join(relative_path))
         .map_err(|error| format!("{relative_path} is unreadable: {error}"))?;
     let raw: Value = serde_json::from_str(&source)
         .map_err(|error| format!("{relative_path} is not valid JSON: {error}"))?;
-    if raw.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+    if !is_record(&raw) || raw.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
         return Err(format!("{relative_path} has an unsupported schemaVersion"));
     }
     if !raw.get("freshness").map(is_record).unwrap_or(false) {
         return Err(format!("{relative_path} has no freshness header"));
     }
-    let Some(sections) = raw.get("sections").and_then(Value::as_array) else {
-        return Err(format!("{relative_path} has no sections list"));
-    };
-    if sections.len() != CONTRIBUTION_SECTION_IDS.len() {
-        return Err(format!(
-            "{relative_path} has {} sections, expected {}",
-            sections.len(),
-            CONTRIBUTION_SECTION_IDS.len()
-        ));
+    if !raw.get("facts").map(is_record).unwrap_or(false) {
+        return Err(format!("{relative_path} has no facts object"));
     }
-    if !raw.get("sample").map(Value::is_array).unwrap_or(false) {
-        return Err(format!("{relative_path} has no sample list"));
+    if !raw.get("body").map(Value::is_string).unwrap_or(false) {
+        return Err(format!("{relative_path} has no analyzer body"));
+    }
+    let Some(exemplars) = raw
+        .get("facts")
+        .and_then(|facts| facts.get("exemplars"))
+        .and_then(Value::as_array)
+    else {
+        return Err(format!("{relative_path} has no exemplar list"));
+    };
+    if exemplars.is_empty() {
+        return Err(format!("{relative_path} quotes no merged description"));
+    }
+    Ok(raw)
+}
+
+fn read_published_pr_knowledge_file(repo_dir: &Path, relative_path: &str) -> Result<Value, String> {
+    let source = fs::read_to_string(repo_dir.join(relative_path))
+        .map_err(|error| format!("{relative_path} is unreadable: {error}"))?;
+    let raw: Value = serde_json::from_str(&source)
+        .map_err(|error| format!("{relative_path} is not valid JSON: {error}"))?;
+    if !is_record(&raw) || raw.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err(format!("{relative_path} has an unsupported schemaVersion"));
+    }
+    if !raw.get("freshness").map(is_record).unwrap_or(false) {
+        return Err(format!("{relative_path} has no freshness header"));
+    }
+    if !raw.get("processed").map(Value::is_array).unwrap_or(false) {
+        return Err(format!("{relative_path} has no processed pull-request set"));
+    }
+    let range = raw.get("reviewedRange").unwrap_or(&Value::Null);
+    if !range.is_null() && !range.is_object() {
+        return Err(format!("{relative_path} has no reviewed range"));
+    }
+    for key in ["rules", "pitfalls", "open"] {
+        if !raw.get(key).map(Value::is_array).unwrap_or(false) {
+            return Err(format!("{relative_path} has no {key} list"));
+        }
     }
     Ok(raw)
 }
@@ -6763,12 +5355,20 @@ fn read_published(repo_dir: &Path) -> Result<Option<PublishedRead>, String> {
         None => Value::Object(Map::new()),
     };
     let decisions = read_decisions(repo_dir)?;
-    let contribution = match manifest
+    let pr_style = match manifest
         .get("paths")
-        .and_then(|paths| paths.get("contribution"))
+        .and_then(|paths| paths.get("prStyle"))
         .and_then(Value::as_str)
     {
-        Some(path) => Some(read_contribution_artifact(repo_dir, path)?),
+        Some(path) => Some(read_pr_style_artifact(repo_dir, path)?),
+        None => None,
+    };
+    let pr_knowledge = match manifest
+        .get("paths")
+        .and_then(|paths| paths.get("prKnowledge"))
+        .and_then(Value::as_str)
+    {
+        Some(path) => Some(read_published_pr_knowledge_file(repo_dir, path)?),
         None => None,
     };
     Ok(Some(PublishedRead {
@@ -6777,7 +5377,8 @@ fn read_published(repo_dir: &Path) -> Result<Option<PublishedRead>, String> {
         glossaries,
         significance,
         decisions,
-        contribution,
+        pr_style,
+        pr_knowledge,
     }))
 }
 
@@ -6868,7 +5469,8 @@ pub fn read_artifacts(repo_dir: &Path) -> ArtifactsRead {
                     significance: published.significance,
                     decisions: published.decisions,
                     skills,
-                    contribution: published.contribution,
+                    pr_style: published.pr_style,
+                    pr_knowledge: published.pr_knowledge,
                 }),
                 error: None,
             }
@@ -6945,7 +5547,7 @@ fn artifact_signatures(root: &Path, artifacts: Option<&Artifacts>) -> Vec<(PathB
                     .map(|path| root.join(path)),
             );
         }
-        for name in ["significance", "contribution"] {
+        for name in ["significance", "prStyle", "prKnowledge"] {
             if let Some(path) = field(name) {
                 paths.push(root.join(path));
             }
@@ -8197,8 +6799,11 @@ fn discover_state_payload(app: &Arc<App>, state: &ModeState, busy: Option<String
     let decisions = artifacts
         .map(|artifacts| Value::Array(artifacts.decisions.clone()))
         .unwrap_or_else(|| Value::Array(Vec::new()));
-    let contribution = artifacts
-        .and_then(|artifacts| artifacts.contribution.clone())
+    let pr_style = artifacts
+        .and_then(|artifacts| artifacts.pr_style.clone())
+        .unwrap_or(Value::Null);
+    let pr_knowledge = artifacts
+        .and_then(|artifacts| artifacts.pr_knowledge.clone())
         .unwrap_or(Value::Null);
     let command_aliases = if artifacts.is_some() {
         declared_command_aliases(&root)
@@ -8345,7 +6950,8 @@ fn discover_state_payload(app: &Arc<App>, state: &ModeState, busy: Option<String
     );
     payload.insert("overviewLinks".to_string(), overview_links);
     payload.insert("glossaries".to_string(), Value::Array(glossaries));
-    payload.insert("contribution".to_string(), contribution);
+    payload.insert("prStyle".to_string(), pr_style);
+    payload.insert("prKnowledge".to_string(), pr_knowledge);
     payload.insert("glossaryUsage".to_string(), usage);
     payload.insert("glossarySignificance".to_string(), significance);
     payload.insert("decisions".to_string(), decisions);
@@ -8926,6 +7532,7 @@ async fn run_agent(
     target: &DiscoverTarget,
     resumed: Option<&StoredDiscover>,
     attach: bool,
+    pr_count: Option<u64>,
 ) -> bool {
     let Some(descriptor) = discover_agent(agent) else {
         report_discover_failure(
@@ -9160,7 +7767,15 @@ async fn run_agent(
         push_state(app, mode);
     }
 
-    let prompt = format!("{} {}", descriptor.command, staging_dir.display());
+    let pr_count = if descriptor.id == "discover-pr-knowledge" {
+        Some(pr_count.unwrap_or(100))
+    } else {
+        None
+    };
+    let prompt = match pr_count {
+        Some(count) => format!("{} {} {}", descriptor.command, staging_dir.display(), count),
+        None => format!("{} {}", descriptor.command, staging_dir.display()),
+    };
     let outcome = peer.run(&prompt).await;
     if !still_current(mode, &run_id, request) {
         return false;
@@ -9509,6 +8124,7 @@ async fn start_all(app: &Arc<App>, mode: &Arc<Mode>, conn: Option<&Conn>, claime
             &target,
             None,
             false,
+            None,
         )
         .await;
         if !published {
@@ -9521,7 +8137,43 @@ async fn start_all(app: &Arc<App>, mode: &Arc<Mode>, conn: Option<&Conn>, claime
     finish_discover_command(app, mode, &target, "all", last);
 }
 
-async fn start_agent(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, agent: &Value) {
+/// The PR Comment Knowledge count a start control sent. `0` means all history;
+/// a blank or non-integer value is refused with the concrete problem.
+fn discover_pr_count(value: &Value) -> Result<u64, String> {
+    let refuse = |text: &str| {
+        format!(
+            "PR Comment Knowledge count must be 0 (all pull requests) or a positive integer; got {text}."
+        )
+    };
+    match value {
+        Value::Null => Ok(100),
+        Value::Number(number) => {
+            if let Some(count) = number.as_u64() {
+                return Ok(count);
+            }
+            match number.as_i64() {
+                Some(negative) => Err(refuse(&negative.to_string())),
+                None => Err(refuse(&number.to_string())),
+            }
+        }
+        Value::String(text) => {
+            let text = text.trim();
+            if text.is_empty() {
+                return Err(
+                    "The PR Comment Knowledge count is blank. Use 0 for all pull requests or a positive integer."
+                        .to_string(),
+                );
+            }
+            match text.parse::<u64>() {
+                Ok(count) => Ok(count),
+                Err(_) => Err(refuse(text)),
+            }
+        }
+        other => Err(refuse(&other.to_string())),
+    }
+}
+
+async fn start_agent(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, agent: &Value, count: &Value) {
     let Some(id) = agent.as_str() else {
         notify_discover_failure(Some(conn), "A Discover start needs an agent id.");
         return;
@@ -9530,6 +8182,17 @@ async fn start_agent(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, agent: &Valu
         notify_discover_failure(Some(conn), &format!("Unknown Discover agent: {id}."));
         return;
     }
+    let pr_count = if id == "discover-pr-knowledge" {
+        match discover_pr_count(count) {
+            Ok(count) => Some(count),
+            Err(error) => {
+                notify_discover_failure(Some(conn), &error);
+                return;
+            }
+        }
+    } else {
+        None
+    };
     if start_refusal(app, mode, Some(conn)) {
         return;
     }
@@ -9547,6 +8210,7 @@ async fn start_agent(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, agent: &Valu
         &target,
         None,
         false,
+        pr_count,
     )
     .await;
     if !published {
@@ -9789,6 +8453,7 @@ async fn start_remote(
             &target,
             Some(&resumed),
             false,
+            None,
         )
         .await;
         if published {
@@ -9845,6 +8510,7 @@ async fn resume_discover_run(app: Arc<App>, mode: Arc<Mode>, stored: StoredDisco
             &target,
             Some(&stored),
             attach,
+            None,
         )
         .await;
         if published {
@@ -10232,13 +8898,14 @@ pub async fn handle(app: &Arc<App>, conn: &Conn, command: &Command) -> bool {
             });
             true
         }
-        Command::DiscoverAgent { agent } => {
+        Command::DiscoverAgent { agent, count } => {
             let app = Arc::clone(app);
             let mode = Arc::clone(&mode);
             let conn = conn.clone();
             let agent = agent.clone().unwrap_or(Value::Null);
+            let count = count.clone().unwrap_or(Value::Null);
             tokio::spawn(async move {
-                start_agent(&app, &mode, &conn, &agent).await;
+                start_agent(&app, &mode, &conn, &agent, &count).await;
             });
             true
         }
@@ -10567,300 +9234,6 @@ mod sequence_tests {
         let claimed = state.claim_all_sequence();
         assert!(state.all_sequence_current(claimed));
         assert!(!state.all_sequence_current(stopped));
-    }
-}
-
-#[cfg(test)]
-mod contribution_read_tests {
-    use super::*;
-
-    const PATH: &str = ".omp/discover/contribution.json";
-
-    fn scratch(label: &str) -> PathBuf {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(".test-tmp")
-            .join(format!(
-                "discover-contribution-{label}-{}",
-                std::process::id()
-            ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("a scratch root");
-        root
-    }
-
-    fn write_file(path: PathBuf, text: &str) {
-        std::fs::create_dir_all(path.parent().expect("a parent directory"))
-            .expect("the parent directory");
-        std::fs::write(path, text).expect("a written file");
-    }
-
-    /// A manifest whose sheet digest is null keeps the sheet read out of the
-    /// way, so each test exercises the contribution path alone.
-    fn publish_manifest(root: &Path, contribution: Option<&str>) {
-        let mut paths = json!({
-            "manifest": ".omp/discover/manifest.json",
-            "sheet": ".omp/discover/sheet.json",
-            "decisions": ".omp/discover/decisions.json",
-            "glossaries": [],
-        });
-        if let Some(path) = contribution {
-            paths["contribution"] = Value::String(path.to_string());
-        }
-        let manifest = json!({
-            "schemaVersion": 1,
-            "fingerprint": "fingerprint",
-            "publishedAt": "2026-11-18T00:00:00Z",
-            "runId": "run",
-            "sheetDigest": Value::Null,
-            "glossaryDigests": {},
-            "skills": [],
-            "paths": paths,
-        });
-        write_file(
-            discover_root(root).join("manifest.json"),
-            &render_json(&manifest),
-        );
-    }
-
-    fn valid_contribution() -> Value {
-        let sections: Vec<Value> = CONTRIBUTION_SECTION_IDS
-            .iter()
-            .map(|id| json!({"id": id, "label": id, "facts": []}))
-            .collect();
-        json!({
-            "schemaVersion": 1,
-            "freshness": {
-                "project": "checkout",
-                "commit": "0123456789abcdef",
-                "dirty": false,
-                "discoveredAt": "2026-11-18T00:00:00Z",
-            },
-            "sections": sections,
-            "sample": [],
-        })
-    }
-
-    #[test]
-    fn a_valid_artifact_is_published() {
-        let root = scratch("valid");
-        publish_manifest(&root, Some(PATH));
-        write_file(root.join(PATH), &render_json(&valid_contribution()));
-
-        let read = read_artifacts(&root);
-        assert_eq!(read.error, None);
-        let contribution = read
-            .artifacts
-            .expect("published artifacts")
-            .contribution
-            .expect("a contribution document");
-        assert_eq!(contribution.get("schemaVersion"), Some(&json!(1)));
-    }
-
-    #[test]
-    fn a_damaged_artifact_names_its_path_in_the_read_error() {
-        let root = scratch("damaged");
-        publish_manifest(&root, Some(PATH));
-        write_file(root.join(PATH), "{}");
-
-        let read = read_artifacts(&root);
-        assert!(read.artifacts.is_none());
-        let error = read.error.expect("a read error");
-        assert!(
-            error.starts_with(PATH),
-            "the error names the artifact path: {error}"
-        );
-        assert!(
-            error.contains("unsupported schemaVersion"),
-            "the error names the concrete cause: {error}"
-        );
-    }
-
-    #[test]
-    fn a_manifest_without_a_contribution_path_reads_no_contribution_and_no_error() {
-        let root = scratch("absent");
-        publish_manifest(&root, None);
-
-        let read = read_artifacts(&root);
-        assert_eq!(read.error, None);
-        assert!(read
-            .artifacts
-            .expect("published artifacts")
-            .contribution
-            .is_none());
-    }
-}
-
-#[cfg(test)]
-mod skill_guard_tests {
-    use super::*;
-
-    const LABEL: &str = "skills/discover-contribution/SKILL.md";
-
-    fn contribution(body: &str) -> String {
-        [
-            "---",
-            "name: discover-contribution",
-            "description: Names how a change should be proposed here.",
-            "metadata:",
-            "  devboard-managed: \"true\"",
-            "  devboard-family: \"discover\"",
-            "  devboard-skill: contribution",
-            "---",
-            "",
-            body,
-            "",
-        ]
-        .join("\n")
-    }
-
-    fn refused(body: &str) -> String {
-        validate_skill_text("discover-contribution", &contribution(body), LABEL)
-            .map(|_| ())
-            .expect_err("the document is refused")
-    }
-
-    /// The contribution prompt requires the last three merged pull requests
-    /// quoted verbatim, so a host whose merged bodies name a system path or a
-    /// token shape must still stage the skill, and the quote must survive
-    /// unchanged.
-    #[test]
-    fn a_quoted_exemplar_carries_a_host_path_and_a_token_shape() {
-        let quote = "Wrote /etc/sysctl.d/99-io-tuning.conf with \
-                     ghp_0123456789abcdefghijklmnopqrstuvwxyz.";
-        let body = format!(
-            "# Author a pull request this repository accepts\n\n\
-             - Read `.omp/discover/contribution.json` before writing a pull request.\n\n\
-             ## Exemplars\n\
-             > PR #42 — fix(sysctl): tune the dirty-page drop-in\n\
-             > {quote}"
-        );
-        let staged = validate_skill_text("discover-contribution", &contribution(&body), LABEL)
-            .expect("the quoted exemplar stages");
-        assert!(
-            staged.body.contains(&format!("> {quote}")),
-            "the quote survives unchanged: {}",
-            staged.body
-        );
-    }
-
-    #[test]
-    fn an_authored_bullet_still_refuses_a_secret() {
-        let body = "# Author a pull request this repository accepts\n\n\
-                    - Use ghp_0123456789abcdefghijklmnopqrstuvwxyz as the credential.\n\n\
-                    ## Exemplars\n\
-                    > PR #42 — fix(api): keep the empty total at zero\n\
-                    > The first body line.";
-        assert!(
-            refused(body).contains("must not carry a secret value"),
-            "{}",
-            refused(body)
-        );
-    }
-
-    #[test]
-    fn an_authored_bullet_still_refuses_a_host_path() {
-        let body = "# Author a pull request this repository accepts\n\n\
-                    - Read /home/operator/project/file.rs before editing.\n\n\
-                    ## Exemplars\n\
-                    > PR #42 — fix(api): keep the empty total at zero\n\
-                    > The first body line.";
-        assert!(
-            refused(body).contains("must not carry an absolute host path"),
-            "{}",
-            refused(body)
-        );
-    }
-
-    /// The exemption starts at the heading: a quote above it is authored text,
-    /// and no exemplar comparison ever reads it.
-    #[test]
-    fn a_quote_above_the_heading_is_still_scanned() {
-        let body = "# Author a pull request this repository accepts\n\n\
-                    - Read `.omp/discover/contribution.json` before writing a pull request.\n\n\
-                    > /etc/sysctl.d/99-io-tuning.conf\n\n\
-                    ## Exemplars\n\
-                    > PR #42 — fix(api): keep the empty total at zero\n\
-                    > The first body line.";
-        assert!(
-            refused(body).contains("must not carry an absolute host path"),
-            "{}",
-            refused(body)
-        );
-    }
-
-    /// The quote is compared with the merged sample byte for byte, so redacting
-    /// what the guards now let through still fails.
-    #[test]
-    fn a_redacted_exemplar_quote_fails_the_verbatim_comparison() {
-        let body = "# Author a pull request this repository accepts\n\n\
-                    - Read `.omp/discover/contribution.json` before writing a pull request.\n\n\
-                    ## Exemplars\n\
-                    > PR #42 — fix(sysctl): tune the drop-in\n\
-                    > Wrote <redacted> before editing.";
-        let sample = json!([{
-            "number": 42,
-            "title": "fix(sysctl): tune the drop-in",
-            "body": "Wrote /etc/sysctl.d/99-io-tuning.conf before editing.",
-        }]);
-        let error = validate_contribution_skill(body, LABEL, &sample, None)
-            .expect_err("the redacted quote is refused");
-        assert!(
-            error.contains("exemplar 1 must quote PR #42 verbatim"),
-            "{error}"
-        );
-    }
-}
-
-#[cfg(test)]
-mod contribution_document_guard_tests {
-    use super::*;
-
-    fn merged(body: &str, branch: &str) -> Value {
-        json!({
-            "number": 42,
-            "title": "fix(sysctl): tune the drop-in",
-            "body": body,
-            "mergedAt": "2026-05-04T10:00:00.000Z",
-            "additions": 4,
-            "deletions": 1,
-            "filesChanged": 1,
-            "files": ["src/sysctl.ts"],
-            "testFiles": 0,
-            "documentationFiles": 0,
-            "labels": [],
-            "draft": false,
-            "approvals": 1,
-            "checks": ["ci/test"],
-            "commits": [{"subject": "fix(sysctl): tune the drop-in", "body": ""}],
-            "branch": branch,
-            "mergeMethod": "squash",
-            "references": [],
-        })
-    }
-
-    /// The document carries the same forge text the skill quotes verbatim, so a
-    /// merged body naming a system path must parse and stay unchanged.
-    #[test]
-    fn a_merged_body_carries_a_host_path_and_a_token_shape() {
-        let body = "Wrote /etc/sysctl.d/99-io-tuning.conf with \
-                    ghp_0123456789abcdefghijklmnopqrstuvwxyz.";
-        let parsed = parse_merged_pull_request(&merged(body, "fix/drop-in"), 0)
-            .expect("the merged record parses");
-        assert_eq!(parsed.body, body);
-    }
-
-    /// The guards keep reading every authored field of the document.
-    #[test]
-    fn an_authored_branch_still_refuses_a_host_path() {
-        let error =
-            parse_merged_pull_request(&merged("The first body line.", "/home/operator/project"), 0)
-                .map(|_| ())
-                .expect_err("the branch is refused");
-        assert!(
-            error.contains("must not carry an absolute host path"),
-            "{error}"
-        );
     }
 }
 

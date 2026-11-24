@@ -13,7 +13,6 @@ import {
 import type {
   ConceptSignificance,
   ConceptUsage,
-  Contribution,
   DiscoverAgentPrompt,
   DiscoverAgentState,
   DiscoverSkill,
@@ -24,6 +23,8 @@ import type {
   Glossary,
   GlossarySignificance,
   GlossaryUsage,
+  PrKnowledge,
+  PrStyleProfile,
   RetainedRemoteProject,
   RunQuestion,
   RunQuestionOption,
@@ -112,6 +113,33 @@ export class DiscoverStore {
   glossaryThreshold = $state(SIGNIFICANCE_FLOOR);
   /** Hide scored terms below the floor; on by default. */
   glossarySignificantOnly = $state(true);
+  /**
+   * The PR Comment Knowledge count field, kept as typed. `0` means all
+   * history; blank and non-integer values are refused before a start.
+   */
+  prKnowledgeCount = $state("100");
+
+  /** The concrete reason the typed count cannot be sent, or null when it can. */
+  get prKnowledgeCountError(): string | null {
+    const text = this.prKnowledgeCount.trim();
+    if (text.length === 0) {
+      return "Enter a pull request count: 0 for all pull requests, or a positive integer.";
+    }
+    if (!/^[0-9]+$/.test(text)) {
+      return `Count must be 0 for all pull requests or a positive integer; got ${text}.`;
+    }
+    return null;
+  }
+
+  /** The count a start sends; null while the typed value is refused. */
+  get prKnowledgeCountValue(): number | null {
+    if (this.prKnowledgeCountError !== null) return null;
+    return Number(this.prKnowledgeCount.trim());
+  }
+
+  setPrKnowledgeCount(value: string): void {
+    this.prKnowledgeCount = value;
+  }
 
   get remoteAvailable(): boolean {
     return this.state?.remoteAvailable === true;
@@ -194,7 +222,7 @@ export class DiscoverStore {
     return undefined;
   }
 
-  /** The seven discovery cards, in sidebar order. */
+  /** The eight discovery cards, in sidebar order. */
   get agents(): DiscoverAgentState[] {
     return Array.isArray(this.state?.agents) ? this.state.agents : [];
   }
@@ -213,6 +241,9 @@ export class DiscoverStore {
 
   /** The first reason this card cannot start, or undefined when it can. */
   agentStartTitle(id: string): string | undefined {
+    if (id === "discover-pr-knowledge" && this.prKnowledgeCountError !== null) {
+      return this.prKnowledgeCountError;
+    }
     const runningTitle =
       this.activeAgent === id
         ? `${this.agent(id)?.label ?? id} is running`
@@ -262,8 +293,12 @@ export class DiscoverStore {
     return typeof href === "string" && href.startsWith("vscode://file/") ? href : null;
   }
 
-  get contribution(): Contribution | null {
-    return this.state?.contribution ?? null;
+  get prStyle(): PrStyleProfile | null {
+    return this.state?.prStyle ?? null;
+  }
+
+  get prKnowledge(): PrKnowledge | null {
+    return this.state?.prKnowledge ?? null;
   }
 
   get hasArtifacts(): boolean {
@@ -271,7 +306,8 @@ export class DiscoverStore {
       this.sheet !== null ||
       this.contexts.length > 0 ||
       this.skills.length > 0 ||
-      this.contribution !== null
+      this.prStyle !== null ||
+      this.prKnowledge !== null
     );
   }
 
@@ -387,6 +423,11 @@ export class DiscoverStore {
   /** Starts exactly one agent; another live run refuses it at the server too. */
   startAgent(id: string): boolean {
     if (this.startRefusal() !== undefined) return false;
+    if (id === "discover-pr-knowledge") {
+      const count = this.prKnowledgeCountValue;
+      if (count === null) return false;
+      return this.socket.send({ type: "discoverAgent", agent: id, count });
+    }
     return this.socket.send({ type: "discoverAgent", agent: id });
   }
 

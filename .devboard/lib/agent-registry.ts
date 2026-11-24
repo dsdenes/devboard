@@ -1171,7 +1171,7 @@ export const agentRegistry: AgentRegistry = defineAgentRegistry(DEFAULT_AGENT_DE
 // ------------------------------------------------------------ discover agents
 
 /**
- * The seven independently triggerable Discover agents. Unlike a background
+ * The eight independently triggerable Discover agents. Unlike a background
  * agent, each one is a one-shot ACP turn: it owns exactly one prompt file, one
  * slash command, and one slice of the published Discover artifacts. The client
  * imports this table for labels and order; the server imports it for validation
@@ -1180,12 +1180,13 @@ export const agentRegistry: AgentRegistry = defineAgentRegistry(DEFAULT_AGENT_DE
 
 export const DISCOVER_AGENT_IDS = [
   "sheet",
-  "discover-contribution",
   "discover-testing-strategy",
   "discover-naming-conventions",
   "discover-coding-conventions",
   "discover-architecture-boundaries",
   "discover-glossary",
+  "discover-pr-style",
+  "discover-pr-knowledge",
 ] as const;
 
 export type DiscoverAgentId = (typeof DISCOVER_AGENT_IDS)[number];
@@ -1211,14 +1212,6 @@ export const DISCOVER_AGENTS: readonly DiscoverAgentDescriptor[] = Object.freeze
     command: "/discover-sheet",
     promptFile: "discover-sheet.md",
     skill: null,
-    glossary: false,
-  },
-  {
-    id: "discover-contribution",
-    label: "Contribution Agent",
-    command: "/discover-contribution",
-    promptFile: "discover-contribution.md",
-    skill: "discover-contribution",
     glossary: false,
   },
   {
@@ -1260,6 +1253,22 @@ export const DISCOVER_AGENTS: readonly DiscoverAgentDescriptor[] = Object.freeze
     promptFile: "discover-glossary.md",
     skill: "discover-glossary",
     glossary: true,
+  },
+  {
+    id: "discover-pr-style",
+    label: "PR Style",
+    command: "/discover-pr-style",
+    promptFile: "pr-style.md",
+    skill: "pr-style-profile",
+    glossary: false,
+  },
+  {
+    id: "discover-pr-knowledge",
+    label: "PR Comment Knowledge",
+    command: "/discover-pr-knowledge",
+    promptFile: "devboard-collect-pr-knowledge.md",
+    skill: "pr-comment-knowledge",
+    glossary: false,
   },
 ]);
 

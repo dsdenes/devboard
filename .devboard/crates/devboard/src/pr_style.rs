@@ -20,7 +20,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::Engine as _;
 use futures_util::stream::{self, StreamExt};
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
@@ -51,6 +51,9 @@ Options:
   --forge <name>      Force the forge: github, gitlab, gitea, bitbucket, azure. Use for self-hosted hosts
                       whose name does not identify the forge.
   --limit <n>         Number of merged pull requests to sample (default 100).
+  --json              Print the structured profile the Discover PR Style agent
+                      stages, and write no file. The body and the facts are the
+                      same analyzer output the skill file carries.
   -h, --help          Print this help.
 
 Forge credentials are read from the environment only, never printed:
@@ -187,6 +190,7 @@ struct Options {
     out: Option<PathBuf>,
     forge: Option<Forge>,
     limit: usize,
+    json: bool,
 }
 
 /// Runs `devboard pr-style`. Usage errors exit 2; an analysis that writes
@@ -247,6 +251,22 @@ pub async fn command(args: &[String]) -> Result<()> {
             2,
         );
     }
+    if options.json {
+        let parts = render_parts(&target, options.limit, &sample, &source);
+        let facts = profile_facts(&target, options.limit, &sample, &source);
+        let document = json!({
+            "schemaVersion": 1,
+            "name": PROFILE_NAME,
+            "description": parts.description,
+            "body": parts.body.trim_end(),
+            "facts": facts,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&document).expect("the profile is JSON")
+        );
+        return Ok(());
+    }
     if source.unavailable.is_some() {
         if let Ok(existing) = fs::read_to_string(&out_path) {
             if !is_degraded_profile(&existing) {
@@ -293,6 +313,7 @@ fn parse_args(argv: &[String]) -> Options {
         out: None,
         forge: None,
         limit: DEFAULT_LIMIT,
+        json: false,
     };
     let mut index = 0;
     while index < argv.len() {
@@ -300,6 +321,11 @@ fn parse_args(argv: &[String]) -> Options {
         if arg == "-h" || arg == "--help" {
             print!("{USAGE}");
             std::process::exit(0);
+        }
+        if arg == "--json" {
+            options.json = true;
+            index += 1;
+            continue;
         }
         let Some(rest) = arg.strip_prefix("--") else {
             fail(&format!("unknown argument: {arg}\n\n{USAGE}"), 2);
@@ -2407,8 +2433,285 @@ static BULLET_LINE: LazyLock<Regex> =
 static CHECKLIST_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\s*[-*]\s+\[[ x]\]").expect("a checklist line"));
 
+struct RenderedProfile {
+    description: String,
+    body: String,
+}
+
+fn distribution_json(distribution: &Distribution) -> Value {
+    json!({
+        "count": distribution.count,
+        "mean": distribution.mean,
+        "p25": distribution.p25,
+        "p50": distribution.p50,
+        "p75": distribution.p75,
+        "p90": distribution.p90,
+        "max": distribution.max,
+    })
+}
+
+/// The structured facts the Discover PR Style page renders. Every value is the
+/// analyzer's own measurement of the same sample the skill body describes; no
+/// consumer computes a statistic of its own.
+fn profile_facts(target: &Target, limit: usize, sample: &[Record], source: &Source) -> Value {
+    let automation: Vec<&Record> = sample
+        .iter()
+        .filter(|record| automation_family(record).is_some())
+        .collect();
+    let families = count_by(
+        automation
+            .iter()
+            .filter_map(|record| automation_family(record).map(str::to_string))
+            .collect::<Vec<_>>(),
+    );
+    let primary: Vec<&Record> = sample
+        .iter()
+        .filter(|record| automation_family(record).is_none())
+        .collect();
+    let n = primary.len();
+    let bodies: Vec<&Record> = primary
+        .iter()
+        .copied()
+        .filter(|record| !trim_body(&record.body).is_empty())
+        .collect();
+    let body_texts: Vec<String> = bodies.iter().map(|record| record.body.clone()).collect();
+    let mut window: Vec<&String> = sample
+        .iter()
+        .filter_map(|record| record.merged_at.as_ref())
+        .collect();
+    window.sort();
+
+    let line_counted: Vec<&Record> = primary
+        .iter()
+        .copied()
+        .filter(|record| record.additions.is_some() && record.deletions.is_some())
+        .collect();
+    let lines = distribution(
+        &line_counted
+            .iter()
+            .map(|record| Some(lines_of(record) as f64))
+            .collect::<Vec<_>>(),
+    );
+    let additions = distribution(
+        &line_counted
+            .iter()
+            .map(|record| record.additions.map(|value| value as f64))
+            .collect::<Vec<_>>(),
+    );
+    let deletions = distribution(
+        &line_counted
+            .iter()
+            .map(|record| record.deletions.map(|value| value as f64))
+            .collect::<Vec<_>>(),
+    );
+    let files = distribution(
+        &primary
+            .iter()
+            .map(|record| record.changed_files.map(|value| value as f64))
+            .collect::<Vec<_>>(),
+    );
+    let bands: Vec<Value> = SIZE_BANDS
+        .iter()
+        .map(|(label, test)| {
+            let count = line_counted
+                .iter()
+                .filter(|record| test(lines_of(record)))
+                .count();
+            json!({
+                "label": label,
+                "count": count,
+                "share": if line_counted.is_empty() { 0.0 } else { count as f64 / line_counted.len() as f64 },
+            })
+        })
+        .collect();
+
+    let titles: Vec<TitleInfo> = primary
+        .iter()
+        .map(|record| title_info(&record.title))
+        .collect();
+    let conventional = titles.iter().filter(|info| info.conventional).count();
+    let scopes = count_by(
+        titles
+            .iter()
+            .filter_map(|info| info.scope.clone())
+            .collect::<Vec<_>>(),
+    );
+    let title_lengths = distribution(
+        &primary
+            .iter()
+            .map(|record| Some(record.title.chars().count() as f64))
+            .collect::<Vec<_>>(),
+    );
+    let type_stats = grouped_title_stats(&primary, |record| {
+        title_info(&record.title)
+            .kind
+            .unwrap_or_else(|| "unconventional".to_string())
+    });
+    let dominant_type = type_stats
+        .iter()
+        .find(|entry| entry.value != "unconventional")
+        .map(|entry| Value::String(entry.value.clone()))
+        .unwrap_or(Value::Null);
+
+    let opener_counts = count_by(
+        body_texts
+            .iter()
+            .map(|body| opener_of(body).kind)
+            .collect::<Vec<_>>(),
+    );
+    let mut heading_presence: BTreeMap<String, usize> = BTreeMap::new();
+    for body in &body_texts {
+        let mut keys: Vec<String> = headings_of(body)
+            .iter()
+            .map(|text| heading_key(text))
+            .collect();
+        keys.sort();
+        keys.dedup();
+        for key in keys {
+            *heading_presence.entry(key).or_default() += 1;
+        }
+    }
+    let mut headings: Vec<(String, usize)> = heading_presence
+        .into_iter()
+        .collect::<Vec<(String, usize)>>();
+    headings.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    let body_lines = distribution(
+        &body_texts
+            .iter()
+            .map(|body| Some(body_lines(body).len() as f64))
+            .collect::<Vec<_>>(),
+    );
+    let body_chars = distribution(
+        &body_texts
+            .iter()
+            .map(|body| Some(trim_body(body).chars().count() as f64))
+            .collect::<Vec<_>>(),
+    );
+
+    let branch_prefixes = count_by(
+        primary
+            .iter()
+            .filter_map(|record| {
+                BRANCH_PREFIX
+                    .captures(&record.head_ref)
+                    .map(|captures| captures[1].to_string())
+            })
+            .collect::<Vec<_>>(),
+    );
+    let branch_work_items = primary
+        .iter()
+        .filter(|record| WORK_ITEM_PATTERN.is_match(&record.head_ref))
+        .count();
+    let exemplars = pick_exemplars(&primary, lines.p50.unwrap_or(0.0));
+    let project = display_project(target);
+    let host = target
+        .remote
+        .as_ref()
+        .map(|remote| remote.host.clone())
+        .unwrap_or_else(|| "no origin remote".to_string());
+    json!({
+        "project": project,
+        "forge": target.forge.map(Forge::as_str).unwrap_or("unknown"),
+        "host": host,
+        "source": if source.source_kind == SourceKind::Forge { "forge" } else { "git" },
+        "degraded": source.source_kind != SourceKind::Forge,
+        "unavailable": source.unavailable,
+        "selection": source.selection,
+        "sample": {
+            "count": sample.len(),
+            "limit": limit,
+            "primary": n,
+            "automation": automation.len(),
+            "automationFamilies": families
+                .iter()
+                .map(|(family, count)| json!({"family": family, "count": count}))
+                .collect::<Vec<Value>>(),
+        },
+        "window": match (window.first(), window.last()) {
+            (Some(from), Some(to)) => json!({"from": from, "to": to}),
+            _ => Value::Null,
+        },
+        "size": {
+            "lines": distribution_json(&lines),
+            "additions": distribution_json(&additions),
+            "deletions": distribution_json(&deletions),
+            "files": distribution_json(&files),
+            "bands": bands,
+            "ceilingLines": lines.p90,
+            "ceilingFiles": files.p90,
+            "counted": line_counted.len(),
+        },
+        "title": {
+            "conventional": conventional,
+            "of": n,
+            "dominantType": dominant_type,
+            "scopes": scopes
+                .iter()
+                .map(|(scope, count)| json!({"scope": scope, "count": count}))
+                .collect::<Vec<Value>>(),
+            "medianChars": title_lengths.p50,
+            "types": type_stats
+                .iter()
+                .map(|entry| json!({
+                    "type": entry.value,
+                    "count": entry.count,
+                    "share": if n == 0 { 0.0 } else { entry.count as f64 / n as f64 },
+                }))
+                .collect::<Vec<Value>>(),
+        },
+        "description": {
+            "withBody": bodies.len(),
+            "empty": n.saturating_sub(bodies.len()),
+            "medianLines": body_lines.p50,
+            "medianChars": body_chars.p50,
+            "openers": opener_counts
+                .iter()
+                .map(|(kind, count)| json!({"kind": kind, "count": count}))
+                .collect::<Vec<Value>>(),
+            "headings": headings
+                .iter()
+                .take(12)
+                .map(|(heading, count)| json!({"heading": heading, "count": count}))
+                .collect::<Vec<Value>>(),
+        },
+        "branch": {
+            "of": n,
+            "withWorkItem": branch_work_items,
+            "prefixes": branch_prefixes
+                .iter()
+                .map(|(prefix, count)| json!({"prefix": prefix, "count": count}))
+                .collect::<Vec<Value>>(),
+        },
+        "exemplars": exemplars
+            .iter()
+            .map(|record| json!({
+                "number": record.number,
+                "title": record.title,
+                "body": trim_body(&record.body),
+            }))
+            .collect::<Vec<Value>>(),
+    })
+}
+
 /// Builds the whole portable skill from the sample.
 fn render(target: &Target, limit: usize, sample: &[Record], source: &Source) -> String {
+    let parts = render_parts(target, limit, sample, source);
+    format!(
+        "---\nname: {}\ndescription: {}\n---\n\n{}",
+        profile_skill_name(target),
+        yaml_string(&parts.description),
+        parts.body
+    )
+}
+
+/// Builds the analyzer's description and markdown body, the bytes the Discover
+/// staging tool wraps in its managed frontmatter.
+fn render_parts(
+    target: &Target,
+    limit: usize,
+    sample: &[Record],
+    source: &Source,
+) -> RenderedProfile {
     let automation: Vec<&Record> = sample
         .iter()
         .filter(|record| automation_family(record).is_some())
@@ -2443,14 +2746,6 @@ fn render(target: &Target, limit: usize, sample: &[Record], source: &Source) -> 
     let degraded = source.source_kind != SourceKind::Forge;
     let mut out: Vec<String> = Vec::new();
 
-    out.push("---".to_string());
-    out.push(format!("name: {}", profile_skill_name(target)));
-    out.push(format!(
-        "description: {}",
-        yaml_string(&profile_description(&project, degraded))
-    ));
-    out.push("---".to_string());
-    out.push(String::new());
     out.push(format!("# Pull request style — {project}"));
     out.push(String::new());
     out.push(if degraded {
@@ -3621,7 +3916,10 @@ fn render(target: &Target, limit: usize, sample: &[Record], source: &Source) -> 
     out.push(format!("- Forge access: {}.", source.auth_source));
     out.push("- Every forge request was a read; nothing was written to the forge.".to_string());
     out.push(String::new());
-    format!("{}\n", out.join("\n"))
+    RenderedProfile {
+        description: profile_description(&project, degraded),
+        body: format!("{}\n", out.join("\n")),
+    }
 }
 
 fn write_output(path: &Path, content: &str) -> Result<bool> {

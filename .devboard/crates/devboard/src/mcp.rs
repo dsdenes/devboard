@@ -146,22 +146,32 @@ fn catalog() -> Vec<Value> {
             Some(&["git rev-parse --show-toplevel"]),
         ),
         tool(
-            "discover_contribution_stage",
-            "Stage a Discover contribution sheet",
-            "Writes the contribution agent's complete staged contribution.json and returns its path and schema version. Publication validates and publishes it.",
-            object_schema(
-                json!({"stagingDir": string_schema(), "contribution": json!({"type": "object"})}),
-                &["stagingDir", "contribution"],
-            ),
-            None,
-        ),
-        tool(
             "discover_glossary_stage",
             "Stage a Discover glossary",
             "Writes one bounded context's UbiLang glossary YAML as the run's staged glossary document and returns its path and context id.",
             object_schema(
                 json!({"stagingDir": string_schema(), "context": string_schema(), "yaml": string_schema()}),
                 &["stagingDir", "context", "yaml"],
+            ),
+            None,
+        ),
+        tool(
+            "discover_pr_knowledge_stage",
+            "Stage Discover PR comment knowledge",
+            "Writes the PR comment knowledge document built from human pull-request comments, with the collected pull requests newest first and the requested count, and returns its path and schema version. Publication merges it and renders the pr-comment-knowledge skill.",
+            object_schema(
+                json!({"stagingDir": string_schema(), "knowledge": json!({"type": "object"})}),
+                &["stagingDir", "knowledge"],
+            ),
+            None,
+        ),
+        tool(
+            "discover_pr_style_stage",
+            "Stage a Discover PR style profile",
+            "Writes the analyzer's structured PR style profile and the managed pr-style-profile skill into the run's staging directory and returns their paths. The analyzer computes every fact; this tool copies them.",
+            object_schema(
+                json!({"stagingDir": string_schema(), "profile": json!({"type": "object"})}),
+                &["stagingDir", "profile"],
             ),
             None,
         ),

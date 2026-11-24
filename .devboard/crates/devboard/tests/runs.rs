@@ -104,8 +104,9 @@ fn fixture_repo(scratch: &Scratch) -> PathBuf {
     write(&repo.join("GOAL.md"), "# Runs goal\n");
     for name in [
         "discover-sheet.md",
-        "discover-contribution.md",
         "discover-standalone.md",
+        "pr-style.md",
+        "devboard-collect-pr-knowledge.md",
         "discover-testing-strategy.md",
         "discover-naming-conventions.md",
         "discover-coding-conventions.md",

@@ -14,8 +14,9 @@
   import AgentActivityBar from "./AgentActivityBar.svelte";
   import DiscoverAgentCard from "./DiscoverAgentCard.svelte";
   import DataTable from "./DataTable.svelte";
-  import DiscoverContribution from "./DiscoverContribution.svelte";
   import DiscoverOverview from "./DiscoverOverview.svelte";
+  import DiscoverPrCommentKnowledge from "./DiscoverPrCommentKnowledge.svelte";
+  import DiscoverPrStyle from "./DiscoverPrStyle.svelte";
   import Button from "./ui/button.svelte";
   import CommandButton from "./CommandButton.svelte";
   import Input from "./ui/input.svelte";
@@ -111,15 +112,16 @@
 
   /**
    * The agent whose work the open page reports: its own card, the Glossary
-   * page's Glossary Agent, the Contribution page's Contribution Agent, or the
-   * agent that owns a skill page. The Overview and the warnings page report the
-   * seven-agent suite instead, and only the Overview runs it.
+   * page's Glossary Agent, the PR pages' own agents, or the agent that owns a
+   * skill page. The Overview and the warnings page report the eight-agent
+   * suite instead, and only the Overview runs it.
    */
   const ownerAgent = $derived.by((): string | null => {
     if (tab === null) return null;
     if (tab.kind === "agent") return tab.resourceId;
     if (tab.kind === "glossary") return "discover-glossary";
-    if (tab.kind === "contribution") return "discover-contribution";
+    if (tab.kind === "pr-style") return "discover-pr-style";
+    if (tab.kind === "pr-comment-knowledge") return "discover-pr-knowledge";
     if (tab.kind === "skill") {
       return DISCOVER_AGENTS.find((descriptor) => descriptor.skill === tab.resourceId)?.id ?? null;
     }
@@ -146,7 +148,7 @@
     ownerAgent === null ? "Discover" : (discover.agent(ownerAgent)?.label ?? "Discovery agent"),
   );
   /**
-   * The seven-agent suite's own run state, the same source the sidebar's
+   * The eight-agent suite's own run state, the same source the sidebar's
    * Overview entry reads. The Overview and the warnings page report the suite,
    * so one agent's run never paints their bar running.
    */
@@ -501,7 +503,15 @@
 
 <div class="mode-body discover-body">
   {#if tab !== null &&
-    ["overview", "glossary", "contribution", "skill", "warnings", "agent"].includes(tab.kind)}
+    [
+      "overview",
+      "glossary",
+      "pr-style",
+      "pr-comment-knowledge",
+      "skill",
+      "warnings",
+      "agent",
+    ].includes(tab.kind)}
     <AgentActivityBar
       identity={`${layout.mode}:${tab.id}`}
       label={barLabel}
@@ -512,38 +522,65 @@
     >
       {#snippet control()}
         {#if ownerAgent !== null}
-          {#if agentRunActive}
-            <CommandButton
-              bare
-              type="button"
-              class="discover-run__stop"
-              label="Stop"
-              evidence={() => discover.active}
-              command={() => discover.stop()}
-              data-testid={agentStopTestId}
-              data-command="discover.stop"
-              title={agentStopTitle}
-            >
-              Stop
-            </CommandButton>
-          {:else}
-            <CommandButton
-              variant="default"
-              label={(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
-              busyLabel={(agentCard?.state ?? "idle") === "idle"
-                ? "Starting…"
-                : "Re-running…"}
-              evidence={() => discover.agent(ownerAgent)?.state}
-              scope={() => ownerAgent}
-              command={() => discover.startAgent(ownerAgent)}
-              data-command={`discover.agent.start.${ownerAgent}`}
-              data-testid="discover-agent-start"
-              disabled={discover.agentStartDisabled(ownerAgent)}
-              title={discover.agentStartTitle(ownerAgent)}
-            >
-              {(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
-            </CommandButton>
-          {/if}
+          <div class="discover-agent-controls">
+            {#if ownerAgent === "discover-pr-knowledge" && !agentRunActive}
+              <label class="discover-pr-count">
+                <span class="discover-pr-count__label">Pull requests</span>
+                <input
+                  class="discover-pr-count__input"
+                  type="text"
+                  inputmode="numeric"
+                  value={discover.prKnowledgeCount}
+                  aria-label="Pull requests to read; 0 reads all history"
+                  data-testid="discover-pr-knowledge-count"
+                  oninput={(event) => discover.setPrKnowledgeCount(event.currentTarget.value)}
+                />
+              </label>
+            {/if}
+            {#if agentRunActive}
+              <CommandButton
+                bare
+                type="button"
+                class="discover-run__stop"
+                label="Stop"
+                evidence={() => discover.active}
+                command={() => discover.stop()}
+                data-testid={agentStopTestId}
+                data-command="discover.stop"
+                title={agentStopTitle}
+              >
+                Stop
+              </CommandButton>
+            {:else}
+              <CommandButton
+                variant="default"
+                label={(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
+                busyLabel={(agentCard?.state ?? "idle") === "idle"
+                  ? "Starting…"
+                  : "Re-running…"}
+                evidence={() => discover.agent(ownerAgent)?.state}
+                scope={() => ownerAgent}
+                command={() => discover.startAgent(ownerAgent)}
+                data-command={`discover.agent.start.${ownerAgent}`}
+                data-testid="discover-agent-start"
+                disabled={discover.agentStartDisabled(ownerAgent)}
+                title={discover.agentStartTitle(ownerAgent)}
+              >
+                {(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
+              </CommandButton>
+            {/if}
+            {#if ownerAgent === "discover-pr-knowledge" &&
+              !agentRunActive &&
+              discover.prKnowledgeCountError !== null}
+              <span
+                class="discover-pr-count__error"
+                role="alert"
+                data-testid="discover-pr-knowledge-count-error"
+              >
+                {discover.prKnowledgeCountError}
+              </span>
+            {/if}
+          </div>
         {:else if tab.kind === "overview"}
           {#if discover.runningAll}
             <CommandButton
@@ -585,8 +622,10 @@
     <DiscoverOverview />
   {:else if tab.kind === "glossary"}
     {@render glossaryPanel()}
-  {:else if tab.kind === "contribution"}
-    <DiscoverContribution />
+  {:else if tab.kind === "pr-style"}
+    <DiscoverPrStyle />
+  {:else if tab.kind === "pr-comment-knowledge"}
+    <DiscoverPrCommentKnowledge />
   {:else if tab.kind === "skill"}
     {@render skillPanel()}
   {:else if tab.kind === "warnings"}

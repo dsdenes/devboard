@@ -534,7 +534,7 @@ pub static ROUTES: &[Route] = &[
         "discoverAgent",
         POST,
         "/discoveries/agent-scans",
-        [body_field!("agent", "agent")],
+        [body_field!("agent", "agent"), body_field!("count", "count")],
         201,
         true
     ),

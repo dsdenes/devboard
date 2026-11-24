@@ -12,9 +12,9 @@ afterEach(() => notifications.clear());
 describe("discover failures", () => {
   test("a run failure stays on its agent's card and off every other surface", () => {
     const discover = connect();
-    const message = "The Contribution Agent run failed: the server exit interrupted the run.";
-    discover.handleEvent({ type: "discoverError", agent: "discover-contribution", message });
-    expect(discover.errorAgent).toBe("discover-contribution");
+    const message = "The PR Style run failed: the server exit interrupted the run.";
+    discover.handleEvent({ type: "discoverError", agent: "discover-pr-style", message });
+    expect(discover.errorAgent).toBe("discover-pr-style");
     expect(discover.displayError).toBe(message);
     expect(discover.noticeError).toBeNull();
     expect(notifications.items).toHaveLength(0);

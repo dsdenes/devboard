@@ -81,7 +81,8 @@ function payload(
     sheet: null,
     dependencyRepositories: {},
     overviewLinks: {},
-    contribution: null,
+    prStyle: null,
+    prKnowledge: null,
     glossaries: options.glossaries ?? [],
     glossaryUsage: options.usage ?? {},
     glossarySignificance: options.significance ?? {},
@@ -183,7 +184,7 @@ async function activateControl(): Promise<unknown[]> {
   }
 }
 
-test("the Overview page owns the seven-agent Run all control", async () => {
+test("the Overview page owns the eight-agent Run all control", async () => {
   await show(
     { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
     payload(),
@@ -210,18 +211,18 @@ test("a single agent's live run never marks the Overview bar", async () => {
   await show(
     { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
     payload({
-      states: { "discover-contribution": "running" },
-      activeAgent: "discover-contribution",
+      states: { "discover-pr-style": "running" },
+      activeAgent: "discover-pr-style",
     }),
   );
   discover.handleEvent({
     type: "discoverActivity",
-    agent: "discover-contribution",
-    text: "- contribution: recorded a staged contribution.",
+    agent: "discover-pr-style",
+    text: "- pr-style: measured the merged pull request sample.",
   });
   discover.handleEvent({
     type: "discoverQuestion",
-    agent: "discover-contribution",
+    agent: "discover-pr-style",
     id: "q-1",
     message: "Which tier?",
     options: [{ id: "one", label: "One" }],
@@ -245,8 +246,8 @@ test("the Run all suite paints the Overview bar running with its start time", as
   await show(
     { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
     payload({
-      states: { "discover-contribution": "running" },
-      activeAgent: "discover-contribution",
+      states: { "discover-pr-style": "running" },
+      activeAgent: "discover-pr-style",
       runningAll: true,
     }),
   );
@@ -257,32 +258,32 @@ test("the Run all suite paints the Overview bar running with its start time", as
   );
 });
 
-test("a Contribution skill page starts the Contribution agent only", async () => {
+test("a PR Style skill page starts the PR Style agent only", async () => {
   await show(
     {
-      id: "contribution-skill",
+      id: "pr-style-profile",
       kind: "skill",
-      resourceId: "discover-contribution",
-      title: "Contribution",
+      resourceId: "pr-style-profile",
+      title: "PR Style",
     },
     payload(),
   );
-  expect(bar().getAttribute("aria-label")).toBe("Contribution Agent activity");
+  expect(bar().getAttribute("aria-label")).toBe("PR Style activity");
   expect(controlTestId()).toBe("discover-agent-start");
-  expect(controlCommand()).toBe("discover.agent.start.discover-contribution");
+  expect(controlCommand()).toBe("discover.agent.start.discover-pr-style");
 });
 
 test("a skill page stops only its own running agent", async () => {
   await show(
     {
-      id: "contribution-skill",
+      id: "pr-style-profile",
       kind: "skill",
-      resourceId: "discover-contribution",
-      title: "Contribution",
+      resourceId: "pr-style-profile",
+      title: "PR Style",
     },
     payload({
-      states: { "discover-contribution": "running" },
-      activeAgent: "discover-contribution",
+      states: { "discover-pr-style": "running" },
+      activeAgent: "discover-pr-style",
     }),
   );
   expect(controlTestId()).toBe("discover-agent-stop");
@@ -292,11 +293,11 @@ test("a skill page stops only its own running agent", async () => {
   expect(sent).toEqual([{ type: "stopDiscover" }]);
 });
 
-const CONTRIBUTION_SKILL_TAB = {
-  id: "contribution-skill",
+const PR_STYLE_SKILL_TAB = {
+  id: "pr-style-profile",
   kind: "skill",
-  resourceId: "discover-contribution",
-  title: "Contribution",
+  resourceId: "pr-style-profile",
+  title: "PR Style",
 };
 
 function skillPill(): Element {
@@ -306,7 +307,7 @@ function skillPill(): Element {
 }
 
 test("an unpublished skill page names a pending file instead of a missing one", async () => {
-  await show(CONTRIBUTION_SKILL_TAB, payload({ skills: [] }));
+  await show(PR_STYLE_SKILL_TAB, payload({ skills: [] }));
   expect(skillPill().getAttribute("data-state")).toBe("pending");
   expect(skillPill().getAttribute("data-tone")).toBe("muted");
   expect(skillPill().textContent?.trim()).toBe("Not generated yet");
@@ -318,10 +319,10 @@ test("an unpublished skill page names a pending file instead of a missing one", 
 
 test("a published skill whose live file is gone keeps the missing state", async () => {
   await show(
-    CONTRIBUTION_SKILL_TAB,
+    PR_STYLE_SKILL_TAB,
     payload({
       skills: [
-        { name: "discover-contribution", state: "missing", baseline: null, live: null },
+        { name: "pr-style-profile", state: "missing", baseline: null, live: null },
       ],
     }),
   );
@@ -335,14 +336,14 @@ test("a published skill whose live file is gone keeps the missing state", async 
 test("a Run all suite stops the whole sequence from the running agent's page", async () => {
   await show(
     {
-      id: "discover-contribution",
+      id: "discover-pr-style",
       kind: "agent",
-      resourceId: "discover-contribution",
-      title: "Contribution Agent",
+      resourceId: "discover-pr-style",
+      title: "PR Style",
     },
     payload({
-      states: { "discover-contribution": "running" },
-      activeAgent: "discover-contribution",
+      states: { "discover-pr-style": "running" },
+      activeAgent: "discover-pr-style",
       runningAll: true,
     }),
   );
@@ -354,32 +355,32 @@ test("a Run all suite stops the whole sequence from the running agent's page", a
   expect(Object.keys(REST_OPERATIONS)).toContain("stopDiscover");
 });
 
-test("the Contribution page starts the Contribution Agent only", async () => {
+test("the PR Style page starts the PR Style agent only", async () => {
   await show(
     {
-      id: "contribution",
-      kind: "contribution",
-      resourceId: "contribution",
-      title: "Contribution",
+      id: "pr-style",
+      kind: "pr-style",
+      resourceId: "pr-style",
+      title: "PR Style",
     },
     payload(),
   );
-  expect(bar().getAttribute("aria-label")).toBe("Contribution Agent activity");
+  expect(bar().getAttribute("aria-label")).toBe("PR Style activity");
   expect(controlTestId()).toBe("discover-agent-start");
-  expect(controlCommand()).toBe("discover.agent.start.discover-contribution");
+  expect(controlCommand()).toBe("discover.agent.start.discover-pr-style");
 });
 
-test("the Contribution page stops only its own running agent", async () => {
+test("the PR Style page stops only its own running agent", async () => {
   await show(
     {
-      id: "contribution",
-      kind: "contribution",
-      resourceId: "contribution",
-      title: "Contribution",
+      id: "pr-style",
+      kind: "pr-style",
+      resourceId: "pr-style",
+      title: "PR Style",
     },
     payload({
-      states: { "discover-contribution": "running" },
-      activeAgent: "discover-contribution",
+      states: { "discover-pr-style": "running" },
+      activeAgent: "discover-pr-style",
     }),
   );
   expect(controlTestId()).toBe("discover-agent-stop");
@@ -389,13 +390,13 @@ test("the Contribution page stops only its own running agent", async () => {
   expect(sent).toEqual([{ type: "stopDiscover" }]);
 });
 
-test("another agent's live run never marks the Contribution page", async () => {
+test("another agent's live run never marks the PR Style page", async () => {
   await show(
     {
-      id: "contribution",
-      kind: "contribution",
-      resourceId: "contribution",
-      title: "Contribution",
+      id: "pr-style",
+      kind: "pr-style",
+      resourceId: "pr-style",
+      title: "PR Style",
     },
     payload({ states: { sheet: "running" }, activeAgent: "sheet" }),
   );
@@ -411,7 +412,7 @@ test("another agent's live run never marks the Contribution page", async () => {
     "No activity yet.",
   );
   expect(controlTestId()).toBe("discover-agent-start");
-  expect(controlCommand()).toBe("discover.agent.start.discover-contribution");
+  expect(controlCommand()).toBe("discover.agent.start.discover-pr-style");
 });
 
 test("the Glossary page starts the Glossary Agent only", async () => {
@@ -433,13 +434,13 @@ test("the warnings page carries no run control", async () => {
   expect(controlTestId()).toBe("none");
 });
 
-test("another agent's live run never marks the Contribution skill page", async () => {
+test("another agent's live run never marks the PR Style skill page", async () => {
   await show(
     {
-      id: "contribution-skill",
+      id: "pr-style-profile",
       kind: "skill",
-      resourceId: "discover-contribution",
-      title: "Contribution",
+      resourceId: "pr-style-profile",
+      title: "PR Style",
     },
     payload({ states: { sheet: "running" }, activeAgent: "sheet" }),
   );
@@ -455,7 +456,7 @@ test("another agent's live run never marks the Contribution skill page", async (
     "No activity yet.",
   );
   expect(controlTestId()).toBe("discover-agent-start");
-  expect(controlCommand()).toBe("discover.agent.start.discover-contribution");
+  expect(controlCommand()).toBe("discover.agent.start.discover-pr-style");
 });
 
 test("an agent card keeps its own start control", async () => {
@@ -543,15 +544,15 @@ test("a start latch armed on one agent never follows the operator to another age
     // the page's subject is what tells this control it no longer owns it.
     await view.rerender({
       tab: {
-        id: "discover-contribution",
+        id: "discover-pr-style",
         kind: "agent",
-        resourceId: "discover-contribution",
-        title: "Contribution Agent",
+        resourceId: "discover-pr-style",
+        title: "PR Style",
       },
     });
     await tick();
     const next = bar().querySelector('[data-testid="discover-agent-start"]');
-    expect(next?.getAttribute("data-command")).toBe("discover.agent.start.discover-contribution");
+    expect(next?.getAttribute("data-command")).toBe("discover.agent.start.discover-pr-style");
     expect(next?.hasAttribute("aria-busy")).toBe(false);
     expect(next?.textContent?.trim()).toBe("Start");
     expect(next?.hasAttribute("disabled")).toBe(false);

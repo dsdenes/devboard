@@ -38,6 +38,53 @@ The command arguments arrive as at most two whitespace-delimited tokens:
 Reject anything else, for example a non-numeric count or a third token, and print the expected
 usage. Do not reinterpret an invalid argument as a different selection.
 
+## Discover runs
+
+When the first argument is an existing directory under
+`<host>/.omp/discover/staging/`, this is the Discover PR Comment Knowledge
+agent. Its arguments are `<staging-dir> <count>`:
+
+- `count` is `0` (all history) or a positive integer (the newest N), default
+  `100`. The page validates it before start and names any refusal.
+- The published state is `<host>/.omp/discover/pr-comment-knowledge.json`; the
+  skill is `<host>/.omp/skills/pr-comment-knowledge/SKILL.md`, rendered by
+  publication from the staged facts. A Discover run never writes
+  `<host>/.agents/skills/**`, never calls `discover_skill_stage`, and never
+  touches the standalone processed-state file.
+- Read the existing published document before extracting. Its `processed`
+  numbers are the pull requests already reviewed; process only collected
+  pull requests that are missing from that set. A rerun whose selected window
+  holds nothing new stages nothing new.
+- Produce the complete resulting facts, not a delta. Keep every prior fact the
+  new comments do not contradict, narrow one they sharpen, replace or remove
+  one they prove wrong, and move unresolved disagreement to `open`. The same
+  human-comments-only rule applies: descriptions, diffs, commits, bots, CI,
+  and linked issues are not sources.
+- Collect into `<host>/.omp/discover/pr-comment-knowledge-raw/` with
+  `bash .omp/commands/discover-pr-knowledge.sh <count|all> <owner/repo> <dir>`.
+- Stage exactly one document with `discover_pr_knowledge_stage`:
+
+```json
+{
+  "schemaVersion": 1,
+  "requestedCount": 100,
+  "pullRequests": [
+    {"number": 42, "title": "fix(orders): keep the empty total at zero", "mergedAt": "2026-05-04T10:00:00Z"}
+  ],
+  "rules": ["Treat an empty order total as zero, never as a missing value."],
+  "pitfalls": ["A missing total is not the same as a zero total."],
+  "open": []
+}
+```
+
+  `pullRequests` is the collected window, newest first and unique, and must
+  list at least one pull request. `0` reads all; a positive count reads only
+  the newest N. Every bullet is one durable fact, without its own bullet
+  marker, URL, or date.
+- When no authenticated `gh` account can read the repository, no pull request
+  exists, or no comment yields a durable fact, report the concrete reason and
+  stage nothing. The page then shows the failure instead of an invented rule.
+
 ## What to keep
 
 Include: business and domain rules; why a boundary, flag, or flow exists; failure modes, nulls,

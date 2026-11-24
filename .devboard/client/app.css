@@ -1816,6 +1816,61 @@ kbd {
   opacity: 0.45;
 }
 
+.discover-agent-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.discover-pr-count {
+  align-items: center;
+  color: var(--muted-foreground);
+  display: inline-flex;
+  font-size: 11px;
+  gap: 6px;
+}
+
+.discover-pr-count__input {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  height: 24px;
+  padding: 0 6px;
+  width: 64px;
+}
+
+.discover-pr-count__error {
+  color: var(--error);
+  font-size: 11px;
+}
+
+.discover-exemplar {
+  border-left: 2px solid var(--border-subtle);
+  margin: 0 0 12px;
+  padding-left: 10px;
+}
+
+.discover-exemplar:last-child {
+  margin-bottom: 0;
+}
+
+.discover-exemplar__title {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.discover-exemplar__body {
+  font-size: 11.5px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* Queued question. */
 .discover-question__message {
   font-size: 13px;

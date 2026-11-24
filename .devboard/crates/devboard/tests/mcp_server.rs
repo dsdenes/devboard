@@ -1683,49 +1683,84 @@ async fn a_staged_skill_is_refused_exactly_as_publication_refuses_it() {
 
     context.environment.insert(
         devboard::discover_mode::DISCOVER_AGENT_ENV.to_string(),
-        "discover-contribution".to_string(),
+        "discover-pr-knowledge".to_string(),
     );
     let frames = drive(
         &context,
-        &[call(
-            95,
-            "discover-contribution",
-            "Contribution rules",
-            "# Contribution\n\n- Write one paragraph per concept.",
-        )],
+        &[
+            call(
+                95,
+                "discover-testing-strategy",
+                "Names the knowledge rules.",
+                "# Knowledge\n\n- Owned by another agent.",
+            ),
+            call(
+                96,
+                "discover-glossary",
+                "Names the knowledge rules.",
+                "# Knowledge\n\n- Owned by another agent.",
+            ),
+            call(
+                97,
+                "pr-comment-knowledge",
+                "Line one\nLine two",
+                "# Knowledge\n\nA paragraph is allowed.",
+            ),
+        ],
     )
     .await;
-    let sentence = {
-        let refused = reply(&frames, 95);
-        assert_eq!(refused["result"]["isError"], true, "call 95 is refused");
+    let message2 = |id: i64| {
+        let refused = reply(&frames, id);
+        assert_eq!(refused["result"]["isError"], true, "call {id} is refused");
         refused["result"]["content"][0]["text"]
             .as_str()
             .expect("tool text")
             .to_string()
     };
-    assert!(sentence.contains("must be one sentence"), "{sentence}");
+    let unowned = message2(95);
+    assert!(
+        unowned.contains(
+            "the discover-pr-knowledge agent owns pr-comment-knowledge; \
+             it cannot stage discover-testing-strategy."
+        ),
+        "{unowned}"
+    );
+    let wrong_owner = message2(96);
+    assert!(
+        wrong_owner.contains("it cannot stage discover-glossary."),
+        "{wrong_owner}"
+    );
+    let one_line = message2(97);
+    assert!(
+        one_line.contains("description must be one line."),
+        "{one_line}"
+    );
     assert!(
         !staging.join("skills").exists(),
-        "a refused description stages nothing"
+        "a refused document stages nothing"
     );
 
     let frames = drive(
         &context,
         &[call(
-            96,
-            "discover-contribution",
-            "Names the contribution rules.",
-            "# Contribution\n\n- Write one paragraph per concept.",
+            98,
+            "pr-comment-knowledge",
+            "Names the knowledge rules.",
+            "# Knowledge\n\nA paragraph is allowed.\n\n- One durable fact.",
         )],
     )
     .await;
-    let staged = tool_result(&frames, 96);
-    assert_eq!(staged["name"], "discover-contribution");
-    let document = std::fs::read_to_string(staging.join("skills/discover-contribution/SKILL.md"))
+    let staged = tool_result(&frames, 98);
+    assert_eq!(staged["name"], "pr-comment-knowledge");
+    let document = std::fs::read_to_string(staging.join("skills/pr-comment-knowledge/SKILL.md"))
         .expect("the staged skill");
     assert!(
-        document.contains("devboard-skill: contribution"),
-        "the staged document carries the contribution role: {document}"
+        document.contains("devboard-skill: pr-comment-knowledge"),
+        "the staged document carries the knowledge role: {document}"
+    );
+    assert!(
+        document.contains("A paragraph is allowed."),
+        "prose is part of a knowledge skill: {document}"
     );
 
     let quote = "Wrote /etc/sysctl.d/99-io-tuning.conf and pasted \
@@ -1734,22 +1769,21 @@ async fn a_staged_skill_is_refused_exactly_as_publication_refuses_it() {
         &context,
         &[
             call(
-                97,
-                "discover-contribution",
-                "Names the contribution rules.",
+                99,
+                "pr-comment-knowledge",
+                "Names the knowledge rules.",
                 &format!(
-                    "# Contribution\n\n- Read `.omp/discover/contribution.json` before writing \
-                     a pull request.\n\n\
+                    "# Knowledge\n\nRead the facts.\n\n\
                      ## Exemplars\n\
                      > PR #42 — fix(sysctl): tune the dirty-page drop-in\n\
                      > {quote}"
                 ),
             ),
             call(
-                98,
-                "discover-contribution",
-                "Names the contribution rules.",
-                "# Contribution\n\n- Use ghp_0123456789abcdefghijklmnopqrstuvwxyz as the \
+                100,
+                "pr-comment-knowledge",
+                "Names the knowledge rules.",
+                "# Knowledge\n\n- Use ghp_0123456789abcdefghijklmnopqrstuvwxyz as the \
                  credential.\n\n\
                  ## Exemplars\n\
                  > PR #42 — fix(sysctl): tune the dirty-page drop-in\n\
@@ -1758,15 +1792,15 @@ async fn a_staged_skill_is_refused_exactly_as_publication_refuses_it() {
         ],
     )
     .await;
-    let quoted = tool_result(&frames, 97);
-    assert_eq!(quoted["name"], "discover-contribution");
-    let document = std::fs::read_to_string(staging.join("skills/discover-contribution/SKILL.md"))
+    let quoted = tool_result(&frames, 99);
+    assert_eq!(quoted["name"], "pr-comment-knowledge");
+    let document = std::fs::read_to_string(staging.join("skills/pr-comment-knowledge/SKILL.md"))
         .expect("the staged skill");
     assert!(
         document.contains(&format!("> {quote}")),
         "the quoted exemplar lands unchanged: {document}"
     );
-    let refused_secret = reply(&frames, 98);
+    let refused_secret = reply(&frames, 100);
     assert_eq!(
         refused_secret["result"]["isError"], true,
         "an authored bullet carrying a secret is still refused"

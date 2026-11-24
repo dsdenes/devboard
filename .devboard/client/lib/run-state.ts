@@ -89,7 +89,7 @@ export function discoverAgentRunState(
 }
 
 /**
- * The seven-agent Run all suite's own entry state. The Overview entry is the
+ * The eight-agent Run all suite's own entry state. The Overview entry is the
  * only entry sourced by the suite: starting one agent never marks it.
  */
 export function discoverSuiteRunState(

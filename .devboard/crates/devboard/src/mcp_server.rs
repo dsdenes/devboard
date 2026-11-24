@@ -71,13 +71,14 @@ const FLOW_CATEGORIES: [&str; 7] = [
     "structure",
 ];
 
-const DISCOVER_SKILL_NAMES: [&str; 6] = [
+const DISCOVER_SKILL_NAMES: [&str; 7] = [
     "discover-architecture-boundaries",
-    "discover-contribution",
     "discover-coding-conventions",
     "discover-glossary",
     "discover-naming-conventions",
     "discover-testing-strategy",
+    "pr-comment-knowledge",
+    "pr-style-profile",
 ];
 
 const ENTRY_POINT_SURFACES: [&str; 5] = [
@@ -733,8 +734,9 @@ fn mutating_tool(name: &str) -> bool {
         "background_agent_control"
             | "mcp_optimizer_proposal_skip"
             | "design_release_request"
-            | "discover_contribution_stage"
             | "discover_glossary_stage"
+            | "discover_pr_knowledge_stage"
+            | "discover_pr_style_stage"
             | "discover_sheet_stage"
             | "discover_significance_stage"
             | "discover_skill_stage"
@@ -1104,8 +1106,9 @@ async fn dispatch(
         "background_agents_list" => Ok(json!({"agents": background_agents_list(context).await?})),
         "devboard_status" => devboard_status(context).await,
         "design_release_request" => design_release_request(context, args),
-        "discover_contribution_stage" => stage_discover_contribution(context, args),
         "discover_glossary_stage" => stage_discover_glossary(context, args),
+        "discover_pr_knowledge_stage" => stage_discover_pr_knowledge(context, args),
+        "discover_pr_style_stage" => stage_discover_pr_style(context, args),
         "discover_sheet_stage" => stage_discover_sheet(context, args),
         "discover_significance_stage" => stage_discover_significance(context, args),
         "discover_skill_stage" => stage_discover_skill(context, args),
@@ -1980,15 +1983,70 @@ fn stage_discover_sheet(context: &McpContext, args: &Map<String, Value>) -> Resu
     Ok(json!({"path": path.to_string_lossy(), "schemaVersion": schema_version_of(&sheet)}))
 }
 
-fn stage_discover_contribution(
+fn stage_discover_pr_style(
     context: &McpContext,
     args: &Map<String, Value>,
 ) -> Result<Value, String> {
     let directory = staging_directory(context, args.get("stagingDir"))?;
-    let contribution = object_argument(args.get("contribution"), "contribution")?;
-    let path = directory.join("contribution.json");
-    pretty_write(&path, &Value::Object(contribution.clone())).map_err(|error| error.to_string())?;
-    Ok(json!({"path": path.to_string_lossy(), "schemaVersion": schema_version_of(&contribution)}))
+    let profile = object_argument(args.get("profile"), "profile")?;
+    let description = profile
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if description.trim().is_empty() || description.contains(['\n', '\r']) {
+        return Err("profile.description must be the analyzer's one-line description.".to_string());
+    }
+    let body = profile
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if !starts_with_heading(body) {
+        return Err("profile.body must be the analyzer's markdown body.".to_string());
+    }
+    let Some(facts) = profile.get("facts").and_then(Value::as_object) else {
+        return Err("profile.facts must be the analyzer's structured facts.".to_string());
+    };
+    let text = crate::discover_mode::discover_skill_text("pr-style-profile", description, body);
+    crate::discover_mode::validate_prose_skill_text(
+        "pr-style-profile",
+        &text,
+        "skills/pr-style-profile/SKILL.md",
+    )?;
+    let document = json!({
+        "schemaVersion": 1,
+        "description": description.trim(),
+        "body": body.trim(),
+        "facts": Value::Object(facts.clone()),
+    });
+    let document_path = directory.join("pr-style.json");
+    pretty_write(&document_path, &document).map_err(|error| error.to_string())?;
+    let skill_path = directory.join("skills/pr-style-profile/SKILL.md");
+    if let Some(parent) = skill_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(&skill_path, text).map_err(|error| error.to_string())?;
+    Ok(json!({
+        "document": document_path.to_string_lossy(),
+        "skill": skill_path.to_string_lossy(),
+        "name": "pr-style-profile",
+    }))
+}
+
+fn stage_discover_pr_knowledge(
+    context: &McpContext,
+    args: &Map<String, Value>,
+) -> Result<Value, String> {
+    let directory = staging_directory(context, args.get("stagingDir"))?;
+    let knowledge = object_argument(args.get("knowledge"), "knowledge")?;
+    if knowledge.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err("knowledge.schemaVersion must be 1.".to_string());
+    }
+    let path = directory.join("pr-comment-knowledge.json");
+    pretty_write(&path, &Value::Object(knowledge.clone())).map_err(|error| error.to_string())?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "schemaVersion": schema_version_of(&knowledge),
+    }))
 }
 
 fn stage_discover_glossary(
@@ -2100,24 +2158,13 @@ fn stage_discover_skill(context: &McpContext, args: &Map<String, Value>) -> Resu
         return Err("body must start with a level-one heading.".to_string());
     }
     let body = body.trim_end();
-    let skill = name.strip_prefix("discover-").unwrap_or(name);
-    let quoted = crate::jsjson::stringify(&Value::String(description.trim().to_string()));
-    let text = [
-        "---",
-        &format!("name: {name}"),
-        &format!("description: {quoted}"),
-        "metadata:",
-        "  devboard-managed: \"true\"",
-        "  devboard-family: \"discover\"",
-        &format!("  devboard-skill: {skill}"),
-        "---",
-        "",
-        body,
-        "",
-    ]
-    .join("\n");
+    let text = crate::discover_mode::discover_skill_text(name, description, body);
     let label = format!("skills/{name}/SKILL.md");
-    crate::discover_mode::validate_skill_text(name, &text, &label).map(|_| ())?;
+    if name == "pr-style-profile" || name == "pr-comment-knowledge" {
+        crate::discover_mode::validate_prose_skill_text(name, &text, &label).map(|_| ())?;
+    } else {
+        crate::discover_mode::validate_skill_text(name, &text, &label).map(|_| ())?;
+    }
     let path = directory.join("skills").join(name).join("SKILL.md");
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;

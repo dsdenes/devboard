@@ -35,6 +35,28 @@ command arguments arrive as optional analyzer arguments:
 
 Arguments (empty means the current checkout): $ARGUMENTS
 
+## Discover run
+
+When the only argument is an existing directory under
+`<host>/.omp/discover/staging/`, this is the Discover PR Style agent. The run
+produces the same analyzer bytes for publication instead of a standalone file:
+
+1. Resolve `<devboard>` exactly as below.
+2. Run `<devboard> pr-style --repo <host> --limit 100 --json` and read the JSON
+   document it prints.
+3. Call `discover_pr_style_stage` once with `stagingDir` set to the staging
+   directory and `profile` set to `{"description": <document.description>,
+   "body": <document.body>, "facts": <document.facts>}`. The tool writes
+   `pr-style.json` and the managed `pr-style-profile` skill.
+4. Never write `<host>/.agents/skills/**`, never stage a skill with
+   `discover_skill_stage`, and never compute, round, or restate a statistic
+   yourself. The analyzer's `facts` are the page's only numbers.
+5. When the analyzer exits non-zero or prints no JSON, report its first error
+   line and stage nothing. No profile is invented from an empty sample.
+   When the document carries `facts.degraded: true`, report
+   `facts.unavailable` as the reason the forge sample was unavailable: those
+   facts describe git history only and the skill body says so.
+
 ## Run
 
 Resolve `<devboard>` once from the `harnessDirectory` that `devboard_status` names:

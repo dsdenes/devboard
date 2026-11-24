@@ -3,8 +3,8 @@
 //! It answers the protocol handshake, streams a little activity, optionally
 //! interviews the developer, writes `status: accepted` into the frontmatter of
 //! the record named in the prompt, and ends the turn. With `--discover` it
-//! instead stages the sheet, glossary, contribution document, and six Discover
-//! skills named by the agent's `/discover-*` command.
+//! instead stages the sheet, glossary, PR style profile, PR comment knowledge,
+//! and five Discover skills named by the agent's `/discover-*` command.
 //!
 //! The port keeps the TypeScript fixture's observable behavior: the same
 //! flags, the same frames, and the same staged bytes. It is a std-only peer
@@ -37,7 +37,6 @@ const SETTLE_DELAY_MS: u64 = 400;
 const CREATED_GOAL: &str = "# Created goal\n\nThe agent wrote this.";
 const REVISED_GOAL: &str = "# Revised goal\n\nThe agent rewrote this.";
 const DISCOVER_SECRET: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
-const CLOSED_UNMERGED_MARKER: &str = "CLOSED-UNMERGED-DESCRIPTION-MUST-NOT-LEAK";
 const ASK_INSTRUCTION: &str = "\nQuestion: ";
 const ASK_ANSWER_ONE: &str =
     "The issues indicator shows the lifecycle the detached worker published for this repository. \
@@ -471,12 +470,13 @@ impl Stub {
         if self.arguments.contains("discover") {
             let commands = [
                 "/discover-sheet",
-                "/discover-contribution",
                 "/discover-testing-strategy",
                 "/discover-naming-conventions",
                 "/discover-coding-conventions",
                 "/discover-architecture-boundaries",
                 "/discover-glossary",
+                "/discover-pr-style",
+                "/discover-pr-knowledge",
             ];
             if let Some(command) = commands
                 .iter()
@@ -488,11 +488,13 @@ impl Stub {
                 } else {
                     command.trim_start_matches('/').to_string()
                 };
-                let staging = first_line[command.len()..].trim();
+                let mut arguments = first_line[command.len()..].split_whitespace();
+                let staging = arguments.next().unwrap_or("");
+                let count = arguments.next().map(str::to_string);
                 if self.arguments.contains("discover-requires-wrappers") {
                     self.require_discover_wrappers(&command[1..])?;
                 }
-                return self.run_discover_agent(&agent, staging);
+                return self.run_discover_agent(&agent, staging, count.as_deref());
             }
         }
 
@@ -1705,22 +1707,45 @@ impl Stub {
     /// the command provider discovers commands from `<cwd>/.omp/commands`, and the
     /// wrapper reads its prompt from `.devboard/prompts` under that same root.
     fn require_discover_wrappers(&self, command: &str) -> std::result::Result<(), String> {
-        for relative in [".omp/commands", ".devboard/prompts"] {
-            let path = self.cwd.join(relative).join(format!("{command}.md"));
+        let prompt = match command {
+            "discover-pr-style" => "pr-style.md",
+            "discover-pr-knowledge" => "devboard-collect-pr-knowledge.md",
+            other => {
+                return self.require_discover_files(&format!("{other}.md"), &format!("{other}.md"))
+            }
+        };
+        self.require_discover_files(&format!("{command}.md"), prompt)
+    }
+
+    fn require_discover_files(
+        &self,
+        command_file: &str,
+        prompt_file: &str,
+    ) -> std::result::Result<(), String> {
+        for (relative, file) in [
+            (".omp/commands", command_file),
+            (".devboard/prompts", prompt_file),
+        ] {
+            let path = self.cwd.join(relative).join(file);
             if !path.is_file() {
-                return Err(format!(
-                    "stub: no {} for the /{command} turn",
-                    path.display()
-                ));
+                return Err(format!("stub: no {} for the Discover turn", path.display()));
             }
         }
-        self.log(&format!("harness {command} wrapper,prompt"));
+        self.log(&format!(
+            "harness {} wrapper,prompt",
+            command_file.strip_suffix(".md").unwrap_or(command_file)
+        ));
         Ok(())
     }
 
     /// One Discover agent's slice: the skill, the sheet, or the glossary and
     /// its sidecars.
-    fn run_discover_agent(&self, agent: &str, staging: &str) -> std::result::Result<(), String> {
+    fn run_discover_agent(
+        &self,
+        agent: &str,
+        staging: &str,
+        count: Option<&str>,
+    ) -> std::result::Result<(), String> {
         self.stream(&format!("Reading the host for {agent}"));
         self.stream(&format!("Staging {agent}"));
         self.sleep_ms(self.number_argument("discover-delay-ms"));
@@ -1763,19 +1788,19 @@ impl Stub {
             if let Some(skill) = skill {
                 self.stage_skill(&staging, &skill)?;
             }
+        } else if agent == "discover-pr-style" {
+            if !self.arguments.contains("discover-missing-artifact") {
+                self.stage_pr_style(&staging)?;
+            }
+        } else if agent == "discover-pr-knowledge" {
+            if !self.arguments.contains("discover-missing-artifact") {
+                self.stage_pr_knowledge(&staging, count)?;
+            }
         } else {
             let Some(skill) = self.discover_skill_for(agent) else {
                 eprintln!("stub: unknown discover agent {agent}");
                 self.exit_stub(2);
             };
-            let invalid = self
-                .arguments
-                .argument("discover-contribution-invalid")
-                .unwrap_or("");
-            if agent == "discover-contribution" && invalid != "missing-file" {
-                let document = self.contribution_doc();
-                self.stage_json(&staging, "contribution.json", &document)?;
-            }
             if !self.arguments.contains("discover-missing-artifact") {
                 self.stage_skill(&staging, &skill)?;
             }
@@ -1891,6 +1916,142 @@ impl Stub {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         fs::write(path, text).map_err(|error| error.to_string())
+    }
+
+    fn fixture_project(&self) -> String {
+        self.cwd
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "fixture-host".to_string())
+    }
+
+    /// The analyzer-shaped slice the real PR Style agent stages after running
+    /// `devboard pr-style --json`. The numbers are fixed fixture measurements.
+    fn stage_pr_style(&self, staging: &Path) -> std::result::Result<(), String> {
+        let project = self.fixture_project();
+        let description = format!(
+            "Author or review a pull request in {project}. Use before opening, sizing, titling, or describing a pull request."
+        );
+        let body = format!(
+            "# Pull request style — {project}\n\n\
+             Read this before writing a pull request.\n\n\
+             ## Sample\n\n\
+             | Field | Value |\n| --- | --- |\n| Sample | 4 merged pull requests |\n\n\
+             ## Size\n\nMedian 12 changed lines.\n\n\
+             ## Exemplars\n\n> PR #12 — feat(orders): keep empty order totals at zero\n> ## Summary\n> - Return zero for an empty order."
+        );
+        let facts = json!({
+            "project": project,
+            "forge": "github",
+            "host": "github.com",
+            "source": "forge",
+            "degraded": false,
+            "selection": "the 4 most recently merged pull requests",
+            "sample": {
+                "count": 4,
+                "limit": 4,
+                "primary": 4,
+                "automation": 0,
+                "automationFamilies": [],
+            },
+            "window": {"from": "2026-05-04T10:00:00.000Z", "to": "2026-02-01T08:00:00.000Z"},
+            "size": {
+                "lines": {"count": 4, "mean": 14.0, "p25": 9.0, "p50": 12.0, "p75": 20.0, "p90": 24.0, "max": 26.0},
+                "files": {"count": 4, "mean": 2.0, "p25": 1.0, "p50": 2.0, "p75": 3.0, "p90": 3.0, "max": 3.0},
+                "bands": [{"label": "1-20 lines", "count": 3, "share": 0.75}],
+                "ceilingLines": 24.0,
+                "ceilingFiles": 3.0,
+                "counted": 4,
+            },
+            "title": {
+                "conventional": 4,
+                "of": 4,
+                "dominantType": "feat",
+                "scopes": [{"scope": "orders", "count": 2}],
+                "medianChars": 42.0,
+                "types": [{"type": "feat", "count": 3, "share": 0.75}],
+            },
+            "description": {
+                "withBody": 4,
+                "empty": 0,
+                "medianLines": 5.0,
+                "medianChars": 90.0,
+                "openers": [{"kind": "heading", "count": 3}],
+                "headings": [{"heading": "summary", "count": 3}],
+            },
+            "branch": {
+                "of": 4,
+                "withWorkItem": 2,
+                "prefixes": [{"prefix": "feat", "count": 2}],
+            },
+            "exemplars": [{
+                "number": 12,
+                "title": "feat(orders): keep empty order totals at zero",
+                "body": "## Summary\n- Return zero for an empty order.",
+            }],
+        });
+        self.stage_json(
+            staging,
+            "pr-style.json",
+            &json!({
+                "schemaVersion": 1,
+                "description": description,
+                "body": body,
+                "facts": facts,
+            }),
+        )?;
+        let quoted =
+            serde_json::to_string(description.trim()).map_err(|error| error.to_string())?;
+        let text = [
+            "---",
+            "name: pr-style-profile",
+            &format!("description: {quoted}"),
+            "metadata:",
+            "  devboard-managed: \"true\"",
+            "  devboard-family: \"discover\"",
+            "  devboard-skill: pr-style-profile",
+            "---",
+            "",
+            body.trim_end(),
+            "",
+        ]
+        .join("\n");
+        let path = staging.join("skills/pr-style-profile/SKILL.md");
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        fs::write(path, text).map_err(|error| error.to_string())
+    }
+
+    fn stage_pr_knowledge(
+        &self,
+        staging: &Path,
+        count: Option<&str>,
+    ) -> std::result::Result<(), String> {
+        let requested = count
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(100);
+        self.stage_json(
+            staging,
+            "pr-comment-knowledge.json",
+            &json!({
+                "schemaVersion": 1,
+                "requestedCount": requested,
+                "pullRequests": [
+                    {"number": 12, "title": "feat(orders): keep empty order totals at zero", "mergedAt": "2026-05-04T10:00:00.000Z"},
+                    {"number": 11, "title": "fix(orders): reject a blank option", "mergedAt": "2026-04-01T10:00:00.000Z"},
+                    {"number": 10, "title": "chore(ci): cache the test job", "mergedAt": "2026-03-01T10:00:00.000Z"}
+                ],
+                "rules": [
+                    "Treat an empty order total as zero, never as a missing value.",
+                    "Reject a blank option before it reaches the order."
+                ],
+                "pitfalls": [
+                    "A missing total is not the same as a zero total."
+                ],
+                "open": []
+            }),
+        )
     }
 
     fn discover_evidence(&self) -> EvidencePaths {
@@ -2263,126 +2424,9 @@ impl Stub {
     }
 
     fn discover_skill_for(&self, agent: &str) -> Option<DiscoverSkill> {
-        if agent == "discover-contribution" {
-            let no_forge = self.arguments.contains("discover-contribution-no-forge");
-            let invalid = self
-                .arguments
-                .argument("discover-contribution-invalid")
-                .unwrap_or("");
-            return Some(contribution_skill(no_forge, invalid));
-        }
         discover_skills()
             .into_iter()
             .find(|skill| skill.name == agent)
-    }
-
-    fn contribution_doc(&self) -> Value {
-        let no_forge = self.arguments.contains("discover-contribution-no-forge");
-        let invalid = self
-            .arguments
-            .argument("discover-contribution-invalid")
-            .unwrap_or("");
-        let source = contribution_source(no_forge, invalid);
-        let install_fact = match invalid {
-            "no-value" => json!({
-                "key": "install",
-                "evidence": ["package.json"],
-                "confidence": "declared",
-            }),
-            "unknown-value" => json!({
-                "key": "install",
-                "value": "bun install",
-                "evidence": [],
-                "confidence": "unknown",
-                "reason": "No command was found.",
-            }),
-            "absolute" => json!({
-                "key": "install",
-                "value": "/home/operator/bin/install",
-                "evidence": ["package.json"],
-                "confidence": "declared",
-            }),
-            _ => json!({
-                "key": "install",
-                "value": "bun install",
-                "evidence": ["package.json"],
-                "confidence": "declared",
-            }),
-        };
-        json!({
-            "schemaVersion": 1,
-            "source": source,
-            "workflow": [
-                {
-                    "key": "entryPoints",
-                    "value": ["CONTRIBUTING.md", ".github/pull_request_template.md"],
-                    "evidence": ["README.md"],
-                    "confidence": "declared",
-                },
-                {
-                    "key": "steps",
-                    "value": [
-                        "Fork the repository and create a feature branch.",
-                        "Run the whole test suite before requesting review.",
-                        "Open a pull request that links the issue it closes.",
-                    ],
-                    "evidence": ["CONTRIBUTING.md"],
-                    "confidence": "declared",
-                },
-                {
-                    "key": "prerequisites",
-                    "value": ["Bun"],
-                    "evidence": ["package.json"],
-                    "confidence": "declared",
-                },
-                install_fact,
-                {
-                    "key": "build",
-                    "value": "bun run build",
-                    "evidence": ["package.json"],
-                    "confidence": "declared",
-                },
-                {
-                    "key": "lint",
-                    "value": "bun run lint",
-                    "evidence": ["package.json"],
-                    "confidence": "declared",
-                },
-                {
-                    "key": "typecheck",
-                    "value": "bunx tsc --noEmit",
-                    "evidence": ["package.json"],
-                    "confidence": "declared",
-                },
-                {
-                    "key": "run",
-                    "value": "bun run start",
-                    "evidence": ["package.json"],
-                    "confidence": "declared",
-                },
-            ],
-            "testing": [
-                {
-                    "key": "suite",
-                    "value": "bun test",
-                    "evidence": ["package.json"],
-                    "confidence": "declared",
-                },
-                {
-                    "key": "levels",
-                    "value": [
-                        {
-                            "level": "unit",
-                            "command": "bun test",
-                            "paths": ["test"],
-                            "fixtures": [],
-                        },
-                    ],
-                    "evidence": ["test/order.test.ts"],
-                    "confidence": "observed",
-                },
-            ],
-        })
     }
 }
 
@@ -3156,252 +3200,6 @@ fn discover_skills() -> Vec<DiscoverSkill> {
             ]),
         },
     ]
-}
-
-struct StubPullRequest {
-    number: i64,
-    title: &'static str,
-    body: &'static str,
-    merged_at: &'static str,
-    additions: i64,
-    deletions: i64,
-    files: Vec<&'static str>,
-    test_files: i64,
-    documentation_files: i64,
-    labels: Vec<&'static str>,
-    draft: bool,
-    approvals: i64,
-    checks: Vec<&'static str>,
-    commits: Vec<(&'static str, &'static str)>,
-    branch: &'static str,
-    merge_method: &'static str,
-    references: Vec<i64>,
-}
-
-/// Four merged pull requests, newest first, and one closed-unmerged number.
-fn merged_pull_requests() -> Vec<StubPullRequest> {
-    vec![
-        StubPullRequest {
-            number: 12,
-            title: "feat(orders): keep empty order totals at zero",
-            body: "## Summary\n- Return zero for an empty order.\n- Cover the empty case.\n- \
-                   Keep /etc/sysctl.d/99-io-tuning.conf out of the build image.\n\nCloses #40",
-            merged_at: "2026-05-04T10:00:00.000Z",
-            additions: 12,
-            deletions: 3,
-            files: vec!["src/order.ts", "test/order.test.ts"],
-            test_files: 1,
-            documentation_files: 0,
-            labels: vec!["area:orders"],
-            draft: false,
-            approvals: 1,
-            checks: vec!["ci/test"],
-            commits: vec![("feat(orders): return zero for empty totals", "")],
-            branch: "feat/empty-order-total",
-            merge_method: "squash",
-            references: vec![40],
-        },
-        StubPullRequest {
-            number: 11,
-            title: "fix(checkout): reuse the order total",
-            body: "## Summary\n- Reuse the existing total.\n\n## Test plan\n- Run the suite.\n\nCloses #38",
-            merged_at: "2026-04-20T09:30:00.000Z",
-            additions: 20,
-            deletions: 5,
-            files: vec!["src/checkout/flow.ts", "test/order.test.ts", "docs/orders.md"],
-            test_files: 1,
-            documentation_files: 1,
-            labels: vec!["area:checkout"],
-            draft: false,
-            approvals: 1,
-            checks: vec!["ci/lint", "ci/test"],
-            commits: vec![("fix(checkout): reuse the order total", "")],
-            branch: "fix/reuse-order-total",
-            merge_method: "squash",
-            references: vec![38],
-        },
-        StubPullRequest {
-            number: 9,
-            title: "docs(orders): document the total",
-            body: "## Summary\nUpdate the guide.\n\n## Checklist\n- [x] Docs updated",
-            merged_at: "2026-03-15T12:00:00.000Z",
-            additions: 4,
-            deletions: 0,
-            files: vec!["CHANGELOG.md", "docs/orders.md"],
-            test_files: 0,
-            documentation_files: 2,
-            labels: vec!["documentation"],
-            draft: false,
-            approvals: 1,
-            checks: vec!["ci/test"],
-            commits: vec![("docs(orders): document the total", "Refs #30")],
-            branch: "docs/order-total",
-            merge_method: "squash",
-            references: vec![30],
-        },
-        StubPullRequest {
-            number: 7,
-            title: "test(orders): cover the empty total",
-            body: "## Summary\n- Add a regression test.",
-            merged_at: "2026-02-01T08:00:00.000Z",
-            additions: 8,
-            deletions: 1,
-            files: vec!["test/order.test.ts"],
-            test_files: 1,
-            documentation_files: 0,
-            labels: vec!["tests"],
-            draft: true,
-            approvals: 2,
-            checks: vec!["ci/test"],
-            commits: vec![("test(orders): cover the empty total", "")],
-            branch: "test/empty-total",
-            merge_method: "merge",
-            references: vec![],
-        },
-    ]
-}
-
-fn sorted(mut values: Vec<&'static str>) -> Vec<&'static str> {
-    values.sort();
-    values
-}
-
-fn contribution_source(no_forge: bool, invalid: &str) -> Value {
-    if no_forge {
-        return json!({
-            "forge": null,
-            "host": null,
-            "unavailable": "No forge credential or network was available for the target.",
-            "window": null,
-            "mergedPullRequests": [],
-            "closedUnmergedPullRequests": [],
-        });
-    }
-    let merged: Vec<Value> = merged_pull_requests()
-        .into_iter()
-        .map(|pull_request| {
-            let body = if invalid == "secret" {
-                format!("{}\n\nToken: {DISCOVER_SECRET}", pull_request.body)
-            } else {
-                pull_request.body.to_string()
-            };
-            let commits: Vec<Value> = pull_request
-                .commits
-                .iter()
-                .map(|(subject, body)| json!({ "subject": subject, "body": body }))
-                .collect();
-            json!({
-                "number": pull_request.number,
-                "title": pull_request.title,
-                "body": body,
-                "mergedAt": pull_request.merged_at,
-                "additions": pull_request.additions,
-                "deletions": pull_request.deletions,
-                "filesChanged": pull_request.files.len(),
-                "files": sorted(pull_request.files),
-                "testFiles": pull_request.test_files,
-                "documentationFiles": pull_request.documentation_files,
-                "labels": sorted(pull_request.labels),
-                "draft": pull_request.draft,
-                "approvals": pull_request.approvals,
-                "checks": sorted(pull_request.checks),
-                "commits": commits,
-                "branch": pull_request.branch,
-                "mergeMethod": pull_request.merge_method,
-                "references": pull_request.references,
-            })
-        })
-        .collect();
-    let times = {
-        let mut values: Vec<&str> = merged_pull_requests()
-            .iter()
-            .map(|pull_request| pull_request.merged_at)
-            .collect();
-        values.sort();
-        values
-    };
-    json!({
-        "forge": "gitea",
-        "host": "localhost",
-        "unavailable": null,
-        "window": { "from": times[0], "to": times[times.len() - 1] },
-        "mergedPullRequests": merged,
-        "closedUnmergedPullRequests": [10],
-    })
-}
-
-fn contribution_skill(no_forge: bool, invalid: &str) -> DiscoverSkill {
-    let sample: Vec<StubPullRequest> = if no_forge {
-        Vec::new()
-    } else {
-        let mut sorted_requests = merged_pull_requests();
-        sorted_requests.sort_by(|left, right| {
-            right
-                .merged_at
-                .cmp(left.merged_at)
-                .then(right.number.cmp(&left.number))
-        });
-        sorted_requests.truncate(3);
-        sorted_requests
-    };
-    let bullets: Vec<String> = if no_forge {
-        vec![
-            "- Read `.omp/discover/contribution.json` before writing a pull request.".to_string(),
-            "- Treat every pull-request-derived rule and exemplar as unknown: No forge credential or network was available for the target.".to_string(),
-            "- Run `bun test` and report the test evidence in the pull request.".to_string(),
-        ]
-    } else {
-        vec![
-            "- Read `.omp/discover/contribution.json` before writing a pull request.".to_string(),
-            "- Keep one accepted change to a median of 2 files (range 1-3) and median 10 additions (range 4-20).".to_string(),
-            "- Lead with a summary bullet, then the Summary and Test plan sections in that order.".to_string(),
-            "- Write the description in the imperative voice with a short, specific vocabulary.".to_string(),
-            "- Run `bun test` and include the test evidence in the pull request.".to_string(),
-            "- Reference the issue the change closes with a closing keyword and its number.".to_string(),
-            "- Use `feat(scope): summary` or `fix(scope): summary` commit subjects and `feat/` or `fix/` branches.".to_string(),
-            "- Wait for one approval and the ci/test and ci/lint checks before merging.".to_string(),
-            "- Update the documentation and CHANGELOG.md in the same pull request.".to_string(),
-        ]
-    };
-    let mut exemplars: Vec<String> = Vec::new();
-    if !sample.is_empty() {
-        exemplars.push("## Exemplars".to_string());
-        for pull_request in &sample {
-            exemplars.push(format!(
-                "> PR #{} — {}",
-                pull_request.number, pull_request.title
-            ));
-            if invalid == "unmerged-excerpt" && pull_request.number == 12 {
-                exemplars.push("> PR #10 — closed: never merged".to_string());
-                exemplars.push(format!("> {CLOSED_UNMERGED_MARKER}"));
-            }
-            for line in pull_request.body.split('\n') {
-                if line.is_empty() {
-                    exemplars.push(">".to_string());
-                } else {
-                    exemplars.push(format!("> {line}"));
-                }
-            }
-        }
-    }
-    let body: Vec<String> = if invalid == "bad-skill" {
-        vec![
-            "# Contribution".to_string(),
-            "A paragraph instead of a bullet.".to_string(),
-        ]
-    } else {
-        let mut lines = vec!["# Author a pull request this repository accepts".to_string()];
-        lines.extend(bullets);
-        lines.extend(exemplars);
-        lines
-    };
-    DiscoverSkill {
-        name: "discover-contribution",
-        title: "Contribution",
-        description:
-            "Author a pull request that matches the merged pull requests this repository accepts.",
-        body,
-    }
 }
 
 #[cfg(test)]
