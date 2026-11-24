@@ -47,7 +47,7 @@ export const SKILL_TABS: DiscoverTab[] = [
     skill: "pr-style-profile",
   },
   {
-    id: "pr-comment-knowledge",
+    id: "pr-comment-knowledge-skill",
     label: "PR Comment Knowledge",
     skill: "pr-comment-knowledge",
   },

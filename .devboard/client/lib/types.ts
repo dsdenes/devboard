@@ -702,7 +702,8 @@ export type DiscoverTabId =
   | "discover-coding-conventions"
   | "discover-architecture-boundaries"
   | "discover-glossary"
-  | "pr-style-profile";
+  | "pr-style-profile"
+  | "pr-comment-knowledge-skill";
 
 export interface DiscoverTab {
   id: DiscoverTabId;

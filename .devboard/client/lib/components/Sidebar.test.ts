@@ -39,7 +39,7 @@ const SKILL_TABS_BY_AGENT: Record<string, string[]> = {
   "discover-architecture-boundaries": ["discover-architecture-boundaries"],
   "discover-glossary": ["glossary", "discover-glossary"],
   "discover-pr-style": ["pr-style", "pr-style-profile"],
-  "discover-pr-knowledge": ["pr-comment-knowledge"],
+  "discover-pr-knowledge": ["pr-comment-knowledge", "pr-comment-knowledge-skill"],
 };
 const DISCOVER_TAB_IDS = [
   "overview",
@@ -52,6 +52,7 @@ const DISCOVER_TAB_IDS = [
   "discover-architecture-boundaries",
   "discover-glossary",
   "pr-style-profile",
+  "pr-comment-knowledge-skill",
 ];
 
 function discoverPayload(options: {

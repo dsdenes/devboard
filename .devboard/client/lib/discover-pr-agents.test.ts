@@ -24,6 +24,7 @@ const SKILL_NAMES = [
   "pr-style-profile",
   "pr-comment-knowledge",
 ];
+const SKILL_TAB_IDS = [...SKILL_NAMES.slice(0, 6), "pr-comment-knowledge-skill"];
 
 function socket(sent: Array<Record<string, unknown>>): ConnectionStore {
   return {
@@ -40,11 +41,12 @@ describe("the Discover agent surface", () => {
     expect(DISCOVER_AGENTS.map((agent) => agent.id) as string[]).toEqual(AGENT_IDS);
     expect(SECTION_TABS.map((tab) => tab.id) as string[]).toEqual(SECTION_IDS);
     expect(SKILL_TABS.map((tab) => tab.skill) as string[]).toEqual(SKILL_NAMES);
-    expect(SKILL_TABS.map((tab) => tab.id) as string[]).toEqual(SKILL_NAMES);
+    expect(SKILL_TABS.map((tab) => tab.id) as string[]).toEqual(SKILL_TAB_IDS);
     expect(TABS.map((tab) => tab.id) as string[]).toEqual([
       ...SECTION_IDS,
-      ...SKILL_NAMES,
+      ...SKILL_TAB_IDS,
     ]);
+    expect(new Set(TABS.map((tab) => tab.id)).size).toBe(TABS.length);
   });
 
   test("shows each new agent's label, command, and owned skill", () => {
