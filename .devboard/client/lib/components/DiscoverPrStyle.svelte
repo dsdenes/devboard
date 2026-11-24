@@ -171,7 +171,7 @@
             <div class="discover-fact" data-fact="bands">
               <dt>Size bands</dt>
               <dd>
-                <ul class="discover-contribution-list">
+                <ul class="discover-fact-list">
                   {#each facts.size.bands as band (band.label)}
                     <li>{band.label}: {band.count} ({share(band.share)})</li>
                   {/each}
@@ -204,7 +204,7 @@
             <div class="discover-fact" data-fact="types">
               <dt>Types</dt>
               <dd>
-                <ul class="discover-contribution-list">
+                <ul class="discover-fact-list">
                   {#each facts.title.types as type (type.type)}
                     <li>
                       <code class="code-chip">{type.type}</code>: {type.count} ({share(type.share)})
@@ -257,7 +257,7 @@
                 {#if facts.description.openers.length === 0}
                   <span class="muted">None recorded.</span>
                 {:else}
-                  <ul class="discover-contribution-list">
+                  <ul class="discover-fact-list">
                     {#each facts.description.openers as opener (opener.kind)}
                       <li>{opener.kind}: {opener.count}</li>
                     {/each}
@@ -271,7 +271,7 @@
                 {#if facts.description.headings.length === 0}
                   <span class="muted">No headings in the sampled descriptions.</span>
                 {:else}
-                  <ul class="discover-contribution-list">
+                  <ul class="discover-fact-list">
                     {#each facts.description.headings as heading (heading.heading)}
                       <li>{heading.heading}: {heading.count}</li>
                     {/each}

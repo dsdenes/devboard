@@ -117,7 +117,7 @@
             </span>
           </div>
           <div class="panel__body">
-            <ul class="discover-contribution-list">
+            <ul class="discover-fact-list">
               {#each section.facts as fact, index (index)}
                 <li>{fact}</li>
               {/each}
