@@ -111,6 +111,7 @@ const RESPONSE_TYPES: Record<string, string[]> = {
   getProject: ["project"],
   getVersion: ["versionState"],
   getMcpTools: ["mcpTools"],
+  getOmpCommands: ["ompCommands"],
   getInstalledSkills: ["installedSkills"],
   getComplexity: ["complexityState"],
   setInstalledSkillEnabled: ["installedSkills", "error"],

@@ -1,0 +1,14 @@
+{
+  "name": "getOmpCommands",
+  "method": "GET",
+  "path": "/omp-commands",
+  "status": 200,
+  "body": {
+    "frames": [
+      {
+        "type": "ompCommands",
+        "commands": []
+      }
+    ]
+  }
+}

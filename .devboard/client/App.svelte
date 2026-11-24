@@ -33,6 +33,7 @@
   import type { WorkspaceTab } from "./lib/layout.svelte";
   import { mcpTools } from "./lib/mcp-tools.svelte";
   import { notifications } from "./lib/notifications.svelte";
+  import { ompCommands } from "./lib/omp-commands.svelte";
   import { pageVisibility } from "./lib/page-visibility.svelte";
   import { fileSlowUiAction } from "./lib/notification-issue";
   import { collectPendingQuestions, osNotifications } from "./lib/os-notifications.svelte";
@@ -352,6 +353,7 @@
       flow.handleEvent(record);
       discover.handleEvent(record);
       mcpTools.handleEvent(record);
+      ompCommands.handleEvent(record);
       devboardSkills.handleEvent(record);
       complexity.handleEvent(record);
       resources.handleEvent(record);

@@ -7,6 +7,7 @@
 //! every other key of that document survives byte for byte.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -32,6 +33,13 @@ const SKILL_NAME_MAX: usize = 64;
 /// The directory OMP loads a repository's skills from.
 pub fn skills_root(repo_dir: &Path) -> PathBuf {
     repo_dir.join(".omp").join("skills")
+}
+
+/// The directory OMP's Agents adapter loads a repository's portable skills
+/// from. The PR commands write their output here so `skills.sh` discovers it
+/// too; the page lists those rows without a Managed label.
+pub fn portable_skills_root(repo_dir: &Path) -> PathBuf {
+    repo_dir.join(".agents").join("skills")
 }
 
 /// The project-level settings document's path.
@@ -67,6 +75,13 @@ pub struct InstalledSkillFile {
 /// Every directory under the skills root OMP can load: a real directory or a
 /// symlink to one holding a readable `SKILL.md`.
 pub async fn installed_skill_files(root: &Path) -> Result<Vec<InstalledSkillFile>, String> {
+    skill_files(root, false).await
+}
+
+/// Every loadable skill under one root. A portable root's rows are never
+/// package-owned and never deletable, whatever their frontmatter says: the
+/// package only owns `.omp/skills`.
+async fn skill_files(root: &Path, portable: bool) -> Result<Vec<InstalledSkillFile>, String> {
     let mut entries = Vec::new();
     let mut reader = match tokio::fs::read_dir(root).await {
         Ok(reader) => reader,
@@ -94,11 +109,12 @@ pub async fn installed_skill_files(root: &Path) -> Result<Vec<InstalledSkillFile
         files.push(InstalledSkillFile {
             name,
             content: skill.content,
-            builtin: skill.builtin,
+            builtin: !portable && skill.builtin,
             // A link is the operator's entry, so it is never a target this
             // page deletes; only a marked prepare-family directory it created
-            // itself is.
-            deletable: !skill.builtin
+            // itself is. A portable root is host content by definition.
+            deletable: !portable
+                && !skill.builtin
                 && skill.managed
                 && skill.family == Family::Prepare
                 && !file_type.is_symlink(),
@@ -406,11 +422,18 @@ fn array_spread(items: &[Value]) -> Map<String, Value> {
     object
 }
 
-/// The installed rows as `getInstalledSkills` reports them.
+/// The installed rows as `getInstalledSkills` reports them: every loadable
+/// skill under `.omp/skills` and `.agents/skills`. The OMP root wins a name
+/// both roots carry, so one skill never renders twice.
 pub async fn installed_skill_rows(repo_dir: &Path) -> Result<Vec<Value>, String> {
     let document = read_project_settings(&project_settings_path(repo_dir)).await?;
     let ignored = project_ignored_skills(&document);
-    let files = installed_skill_files(&skills_root(repo_dir)).await?;
+    let mut files = installed_skill_files(&skills_root(repo_dir)).await?;
+    let mut portable = skill_files(&portable_skills_root(repo_dir), true).await?;
+    let known: BTreeSet<&str> = files.iter().map(|file| file.name.as_str()).collect();
+    portable.retain(|file| !known.contains(file.name.as_str()));
+    files.extend(portable);
+    files.sort_by(|left, right| locale_compare(&left.name, &right.name));
     Ok(files
         .into_iter()
         .map(|file| {

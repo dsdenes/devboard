@@ -30,6 +30,12 @@
       "status": 200,
       "creation": false
     },
+    "getOmpCommands": {
+      "method": "GET",
+      "path": "/omp-commands",
+      "status": 200,
+      "creation": false
+    },
     "getInstalledSkills": {
       "method": "GET",
       "path": "/installed-skills",

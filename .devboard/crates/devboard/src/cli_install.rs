@@ -111,6 +111,8 @@ struct Package {
     files: Vec<(String, &'static [u8])>,
     skills: Vec<ShippedSkill>,
     names: Vec<String>,
+    /// The shipped command names (`commands/<name>.md`), sorted.
+    commands: Vec<String>,
 }
 
 fn package() -> &'static Package {
@@ -121,6 +123,12 @@ fn package() -> &'static Package {
 /// The shipped `devboard-*` skill names, sorted, for CLI help and listings.
 pub fn managed_skill_names() -> &'static [String] {
     &package().names
+}
+
+/// The shipped OMP command names (`commands/<name>.md`), sorted. A command the
+/// package does not ship is a host command and is never package-owned.
+pub fn managed_command_names() -> &'static [String] {
+    &package().commands
 }
 
 /// Writes the shipped `/discover-*` wrappers and the prompt documents they read into
@@ -198,10 +206,23 @@ fn build_package() -> Package {
         })
         .collect();
     let names = skills.iter().map(|skill| skill.name.clone()).collect();
+    let mut commands: Vec<String> = files
+        .iter()
+        .filter_map(|(relative, _)| {
+            relative
+                .strip_prefix("commands/")
+                .and_then(|name| name.strip_suffix(".md"))
+                .filter(|name| !name.is_empty() && !name.contains('/'))
+                .map(str::to_string)
+        })
+        .collect();
+    commands.sort();
+    commands.dedup();
     Package {
         files,
         skills,
         names,
+        commands,
     }
 }
 

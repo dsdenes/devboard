@@ -41,9 +41,10 @@ export function skillRows(value: unknown): DevboardSkillRow[] {
 }
 
 /**
- * Holds every skill installed under the repository's `.omp/skills` root. The
- * scheduler reads it at the Skills page's cadence; the server pushes the
- * authoritative frame after each toggle and delete.
+ * Holds every skill a repository installs: the OMP root `.omp/skills` and the
+ * portable `.agents/skills` root the PR commands write. The scheduler reads it
+ * at the Skills page's cadence; the server pushes the authoritative frame
+ * after each toggle and delete.
  */
 export class DevboardSkillsStore {
   skills = $state<DevboardSkillRow[]>([]);

@@ -114,6 +114,8 @@ function devboardClaims(kind: string): PollClaim[] {
   switch (kind) {
     case "mcp-tools":
       return [{ command: { type: "getMcpTools" }, scope: "body" }];
+    case "devboard-commands":
+      return [{ command: { type: "getOmpCommands" }, scope: "body" }];
     case "devboard-resources":
       return [{ command: { type: "getResources" }, scope: "body" }];
     case "devboard-skills":

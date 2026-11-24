@@ -3,6 +3,7 @@
   import type { WorkspaceTab } from "../layout.svelte";
   import { mcpTools } from "../mcp-tools.svelte";
   import AgentPage from "./AgentPage.svelte";
+  import DevboardCommands from "./DevboardCommands.svelte";
   import DevboardComplexity from "./DevboardComplexity.svelte";
   import DevboardResources from "./DevboardResources.svelte";
   import DevboardSkills from "./DevboardSkills.svelte";
@@ -20,6 +21,8 @@
 
 {#if agentDescriptor !== undefined}
   <AgentPage agentId={agentDescriptor.id} />
+{:else if tab?.kind === "devboard-commands"}
+  <DevboardCommands />
 {:else if tab?.kind === "devboard-skills"}
   <DevboardSkills />
 {:else if tab?.kind === "devboard-complexity"}

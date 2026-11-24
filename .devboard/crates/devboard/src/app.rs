@@ -1066,6 +1066,10 @@ impl App {
                 }));
                 Ok(())
             }
+            Command::GetOmpCommands => {
+                conn.send(crate::omp_commands::omp_commands_payload(&self.config().repo_dir).await);
+                Ok(())
+            }
             Command::GetInstalledSkills => {
                 conn.send(
                     crate::installed_skills::installed_skills_payload(&self.config().repo_dir)

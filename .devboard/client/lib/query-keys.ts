@@ -50,6 +50,7 @@ const FRAME_RESOURCES: Readonly<Record<string, FrameResource>> = {
   complexityState: { type: "getComplexity" },
   resourcesState: { type: "getResources" },
   installedSkills: { type: "getInstalledSkills" },
+  ompCommands: { type: "getOmpCommands" },
   providersState: { type: "getProviders" },
   mcpTools: { type: "getMcpTools" },
   inquiry: { type: "getInquiry", param: "conversationId" },

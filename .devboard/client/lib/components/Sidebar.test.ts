@@ -944,8 +944,18 @@ test("the Devboard group lists Resources directly after Complexity", async () =>
   const labels = [
     ...document.querySelectorAll('[data-testid="devboard-tab"] .sidebar-item__label'),
   ].map((entry) => entry.textContent?.trim());
-  expect(labels.slice(0, 4)).toEqual(["MCP tools", "Skills", "Complexity", "Resources"]);
-  for (const command of ["devboard.tab.complexity", "devboard.tab.resources"]) {
+  expect(labels.slice(0, 5)).toEqual([
+    "MCP tools",
+    "OMP commands",
+    "Skills",
+    "Complexity",
+    "Resources",
+  ]);
+  for (const command of [
+    "devboard.tab.commands",
+    "devboard.tab.complexity",
+    "devboard.tab.resources",
+  ]) {
     const entry = document.querySelector(
       `[data-testid="devboard-tab"][data-command="${command}"]`,
     );

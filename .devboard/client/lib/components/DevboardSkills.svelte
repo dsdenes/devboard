@@ -147,7 +147,7 @@
           <tr>
             <td colspan="3" class="empty">
               {devboardSkills.skillsLoaded
-                ? "No skills are installed in .omp/skills."
+                ? "No skills are installed in .omp/skills or .agents/skills."
                 : "Loading the installed skills…"}
             </td>
           </tr>

@@ -113,14 +113,16 @@ The width survives a reload.
   session and PR state, widgets, changed files, checkpoints, and blockers. Blockers open the
   overview at the blocker they name.
 - **Devboard** carries the **Background agents** group — Auto Scout, Watchdog, Design System,
-  MCP optimizer, and Release Train — then exactly four `data-testid="devboard-tab"` entries: `MCP
-  tools` (`data-command="devboard.tab.tools"`), `Skills` (`data-command="devboard.tab.skills"`),
+  MCP optimizer, and Release Train — then exactly five `data-testid="devboard-tab"` entries: `MCP
+  tools` (`data-command="devboard.tab.tools"`), `OMP commands`
+  (`data-command="devboard.tab.commands"`), `Skills` (`data-command="devboard.tab.skills"`),
   `Complexity` (`data-command="devboard.tab.complexity"`), and `Resources`
   (`data-command="devboard.tab.resources"`), in that order.
-  Each agent entry opens its page; the last four open the read-only MCP tool list, the Skills
-  table, the complexity dashboard, and the resource budget.
-  No entry is repeated per tool, per skill, or per recorded date, so adding or removing one
-  never changes the menu. No tool, skill, or file name appears in the sidebar.
+  Each agent entry opens its page; the last five open the read-only MCP tool list, the OMP command
+  list, the Skills table, the complexity dashboard, and the resource budget.
+  No entry is repeated per tool, per command, per skill, or per recorded date, so adding or
+  removing one never changes the menu. No tool, command, skill, or file name appears in the
+  sidebar.
 - **Discover** lists the overview, glossary, and contribution sections, the six skills under their
   own group, and warnings only while at least one exists. The glossary entry carries the published
   term count, omitted while that agent is running or waiting on a question with no term published
@@ -201,23 +203,41 @@ and its counts arrive through the dashboard's existing read-only `getMcpTools` c
 route or second socket is involved. While the socket is open the page asks for that frame every
 five seconds, so counts follow calls a peer makes without a reload.
 
+### OMP commands page
+
+The `OMP commands` sidebar entry opens the Devboard mode's read-only command catalog. OMP loads
+slash commands from the repository's `.omp/commands` root, one `<name>.md` per command, so the page
+reports exactly what a live OMP session started at that root would offer. It renders one
+`data-testid="omp-commands-list"` and one `data-testid="omp-command"` row per command, carrying
+`data-command="<name>"` and showing its invocation as `/<name>`, its frontmatter description
+verbatim, and its `argument-hint` in a `data-testid="omp-command-argument-hint"` element when it
+has one. A command the package ships carries a visible `Managed` label in a
+`data-testid="omp-command-managed"` element; a host-authored command carries none. Managed rows
+lead the list and each group follows the command name. A non-Markdown file and a directory, even
+one named `<name>.md`, produce no row, and an empty or missing root states that no commands are
+installed. The page renders no button, input, copy control, or link: a slash command
+exists only inside a live OMP session, so the dashboard reports the catalog and never claims to run
+one. The rows arrive through the `getOmpCommands` operation and the server's `ompCommands` frame;
+opening the page reads it once and asks again every 30 seconds while it is open.
+
 ### Skills page
 
 The `Skills` sidebar entry opens the Devboard mode's other page. It renders one
 `data-testid="skills-table"` table with three columns: skill, enabled, and actions. Each row
 carries `data-testid="skill-row"` and `data-skill="<name>"`; its first cell holds one
-`data-testid="skill-disclosure"` button naming the skill installed under the repository's
-`.omp/skills` root verbatim, its second cell holds exactly one `data-testid="skill-enabled"`
-checkbox, and its third holds at most one delete control. A built-in row carries a
-visible `Managed` label, and a prepare-family row carries one
+`data-testid="skill-disclosure"` button naming the skill verbatim, its second cell holds exactly
+one `data-testid="skill-enabled"` checkbox, and its third holds at most one delete control. A
+built-in row carries a visible `Managed` label, and a prepare-family row carries one
 `data-testid="delete-skill"` control with accessible name `Delete <skill>`. Built-in,
-Discover-generated, hand-authored, and symlinked rows carry no delete control, and no row carries
-a description or family text. Managed rows lead the table: every built-in row renders above every
-other row, and each of the two groups follows the skill name, so the package's own skills stay at
-the top however the server orders its frame. The rows come from that directory and nothing else: a
-skill directory holding a `SKILL.md` appears whether hand-authored, prepared, Discover-generated,
-or reached through a symlink, while a name only a Discover manifest carries and no directory backs
-produces no row.
+Discover-generated, hand-authored, portable, and symlinked rows carry no delete control, and no row
+carries a description or family text. Managed rows lead the table: every built-in row renders above
+every other row, and each of the two groups follows the skill name, so the package's own skills stay
+at the top however the server orders its frame. Rows come from the two roots OMP loads: a skill
+directory holding a `SKILL.md` under `.omp/skills` or `.agents/skills` appears whether
+hand-authored, prepared, Discover-generated, portable, or reached through a symlink, while a name
+only a Discover manifest carries and no directory backs produces no row. A name both roots carry
+renders once, from `.omp/skills`, and every `.agents/skills` row is host content: it carries no
+`Managed` label and is never deletable, whatever its frontmatter says.
 
 One click on a prepare-family row's delete control opens a `Delete skill` confirmation naming the
 skill; cancelling it dispatches nothing. Confirming removes the whole `.omp/skills/<name>/`

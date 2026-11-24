@@ -160,6 +160,7 @@ pub static ROUTES: &[Route] = &[
     route!("getProject", GET, "/project", [], 200, false),
     route!("getVersion", GET, "/version", [], 200, false),
     route!("getMcpTools", GET, "/mcp-tools", [], 200, false),
+    route!("getOmpCommands", GET, "/omp-commands", [], 200, false),
     route!(
         "getInstalledSkills",
         GET,

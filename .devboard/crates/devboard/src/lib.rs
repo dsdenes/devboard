@@ -47,6 +47,7 @@ pub mod jsjson;
 pub mod land;
 pub mod mcp;
 pub mod mcp_server;
+pub mod omp_commands;
 pub mod pr_style;
 pub mod project_kind;
 pub mod providers;

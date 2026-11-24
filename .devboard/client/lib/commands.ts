@@ -1,5 +1,6 @@
 import { TABS } from "./discover-format";
 import {
+  DEVBOARD_COMMANDS_TAB,
   DEVBOARD_COMPLEXITY_TAB,
   DEVBOARD_RESOURCES_TAB,
   DEVBOARD_SKILLS_TAB,
@@ -257,6 +258,14 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     group: "Devboard",
     keywords: "catalog read-only",
     run: () => ctx.openTab("devboard", DEVBOARD_TAB),
+  });
+
+  add({
+    id: "devboard.tab.commands",
+    title: "Open OMP commands",
+    group: "Devboard",
+    keywords: "commands slash invocations managed omp",
+    run: () => ctx.openTab("devboard", DEVBOARD_COMMANDS_TAB),
   });
 
   add({

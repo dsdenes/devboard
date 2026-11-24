@@ -45,6 +45,12 @@ fn write_skill(repo: &Path, name: &str, source: &str) {
     std::fs::write(directory.join("SKILL.md"), source).expect("a SKILL.md");
 }
 
+fn write_portable_skill(repo: &Path, name: &str, source: &str) {
+    let directory = repo.join(".agents/skills").join(name);
+    std::fs::create_dir_all(&directory).expect("a portable skill directory");
+    std::fs::write(directory.join("SKILL.md"), source).expect("a portable SKILL.md");
+}
+
 fn settings_path(repo: &Path) -> PathBuf {
     repo.join(".omp/settings.json")
 }
@@ -146,6 +152,44 @@ async fn a_byte_order_mark_does_not_hide_a_managed_row() {
             false,
             true,
         )],
+    });
+    assert_eq!(
+        devboard::jsjson::stringify(&payload),
+        devboard::jsjson::stringify(&expected)
+    );
+    assert_eq!(payload, expected);
+}
+
+#[tokio::test]
+async fn portable_skills_join_the_rows_as_unmanaged_and_never_deletable() {
+    let repo = scratch("portable");
+    write_skill(&repo, "shared", &basic_skill("shared"));
+    // A stale portable copy of a name the OMP root owns never renders twice,
+    // and the OMP root's bytes are the row.
+    write_portable_skill(&repo, "shared", &basic_skill("shadowed"));
+    write_portable_skill(
+        &repo,
+        "pr-style-profile",
+        &builtin_skill("pr-style-profile"),
+    );
+
+    let payload = installed_skills_payload(&repo).await;
+
+    // A package marker in the portable root is not ownership: only
+    // `.omp/skills` is package-owned, so the row stays unmanaged and
+    // undeletable.
+    let expected = json!({
+        "type": "installedSkills",
+        "skills": [
+            row(
+                "pr-style-profile",
+                true,
+                builtin_skill("pr-style-profile"),
+                false,
+                false,
+            ),
+            row("shared", true, basic_skill("shared"), false, false),
+        ],
     });
     assert_eq!(
         devboard::jsjson::stringify(&payload),

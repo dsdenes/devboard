@@ -17,6 +17,7 @@ export const REST_OPERATIONS: Record<string, RestOperation> = {
   "getProject": { method: "GET", path: "/project", pathParams: [] },
   "getVersion": { method: "GET", path: "/version", pathParams: [] },
   "getMcpTools": { method: "GET", path: "/mcp-tools", pathParams: [] },
+  "getOmpCommands": { method: "GET", path: "/omp-commands", pathParams: [] },
   "getInstalledSkills": { method: "GET", path: "/installed-skills", pathParams: [] },
   "getComplexity": { method: "GET", path: "/complexity", pathParams: [] },
   "getResources": { method: "GET", path: "/resources", pathParams: [] },

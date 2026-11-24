@@ -242,6 +242,13 @@ const DEVBOARD_MCP: WorkspaceTab = {
   title: "MCP tools",
 };
 
+const DEVBOARD_COMMANDS: WorkspaceTab = {
+  id: "devboard-commands",
+  kind: "devboard-commands",
+  resourceId: "devboard-commands",
+  title: "OMP commands",
+};
+
 const DEVBOARD_SCOUT: WorkspaceTab = {
   id: "scout",
   kind: "scout",
@@ -425,6 +432,15 @@ test("cadence of each Devboard tab reads only its own resource", async () => {
   const skills = await openPage("devboard", DEVBOARD_SKILLS);
   await skills.clock.advance(60_000);
   expectCadence(skills.paths, "/installed-skills", 1, 3);
+  cleanup();
+  connection.dispose();
+
+  const commands = await openPage("devboard", DEVBOARD_COMMANDS);
+  await commands.clock.advance(60_000);
+  expectCadence(commands.paths, "/omp-commands", 1, 3);
+  for (const path of ["/mcp-tools", "/resources", "/installed-skills", "/complexity"]) {
+    expectSilent(commands.paths, path);
+  }
   cleanup();
   connection.dispose();
 

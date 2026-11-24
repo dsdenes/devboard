@@ -40,6 +40,7 @@ export const RESOURCE_CADENCE_MS: Readonly<Record<string, ResourceCadence>> = {
   getAgents: { background: 60_000, body: 5_000, live: 1_000 },
   getProviders: { background: 60_000, body: 60_000, live: 0 },
   getMcpTools: { background: 0, body: 60_000, live: 0 },
+  getOmpCommands: { background: 0, body: 30_000, live: 0 },
   getResources: { background: 0, body: 30_000, live: 0 },
   getInstalledSkills: { background: 0, body: 30_000, live: 0 },
   getComplexity: { background: 0, body: 30_000, live: 0 },
