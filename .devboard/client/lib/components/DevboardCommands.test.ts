@@ -34,6 +34,26 @@ test("renders one read-only row per command with its invocation, hint, and label
       discover: true,
     },
     {
+      name: "flow-goal",
+      description: "Establish the Flow goal.",
+      argumentHint: "<session-dir>",
+      managed: true,
+      backgroundAgent: false,
+      discover: false,
+      flow: true,
+      goal: false,
+    },
+    {
+      name: "goal-draft",
+      description: "Elaborate a goal draft.",
+      argumentHint: "<draft path>",
+      managed: true,
+      backgroundAgent: false,
+      discover: false,
+      flow: false,
+      goal: true,
+    },
+    {
       name: "house-rule",
       description: "The host's own command.",
       argumentHint: "",
@@ -50,6 +70,8 @@ test("renders one read-only row per command with its invocation, hint, and label
   expect(rows.map((row) => row.getAttribute("data-command"))).toEqual([
     "background-agent-auto-scout",
     "discover-pr-knowledge",
+    "flow-goal",
+    "goal-draft",
     "house-rule",
   ]);
   expect(rows[0]?.textContent).toContain("/background-agent-auto-scout");
@@ -78,10 +100,36 @@ test("renders one read-only row per command with its invocation, hint, and label
   );
   expect(rows[1]?.querySelector('[data-testid="omp-command-background-agent"]')).toBeNull();
 
+  expect(rows[2]?.textContent).toContain("/flow-goal");
+  expect(rows[2]?.textContent).toContain("Establish the Flow goal.");
+  expect(rows[2]?.querySelector('[data-testid="omp-command-flow"]')?.textContent?.trim()).toBe(
+    "Flow",
+  );
+  expect(rows[2]?.querySelector('[data-testid="omp-command-managed"]')?.textContent?.trim()).toBe(
+    "Managed",
+  );
   expect(rows[2]?.querySelector('[data-testid="omp-command-background-agent"]')).toBeNull();
   expect(rows[2]?.querySelector('[data-testid="omp-command-discover"]')).toBeNull();
-  expect(rows[2]?.querySelector('[data-testid="omp-command-managed"]')).toBeNull();
-  expect(rows[2]?.querySelector('[data-testid="omp-command-argument-hint"]')).toBeNull();
+  expect(rows[2]?.querySelector('[data-testid="omp-command-goal"]')).toBeNull();
+
+  expect(rows[3]?.textContent).toContain("/goal-draft");
+  expect(rows[3]?.textContent).toContain("Elaborate a goal draft.");
+  expect(rows[3]?.querySelector('[data-testid="omp-command-goal"]')?.textContent?.trim()).toBe(
+    "Goal",
+  );
+  expect(rows[3]?.querySelector('[data-testid="omp-command-managed"]')?.textContent?.trim()).toBe(
+    "Managed",
+  );
+  expect(rows[3]?.querySelector('[data-testid="omp-command-background-agent"]')).toBeNull();
+  expect(rows[3]?.querySelector('[data-testid="omp-command-discover"]')).toBeNull();
+  expect(rows[3]?.querySelector('[data-testid="omp-command-flow"]')).toBeNull();
+
+  expect(rows[4]?.querySelector('[data-testid="omp-command-background-agent"]')).toBeNull();
+  expect(rows[4]?.querySelector('[data-testid="omp-command-discover"]')).toBeNull();
+  expect(rows[4]?.querySelector('[data-testid="omp-command-flow"]')).toBeNull();
+  expect(rows[4]?.querySelector('[data-testid="omp-command-goal"]')).toBeNull();
+  expect(rows[4]?.querySelector('[data-testid="omp-command-managed"]')).toBeNull();
+  expect(rows[4]?.querySelector('[data-testid="omp-command-argument-hint"]')).toBeNull();
 
   // The page reports the catalog; it never offers an action of its own.
   for (const row of rows) {
@@ -143,6 +191,8 @@ test("a malformed row is dropped instead of rendering a name it never had", () =
       managed: false,
       backgroundAgent: false,
       discover: false,
+      flow: false,
+      goal: false,
     },
   ]);
 });

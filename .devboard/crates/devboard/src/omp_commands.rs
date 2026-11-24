@@ -26,6 +26,10 @@ pub fn commands_root(repo_dir: &Path) -> PathBuf {
 pub const BACKGROUND_AGENT_PREFIX: &str = "background-agent-";
 /// The command-name prefix a Discover wrapper carries.
 pub const DISCOVER_PREFIX: &str = "discover-";
+/// The command-name prefix a Flow-mode wrapper carries.
+pub const FLOW_PREFIX: &str = "flow-";
+/// The command-name prefix a Goal-mode wrapper carries.
+pub const GOAL_PREFIX: &str = "goal-";
 
 /// One command file under the commands root.
 #[derive(Clone, Debug)]
@@ -42,6 +46,10 @@ pub struct OmpCommandFile {
     pub background_agent: bool,
     /// The name carries the Discover family prefix.
     pub discover: bool,
+    /// The name carries the Flow-mode family prefix.
+    pub flow: bool,
+    /// The name carries the Goal-mode family prefix.
+    pub goal: bool,
 }
 
 /// Every `.md` file under the commands root, sorted by name. A directory, a
@@ -99,6 +107,8 @@ pub async fn omp_command_files(root: &Path) -> Result<Vec<OmpCommandFile>, Strin
                 .any(|shipped| shipped == name),
             background_agent: name.starts_with(BACKGROUND_AGENT_PREFIX),
             discover: name.starts_with(DISCOVER_PREFIX),
+            flow: name.starts_with(FLOW_PREFIX),
+            goal: name.starts_with(GOAL_PREFIX),
         });
     }
     files.sort_by(|left, right| left.name.cmp(&right.name));
@@ -124,6 +134,8 @@ pub async fn omp_command_rows(repo_dir: &Path) -> Result<Vec<Value>, String> {
                 Value::Bool(file.background_agent),
             );
             row.insert("discover".to_string(), Value::Bool(file.discover));
+            row.insert("flow".to_string(), Value::Bool(file.flow));
+            row.insert("goal".to_string(), Value::Bool(file.goal));
             Value::Object(row)
         })
         .collect())
@@ -189,6 +201,16 @@ mod tests {
         );
         write_command(
             &repo,
+            "flow-implement",
+            "---\ndescription: Implement the Flow goal.\n---\n\nBody.\n",
+        );
+        write_command(
+            &repo,
+            "goal-draft",
+            "---\ndescription: Elaborate a goal draft.\n---\n\nBody.\n",
+        );
+        write_command(
+            &repo,
             "house-rule",
             "---\ndescription: House rule.\n---\n\nBody.\n",
         );
@@ -209,6 +231,8 @@ mod tests {
                     "managed": true,
                     "backgroundAgent": true,
                     "discover": false,
+                    "flow": false,
+                    "goal": false,
                 },
                 {
                     "name": "discover-pr-style",
@@ -217,6 +241,28 @@ mod tests {
                     "managed": true,
                     "backgroundAgent": false,
                     "discover": true,
+                    "flow": false,
+                    "goal": false,
+                },
+                {
+                    "name": "flow-implement",
+                    "description": "Implement the Flow goal.",
+                    "argumentHint": "",
+                    "managed": true,
+                    "backgroundAgent": false,
+                    "discover": false,
+                    "flow": true,
+                    "goal": false,
+                },
+                {
+                    "name": "goal-draft",
+                    "description": "Elaborate a goal draft.",
+                    "argumentHint": "",
+                    "managed": true,
+                    "backgroundAgent": false,
+                    "discover": false,
+                    "flow": false,
+                    "goal": true,
                 },
                 {
                     "name": "house-rule",
@@ -225,6 +271,8 @@ mod tests {
                     "managed": false,
                     "backgroundAgent": false,
                     "discover": false,
+                    "flow": false,
+                    "goal": false,
                 },
             ])
         );

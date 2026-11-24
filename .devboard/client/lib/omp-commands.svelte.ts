@@ -13,6 +13,10 @@ export interface OmpCommandRow {
   backgroundAgent: boolean;
   /** The name starts with `discover-`; the row shows `Discover`. */
   discover: boolean;
+  /** The name starts with `flow-`; the row shows `Flow`. */
+  flow: boolean;
+  /** The name starts with `goal-`; the row shows `Goal`. */
+  goal: boolean;
 }
 
 /**
@@ -35,6 +39,8 @@ export function commandRows(value: unknown): OmpCommandRow[] {
       managed: row.managed === true,
       backgroundAgent: row.backgroundAgent === true,
       discover: row.discover === true,
+      flow: row.flow === true,
+      goal: row.goal === true,
     });
   }
   return rows.sort(

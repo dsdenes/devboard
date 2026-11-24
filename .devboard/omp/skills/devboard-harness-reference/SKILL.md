@@ -214,11 +214,14 @@ verbatim, and its `argument-hint` in a `data-testid="omp-command-argument-hint"`
 has one. A command the package ships carries a visible `Managed` label in a
 `data-testid="omp-command-managed"` element; a host-authored command carries none. The name is also
 the family mark. A name beginning `background-agent-` carries a `Background agent` label in
-`data-testid="omp-command-background-agent"`, and a name beginning `discover-` carries a `Discover`
-label in `data-testid="omp-command-discover"`; the background-agent and Discover labels render
-before `Managed`, in one trailing group whose order is Background agent, Discover, Managed. The
-conventions are `background-agent-<slugified agent name>` for a command a background agent's peer
-runs, and `discover-<functionality>` for a command in the Discover functionality. Managed rows lead
+`data-testid="omp-command-background-agent"`, a name beginning `discover-` carries a `Discover`
+label in `data-testid="omp-command-discover"`, a name beginning `flow-` carries a `Flow` label in
+`data-testid="omp-command-flow"`, and a name beginning `goal-` carries a `Goal` label in
+`data-testid="omp-command-goal"`. The family labels render before `Managed`, in one trailing group
+whose order is Background agent, Discover, Flow, Goal, Managed. The conventions are
+`background-agent-<slugified agent name>` for a command a background agent's peer runs,
+`discover-<functionality>` for a command in the Discover functionality, `flow-<capability>` for a
+command a Flow peer runs, and `goal-<capability>` for a command a Goal peer runs. Managed rows lead
 the list and each group follows the command name. A non-Markdown file and a directory, even one
 named `<name>.md`, produce no row, and an empty or missing root states that no commands are
 installed. The page renders no button, input, copy control, or link: a slash command

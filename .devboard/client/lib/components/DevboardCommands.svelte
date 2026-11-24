@@ -30,7 +30,11 @@
                 {command.argumentHint}
               </code>
             {/if}
-            {#if command.backgroundAgent || command.discover || command.managed}
+            {#if command.backgroundAgent ||
+              command.discover ||
+              command.flow ||
+              command.goal ||
+              command.managed}
               <div class="devboard-command__labels">
                 {#if command.backgroundAgent}
                   <span
@@ -48,6 +52,24 @@
                     title="Part of the Discover functionality"
                   >
                     Discover
+                  </span>
+                {/if}
+                {#if command.flow}
+                  <span
+                    class="devboard-command__label"
+                    data-testid="omp-command-flow"
+                    title="Consumed by Flow mode"
+                  >
+                    Flow
+                  </span>
+                {/if}
+                {#if command.goal}
+                  <span
+                    class="devboard-command__label"
+                    data-testid="omp-command-goal"
+                    title="Consumed by Goal mode"
+                  >
+                    Goal
                   </span>
                 {/if}
                 {#if command.managed}
