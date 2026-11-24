@@ -79,11 +79,33 @@ async fn toggle(repo: &Path, name: &str, enabled: bool) -> Result<Value, String>
 
 /// One row as the frame carries it, in the frame's own key order.
 fn row(name: &str, enabled: bool, content: String, builtin: bool, deletable: bool) -> Value {
+    row_with_discover(name, enabled, content, builtin, false, deletable)
+}
+
+fn discover_row(
+    name: &str,
+    enabled: bool,
+    content: String,
+    builtin: bool,
+    deletable: bool,
+) -> Value {
+    row_with_discover(name, enabled, content, builtin, true, deletable)
+}
+
+fn row_with_discover(
+    name: &str,
+    enabled: bool,
+    content: String,
+    builtin: bool,
+    discover: bool,
+    deletable: bool,
+) -> Value {
     json!({
         "name": name,
         "enabled": enabled,
         "content": content,
         "builtin": builtin,
+        "discover": discover,
         "deletable": deletable,
     })
 }
@@ -118,7 +140,13 @@ async fn rows_follow_the_filesystem_and_classify_markers() {
             row("linked", true, managed_skill("prepared", None), false, false),
             row("package", true, builtin_skill("package"), true, false),
             row("prepared", true, managed_skill("prepared", None), false, true),
-            row("published", true, managed_skill("published", Some("discover")), false, false),
+            discover_row(
+                "published",
+                true,
+                managed_skill("published", Some("discover")),
+                false,
+                false,
+            ),
         ],
     });
     // The corpus compares frame text, so key order is part of the contract.

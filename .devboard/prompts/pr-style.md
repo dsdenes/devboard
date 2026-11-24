@@ -102,7 +102,7 @@ from commit messages where present, and authors, labels, and merge mechanics are
 3. Confirm `## Exemplars` quotes verbatim merged descriptions, and that every statistic names its
    sample.
 4. Confirm no absolute machine path, token, or URL with user info appears in the file, and that the
-   provenance line names the `/pr-style` command.
+   provenance line names the `/discover-pr-style` command.
 5. Run the same command again and confirm it prints `unchanged`.
 
 Report the output path, the sample size, the merge window, the automation count, and the

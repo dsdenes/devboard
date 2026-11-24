@@ -314,7 +314,7 @@ async fn consistent_naming_files_one_proven_vocabulary_issue() {
     let connect = fake_connect(move |prompt| {
         let forge = Arc::clone(&forge_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/consistent-naming ");
+            let directory = prompt_directory(&prompt, "/background-agent-consistent-naming ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -405,7 +405,7 @@ async fn consistent_naming_reads_open_titles_once_per_cycle_not_on_every_sync() 
     let connect = fake_connect(move |prompt| {
         let seen = Arc::clone(&seen_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/consistent-naming ");
+            let directory = prompt_directory(&prompt, "/background-agent-consistent-naming ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -480,7 +480,7 @@ async fn consistent_naming_publishes_a_row_whose_occurrence_list_is_incomplete()
     let connect = fake_connect(move |prompt| {
         let forge = Arc::clone(&forge_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/consistent-naming ");
+            let directory = prompt_directory(&prompt, "/background-agent-consistent-naming ");
             let body = naming_body(
                 "synonymous naming",
                 BodyOptions {
@@ -759,7 +759,7 @@ async fn consistent_naming_reports_a_glossary_conflict_and_rejects_a_synonym() {
     let connect = fake_connect(move |prompt| {
         let forge = Arc::clone(&forge_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/consistent-naming ");
+            let directory = prompt_directory(&prompt, "/background-agent-consistent-naming ");
             let conflict = naming_body(
                 "synonymous naming",
                 BodyOptions {

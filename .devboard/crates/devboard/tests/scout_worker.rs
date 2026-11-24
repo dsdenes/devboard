@@ -368,7 +368,7 @@ async fn one_cycle_files_the_recommendation_and_writes_every_record() {
     assert!(scan.finished_at.is_some());
     assert_eq!(
         scan.prompt,
-        format!("/scout-recommendations {}", directory.display())
+        format!("/background-agent-auto-scout {}", directory.display())
     );
 
     let activity: Vec<String> = serde_json::from_str(
@@ -1747,7 +1747,7 @@ async fn a_fresh_worker_closes_a_dead_workers_scan_without_an_error() {
             finished_at: None,
             requested: 1,
             filed: 0,
-            prompt: "/scout-recommendations".to_string(),
+            prompt: "/background-agent-auto-scout".to_string(),
             acp: None,
             error: None,
             shortfall: None,

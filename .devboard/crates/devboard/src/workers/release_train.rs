@@ -2798,7 +2798,7 @@ fn shell_quote(value: &str) -> String {
 }
 
 /// The production release path: one `omp acp` peer running
-/// `/release-train <run-dir>`, then the same independent verification.
+/// `/background-agent-release-train <run-dir>`, then the same independent verification.
 pub fn default_release_agent_runner(
     verify: VerifyFn,
     environment: HashMap<String, String>,
@@ -2949,7 +2949,10 @@ async fn run_release_agent(
             started_at: crate::journal::now_iso8601(),
         });
     }
-    let prompt = format!("/release-train {}", input.run_dir.to_string_lossy());
+    let prompt = format!(
+        "/background-agent-release-train {}",
+        input.run_dir.to_string_lossy()
+    );
     let future = connection.run(&prompt);
     tokio::pin!(future);
     // Two bounds: the peer may work for hours as long as it keeps reporting

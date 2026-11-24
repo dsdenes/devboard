@@ -6943,7 +6943,7 @@ impl RepoFamily {
                 self.repo_dir.display()
             ));
         }
-        self.require_installed_command("scout-recommendations")?;
+        self.require_installed_command("background-agent-auto-scout")?;
         self.forge_write_access(&remote, budget).await?;
         Ok(remote.project)
     }
@@ -7041,7 +7041,7 @@ impl RepoFamily {
                 remote.host
             ));
         }
-        self.require_installed_command("dead-code-removal")?;
+        self.require_installed_command("background-agent-dead-code")?;
         self.forge_write_access(&remote, budget).await?;
         self.ensure_label(
             &remote,
@@ -7144,7 +7144,7 @@ impl RepoFamily {
                 remote.host
             ));
         }
-        self.require_installed_command("single-responsibility")?;
+        self.require_installed_command("background-agent-single-responsibility")?;
         self.forge_write_access(&remote, budget).await?;
         self.ensure_label(
             &remote,
@@ -7209,7 +7209,7 @@ impl RepoFamily {
                 remote.host
             ));
         }
-        self.require_installed_command("consistent-naming")?;
+        self.require_installed_command("background-agent-consistent-naming")?;
         self.forge_write_access(&remote, budget).await?;
         self.ensure_label(
             &remote,

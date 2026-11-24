@@ -1963,7 +1963,10 @@ pub fn write_cycle(
 }
 
 pub fn prompt_for(directory: &Path) -> String {
-    format!("/consistent-naming {}", directory.display())
+    format!(
+        "/background-agent-consistent-naming {}",
+        directory.display()
+    )
 }
 
 /* ------------------------------------------------------------------------ */
@@ -3495,7 +3498,8 @@ fn home_directory(environment: &HashMap<String, String>) -> PathBuf {
         .unwrap_or_default()
 }
 
-/// The installed `/consistent-naming` command: checkout first, then home.
+/// The installed `/background-agent-consistent-naming` command: checkout
+/// first, then home.
 pub fn consistent_naming_command_paths(
     repo_dir: &Path,
     environment: &HashMap<String, String>,
@@ -3505,14 +3509,14 @@ pub fn consistent_naming_command_paths(
         absolute(repo_dir)
             .join(".omp")
             .join("commands")
-            .join("consistent-naming.md"),
+            .join("background-agent-consistent-naming.md"),
         home.join(".omp")
             .join("commands")
-            .join("consistent-naming.md"),
+            .join("background-agent-consistent-naming.md"),
         home.join(".omp")
             .join("agent")
             .join("commands")
-            .join("consistent-naming.md"),
+            .join("background-agent-consistent-naming.md"),
     ]
 }
 
@@ -3595,8 +3599,8 @@ pub async fn preflight_consistent_naming(options: &PreflightOptions) -> Result<S
             .collect::<Vec<_>>()
             .join(", ");
         return Err(format!(
-            "missing prerequisite: the /consistent-naming command is not installed for omp \
-             (looked in {looked})"
+            "missing prerequisite: the /background-agent-consistent-naming command is not \
+             installed for omp (looked in {looked})"
         ));
     }
     if remote.forge == Forge::Gitea {

@@ -1233,7 +1233,7 @@ pub struct WriteCycleOptions {
 }
 
 pub fn prompt_for(directory: &Path) -> String {
-    format!("/design-system-audit {}", directory.display())
+    format!("/background-agent-design-system {}", directory.display())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -9,6 +9,10 @@ export interface OmpCommandRow {
   argumentHint: string;
   /** The package ships this command; the row shows `Managed`. */
   managed: boolean;
+  /** The name starts with `background-agent-`; the row shows `Background agent`. */
+  backgroundAgent: boolean;
+  /** The name starts with `discover-`; the row shows `Discover`. */
+  discover: boolean;
 }
 
 /**
@@ -29,6 +33,8 @@ export function commandRows(value: unknown): OmpCommandRow[] {
       description: typeof row.description === "string" ? row.description : "",
       argumentHint: typeof row.argumentHint === "string" ? row.argumentHint : "",
       managed: row.managed === true,
+      backgroundAgent: row.backgroundAgent === true,
+      discover: row.discover === true,
     });
   }
   return rows.sort(

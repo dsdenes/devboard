@@ -17,8 +17,22 @@ afterEach(() => {
 
 test("renders one row per installed skill with a name cell and one checkbox", () => {
   devboardSkills.skills = [
-    { name: "benchmark-methodology", enabled: true, content: "", builtin: false, deletable: false },
-    { name: "wire-format-conformance", enabled: false, content: "", builtin: false, deletable: false },
+    {
+      name: "benchmark-methodology",
+      enabled: true,
+      content: "",
+      builtin: false,
+      discover: false,
+      deletable: false,
+    },
+    {
+      name: "wire-format-conformance",
+      enabled: false,
+      content: "",
+      builtin: false,
+      discover: false,
+      deletable: false,
+    },
   ];
   devboardSkills.skillsLoaded = true;
 
@@ -53,7 +67,14 @@ test("renders one row per installed skill with a name cell and one checkbox", ()
 
 test("the disclosure is the shared Button primitive and paints a press", async () => {
   devboardSkills.skills = [
-    { name: "benchmark-methodology", enabled: true, content: "", builtin: false, deletable: false },
+    {
+      name: "benchmark-methodology",
+      enabled: true,
+      content: "",
+      builtin: false,
+      discover: false,
+      deletable: false,
+    },
   ];
   devboardSkills.skillsLoaded = true;
 
@@ -88,6 +109,7 @@ test("clicking a skill row reveals its SKILL.md body and clicking again hides it
         "",
       ].join("\n"),
       builtin: false,
+      discover: false,
       deletable: false,
     },
   ];
@@ -128,6 +150,7 @@ test("built-in rows carry Managed and no delete; prepared rows carry one delete 
       enabled: true,
       content: "",
       builtin: true,
+      discover: false,
       deletable: false,
     },
     {
@@ -135,6 +158,7 @@ test("built-in rows carry Managed and no delete; prepared rows carry one delete 
       enabled: true,
       content: "",
       builtin: false,
+      discover: false,
       deletable: true,
     },
     {
@@ -142,6 +166,7 @@ test("built-in rows carry Managed and no delete; prepared rows carry one delete 
       enabled: true,
       content: "",
       builtin: false,
+      discover: false,
       deletable: false,
     },
     {
@@ -149,6 +174,7 @@ test("built-in rows carry Managed and no delete; prepared rows carry one delete 
       enabled: true,
       content: "",
       builtin: false,
+      discover: true,
       deletable: false,
     },
   ];
@@ -156,8 +182,16 @@ test("built-in rows carry Managed and no delete; prepared rows carry one delete 
 
   const { container } = render(DevboardSkills);
   const builtin = container.querySelector('[data-skill="devboard-ui-ux"]');
-  expect(builtin?.querySelector('[data-testid="skill-managed"]')?.textContent?.trim()).toBe("Managed");
+  expect(builtin?.querySelector('[data-testid="skill-managed"]')?.textContent?.trim()).toBe(
+    "Managed",
+  );
+  expect(builtin?.querySelector('[data-testid="skill-discover"]')).toBeNull();
   expect(builtin?.querySelector('[data-testid="delete-skill"]')).toBeNull();
+
+  const discover = container.querySelector('[data-skill="discover-testing-strategy"]');
+  expect(discover?.querySelector('[data-testid="skill-discover"]')?.textContent?.trim()).toBe(
+    "Discover",
+  );
 
   const prepared = container.querySelector('[data-skill="tidy-commits"]');
   const controls = prepared?.querySelectorAll('[data-testid="delete-skill"]');
@@ -168,4 +202,7 @@ test("built-in rows carry Managed and no delete; prepared rows carry one delete 
     expect(container.querySelector(`[data-skill="${name}"] [data-testid="delete-skill"]`)).toBeNull();
     expect(container.querySelector(`[data-skill="${name}"] [data-testid="skill-managed"]`)).toBeNull();
   }
+  expect(
+    container.querySelector('[data-skill="house-style"] [data-testid="skill-discover"]'),
+  ).toBeNull();
 });

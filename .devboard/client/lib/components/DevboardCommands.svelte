@@ -30,14 +30,36 @@
                 {command.argumentHint}
               </code>
             {/if}
-            {#if command.managed}
-              <span
-                class="devboard-command__managed"
-                data-testid="omp-command-managed"
-                title="Shipped with Devboard"
-              >
-                Managed
-              </span>
+            {#if command.backgroundAgent || command.discover || command.managed}
+              <div class="devboard-command__labels">
+                {#if command.backgroundAgent}
+                  <span
+                    class="devboard-command__label"
+                    data-testid="omp-command-background-agent"
+                    title="Consumed by a background agent"
+                  >
+                    Background agent
+                  </span>
+                {/if}
+                {#if command.discover}
+                  <span
+                    class="devboard-command__label"
+                    data-testid="omp-command-discover"
+                    title="Part of the Discover functionality"
+                  >
+                    Discover
+                  </span>
+                {/if}
+                {#if command.managed}
+                  <span
+                    class="devboard-command__label"
+                    data-testid="omp-command-managed"
+                    title="Shipped with Devboard"
+                  >
+                    Managed
+                  </span>
+                {/if}
+              </div>
             {/if}
           </div>
           {#if command.description.length > 0}
@@ -89,8 +111,18 @@
   .devboard-command__head {
     align-items: center;
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     min-width: 0;
+    row-gap: 4px;
+  }
+
+  .devboard-command__labels {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: auto;
   }
 
   .devboard-command__name {
@@ -112,7 +144,7 @@
     white-space: nowrap;
   }
 
-  .devboard-command__managed {
+  .devboard-command__label {
     border: 1px solid var(--border-strong);
     border-radius: 999px;
     color: var(--muted-foreground);
@@ -122,7 +154,6 @@
     font-weight: 700;
     letter-spacing: 0.08em;
     line-height: 1.2;
-    margin-left: auto;
     padding: 2px 6px;
     text-transform: uppercase;
   }

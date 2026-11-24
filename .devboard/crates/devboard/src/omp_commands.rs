@@ -22,6 +22,11 @@ pub fn commands_root(repo_dir: &Path) -> PathBuf {
     repo_dir.join(".omp").join("commands")
 }
 
+/// The command-name prefix a background agent's wrapper carries.
+pub const BACKGROUND_AGENT_PREFIX: &str = "background-agent-";
+/// The command-name prefix a Discover wrapper carries.
+pub const DISCOVER_PREFIX: &str = "discover-";
+
 /// One command file under the commands root.
 #[derive(Clone, Debug)]
 pub struct OmpCommandFile {
@@ -33,6 +38,10 @@ pub struct OmpCommandFile {
     pub argument_hint: String,
     /// The package ships a command with this name.
     pub managed: bool,
+    /// The name carries the background-agent family prefix.
+    pub background_agent: bool,
+    /// The name carries the Discover family prefix.
+    pub discover: bool,
 }
 
 /// Every `.md` file under the commands root, sorted by name. A directory, a
@@ -88,6 +97,8 @@ pub async fn omp_command_files(root: &Path) -> Result<Vec<OmpCommandFile>, Strin
             managed: cli_install::managed_command_names()
                 .iter()
                 .any(|shipped| shipped == name),
+            background_agent: name.starts_with(BACKGROUND_AGENT_PREFIX),
+            discover: name.starts_with(DISCOVER_PREFIX),
         });
     }
     files.sort_by(|left, right| left.name.cmp(&right.name));
@@ -108,6 +119,11 @@ pub async fn omp_command_rows(repo_dir: &Path) -> Result<Vec<Value>, String> {
                 Value::String(file.argument_hint),
             );
             row.insert("managed".to_string(), Value::Bool(file.managed));
+            row.insert(
+                "backgroundAgent".to_string(),
+                Value::Bool(file.background_agent),
+            );
+            row.insert("discover".to_string(), Value::Bool(file.discover));
             Value::Object(row)
         })
         .collect())
@@ -159,12 +175,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rows_follow_the_commands_root_and_classify_package_names() {
+    async fn rows_follow_the_commands_root_and_classify_package_names_and_families() {
         let repo = scratch("rows");
         write_command(
             &repo,
-            "pr-style",
+            "discover-pr-style",
             "---\ndescription: Write the style profile.\nargument-hint: \"[repo]\"\n---\n\nBody.\n",
+        );
+        write_command(
+            &repo,
+            "background-agent-dead-code",
+            "---\ndescription: Find dead code.\n---\n\nBody.\n",
         );
         write_command(
             &repo,
@@ -182,16 +203,28 @@ mod tests {
             payload["commands"],
             serde_json::json!([
                 {
+                    "name": "background-agent-dead-code",
+                    "description": "Find dead code.",
+                    "argumentHint": "",
+                    "managed": true,
+                    "backgroundAgent": true,
+                    "discover": false,
+                },
+                {
+                    "name": "discover-pr-style",
+                    "description": "Write the style profile.",
+                    "argumentHint": "[repo]",
+                    "managed": true,
+                    "backgroundAgent": false,
+                    "discover": true,
+                },
+                {
                     "name": "house-rule",
                     "description": "House rule.",
                     "argumentHint": "",
                     "managed": false,
-                },
-                {
-                    "name": "pr-style",
-                    "description": "Write the style profile.",
-                    "argumentHint": "[repo]",
-                    "managed": true,
+                    "backgroundAgent": false,
+                    "discover": false,
                 },
             ])
         );

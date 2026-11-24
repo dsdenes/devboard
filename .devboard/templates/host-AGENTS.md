@@ -269,7 +269,8 @@ commits. Nothing is published under `@dsdenes/devboard-harness`.
   Gitea manifest, and report the version and release URL. `devboard publish` dispatches
   `.github/workflows/release.yml` for the released tag when that tag has no usable run, then
   performs the existing verification; it never requires a push.
-- **Agent.** The worker starts exactly one `omp acp` peer with `/release-train <run-dir>`; the run
+- **Agent.** The worker starts exactly one `omp acp` peer with
+  `/background-agent-release-train <run-dir>`; the run
   state names that peer, and Stop ends it. `.devboard/prompts/release-train.md` is the instruction
   the peer receives. The peer releases through `devboard publish` and verifies the GitHub assets
   and the Gitea manifest; it never edits a tracked file.
@@ -336,7 +337,8 @@ The host project's own `AGENTS.md` owns how that deployment happens.
   `<served checkout>/.worktree/deploy-main`. Nothing edits the served checkout, moves `main`,
   force-updates a ref, or rewrites history.
 - **Instructions.** The worker reads the host project's root `AGENTS.md` and hands its
-  deploy-instructions section to one `omp acp` peer per run as `/deploy-on-main <run-dir>`. The
+  deploy-instructions section to one `omp acp` peer per run as
+  `/background-agent-deploy-on-main <run-dir>`. The
   peer executes exactly those instructions from the deploy worktree and writes
   `<run-dir>/result.json` as `{"ok":true,"detail":"…"}` or `{"ok":false,"detail":"…"}`; a host
   `AGENTS.md` with no deploy instructions yields `{"ok":false,"skipped":true,"detail":"…"}` and a

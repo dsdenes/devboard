@@ -68,6 +68,8 @@ pub struct InstalledSkillFile {
     pub content: String,
     /// The package ships this skill and the frontmatter marks it.
     pub builtin: bool,
+    /// The frontmatter names the Discover family.
+    pub discover: bool,
     /// A marked prepare-family directory this feature created itself.
     pub deletable: bool,
 }
@@ -110,6 +112,7 @@ async fn skill_files(root: &Path, portable: bool) -> Result<Vec<InstalledSkillFi
             name,
             content: skill.content,
             builtin: !portable && skill.builtin,
+            discover: skill.family == Family::Discover,
             // A link is the operator's entry, so it is never a target this
             // page deletes; only a marked prepare-family directory it created
             // itself is. A portable root is host content by definition.
@@ -443,6 +446,7 @@ pub async fn installed_skill_rows(repo_dir: &Path) -> Result<Vec<Value>, String>
             row.insert("enabled".to_string(), Value::Bool(enabled));
             row.insert("content".to_string(), Value::String(file.content));
             row.insert("builtin".to_string(), Value::Bool(file.builtin));
+            row.insert("discover".to_string(), Value::Bool(file.discover));
             row.insert("deletable".to_string(), Value::Bool(file.deletable));
             Value::Object(row)
         })

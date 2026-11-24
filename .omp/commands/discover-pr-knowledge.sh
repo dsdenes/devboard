@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# devboard-collect-pr-knowledge.sh
+# discover-pr-knowledge.sh
 # Collect human-authored comments from the most recent pull requests of a repository.
 #
 # Usage:
-#   devboard-collect-pr-knowledge.sh [count|all] [owner/repo] [output-dir]
+#   discover-pr-knowledge.sh [count|all] [owner/repo] [output-dir]
 #
 #   count       Number of most recently created pull requests to collect (default: 100).
 #   all         Collect every pull request in the repository.
@@ -32,7 +32,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: devboard-collect-pr-knowledge.sh [count|all] [owner/repo] [output-dir]
+Usage: discover-pr-knowledge.sh [count|all] [owner/repo] [output-dir]
 
   count       Most recently created pull requests to collect (default: 100)
   all         Collect every pull request in the repository

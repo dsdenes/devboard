@@ -2611,7 +2611,7 @@ pub fn write_cycle(
 }
 
 pub fn prompt_for(directory: &Path) -> String {
-    format!("/api-standards-audit {}", directory.display())
+    format!("/background-agent-api-standards {}", directory.display())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

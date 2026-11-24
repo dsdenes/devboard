@@ -640,7 +640,7 @@ async fn api_standards_runs_one_cycle_and_files_a_must_finding() {
     let connect = fake_connect(move |prompt| {
         let forge = Arc::clone(&forge_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/api-standards-audit ");
+            let directory = prompt_directory(&prompt, "/background-agent-api-standards ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -748,7 +748,7 @@ async fn api_standards_may_level_and_missing_room_are_recorded() {
     }
     let connect = fake_connect(|prompt| {
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/api-standards-audit ");
+            let directory = prompt_directory(&prompt, "/background-agent-api-standards ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -811,7 +811,7 @@ async fn api_standards_settings_command_resumes_filing() {
     let connect = fake_connect(move |prompt| {
         let rooms = Arc::clone(&rooms_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/api-standards-audit ");
+            let directory = prompt_directory(&prompt, "/background-agent-api-standards ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -943,7 +943,7 @@ async fn api_standards_reads_open_titles_once_per_cycle_not_on_every_sync() {
     let connect = fake_connect(move |prompt| {
         let seen = Arc::clone(&seen_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/api-standards-audit ");
+            let directory = prompt_directory(&prompt, "/background-agent-api-standards ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -1291,7 +1291,7 @@ async fn api_standards_keeps_a_slow_forge_filing_on_the_card() {
     let forge = Arc::new(ApiForge::default());
     let connect = fake_connect(|prompt| {
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/api-standards-audit ");
+            let directory = prompt_directory(&prompt, "/background-agent-api-standards ");
             let line = json!({
                 "tool": "issue_create",
                 "ok": false,
@@ -1337,7 +1337,7 @@ async fn dead_code_runs_one_cycle_from_a_seeded_entry_point() {
         let forge = Arc::clone(&forge_for_peer);
         let seen = Arc::clone(&seen_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/dead-code-removal ");
+            let directory = prompt_directory(&prompt, "/background-agent-dead-code ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -1638,7 +1638,7 @@ async fn dead_code_room_zero_files_nothing_and_records_the_skip() {
     }
     let connect = fake_connect(|prompt| {
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/dead-code-removal ");
+            let directory = prompt_directory(&prompt, "/background-agent-dead-code ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -1672,7 +1672,7 @@ async fn dead_code_reads_open_titles_once_per_cycle_not_on_every_sync() {
     let connect = fake_connect(move |prompt| {
         let seen = Arc::clone(&seen_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/dead-code-removal ");
+            let directory = prompt_directory(&prompt, "/background-agent-dead-code ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -1817,7 +1817,7 @@ async fn single_responsibility_files_only_proven_filings() {
         let forge = Arc::clone(&forge_for_peer);
         let skill = skill_for_peer.clone();
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/single-responsibility ");
+            let directory = prompt_directory(&prompt, "/background-agent-single-responsibility ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -1928,7 +1928,7 @@ async fn single_responsibility_reports_every_filing_outcome_of_a_cycle() {
         let forge = Arc::clone(&forge_for_peer);
         let skill = skill_for_peer.clone();
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/single-responsibility ");
+            let directory = prompt_directory(&prompt, "/background-agent-single-responsibility ");
             let filed = [
                 (
                     "mixed-responsibilities",
@@ -2031,7 +2031,7 @@ async fn single_responsibility_reads_open_titles_once_per_cycle_not_on_every_syn
     let connect = fake_connect(move |prompt| {
         let seen = Arc::clone(&seen_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/single-responsibility ");
+            let directory = prompt_directory(&prompt, "/background-agent-single-responsibility ");
             let request: Value = serde_json::from_str(
                 &std::fs::read_to_string(directory.join("request.json")).expect("a request"),
             )
@@ -2091,7 +2091,7 @@ async fn single_responsibility_publishes_a_filing_without_a_proven_body() {
         let forge = Arc::clone(&forge_for_peer);
         let skill = skill_for_peer.clone();
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/single-responsibility ");
+            let directory = prompt_directory(&prompt, "/background-agent-single-responsibility ");
             let body = srp_body(
                 "mixed-responsibilities",
                 "src/handler.ts",
@@ -2254,7 +2254,7 @@ async fn single_responsibility_keeps_a_slow_forge_filing_on_the_card() {
     let connect = fake_connect(move |prompt| {
         let turns = Arc::clone(&turns_for_peer);
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/single-responsibility ");
+            let directory = prompt_directory(&prompt, "/background-agent-single-responsibility ");
             let turn = turns.fetch_add(1, Ordering::SeqCst);
             let error = if turn == 0 {
                 "could not resolve Gitea access for acme/fixture on http://forge.test: \
@@ -2371,10 +2371,10 @@ async fn dead_code_preflight_refuses_a_missing_tool_or_command() {
     let message = dead::preflight_dead_code(&options)
         .await
         .expect_err("a refusal");
-    assert!(message.contains("/dead-code-removal command is not installed"));
+    assert!(message.contains("/background-agent-dead-code command is not installed"));
 
     fixture.write(
-        ".omp/commands/dead-code-removal.md",
+        ".omp/commands/background-agent-dead-code.md",
         "# Dead code removal\n",
     );
     let run: Arc<dead::RunFn> = Arc::new(|argv: Vec<String>| {
@@ -2827,7 +2827,7 @@ async fn api_cycle_filing(fixture: &Fixture, finding: Value) -> api::State {
         let finding = finding_for_peer.clone();
         let title = title_for_peer.clone();
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/api-standards-audit ");
+            let directory = prompt_directory(&prompt, "/background-agent-api-standards ");
             std::fs::write(
                 directory.join("findings.json"),
                 format!("{}\n", json!({"version": 1, "findings": [finding]})),
@@ -3016,7 +3016,7 @@ async fn api_standards_with_no_http_surface_records_an_honest_skip() {
     let forge = Arc::new(ApiForge::default());
     let connect = fake_connect(|prompt| {
         Box::pin(async move {
-            let directory = prompt_directory(&prompt, "/api-standards-audit ");
+            let directory = prompt_directory(&prompt, "/background-agent-api-standards ");
             std::fs::write(
                 directory.join("findings.json"),
                 "{\"version\":1,\"noHttpSurface\":true,\"findings\":[]}\n",

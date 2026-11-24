@@ -8,6 +8,8 @@ export interface DevboardSkillRow {
   content: string;
   /** The package ships this skill; the row shows `Managed` and no delete. */
   builtin: boolean;
+  /** The frontmatter names the Discover family; the row shows `Discover`. */
+  discover: boolean;
   /** The server would accept a delete command for this prepare-family row. */
   deletable: boolean;
 }
@@ -31,6 +33,7 @@ export function skillRows(value: unknown): DevboardSkillRow[] {
       enabled: row.enabled,
       content: typeof row.content === "string" ? row.content : "",
       builtin: row.builtin === true,
+      discover: row.discover === true,
       deletable: row.deletable === true,
     });
   }

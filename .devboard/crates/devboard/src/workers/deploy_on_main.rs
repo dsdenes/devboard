@@ -833,7 +833,7 @@ pub type IssueFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Sen
 pub type IssueFn = Arc<dyn Fn(IssueRequest) -> IssueFuture + Send + Sync>;
 
 /// The production deploy path: one `omp acp` peer running
-/// `/deploy-on-main <run-dir>` from the deploy worktree.
+/// `/background-agent-deploy-on-main <run-dir>` from the deploy worktree.
 pub fn default_run_deploy() -> RunDeployFn {
     Arc::new(|input: DeployRunInput| Box::pin(run_deploy_agent(input)))
 }
@@ -886,7 +886,10 @@ async fn run_deploy_agent(input: DeployRunInput) -> DeployRunResult {
             started_at: crate::journal::now_iso8601(),
         });
     }
-    let prompt = format!("/deploy-on-main {}", input.run_dir.to_string_lossy());
+    let prompt = format!(
+        "/background-agent-deploy-on-main {}",
+        input.run_dir.to_string_lossy()
+    );
     let future = connection.run(&prompt);
     tokio::pin!(future);
     let mut agent_error: Option<String> = None;

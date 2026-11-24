@@ -79,8 +79,8 @@ afterEach(() => {
 });
 
 const ROWS = [
-  { name: "devboard-ui-ux", enabled: true, content: "", builtin: true, deletable: false },
-  { name: "tidy-commits", enabled: true, content: "", builtin: false, deletable: true },
+  { name: "devboard-ui-ux", enabled: true, content: "", builtin: true, discover: false, deletable: false },
+  { name: "tidy-commits", enabled: true, content: "", builtin: false, discover: false, deletable: true },
 ];
 
 /** Connects a fresh store through the fake socket and leaves it open. */
@@ -113,7 +113,7 @@ test("deleteSkill removes the row before the server answers", () => {
 test("deleteSkill keeps the row when no socket took the command", () => {
   const store = new DevboardSkillsStore();
   store.skills = [
-    { name: "tidy-commits", enabled: true, content: "", builtin: false, deletable: true },
+    { name: "tidy-commits", enabled: true, content: "", builtin: false, discover: false, deletable: true },
   ];
   store.skillsLoaded = true;
 

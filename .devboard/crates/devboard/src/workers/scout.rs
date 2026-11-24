@@ -73,7 +73,7 @@ pub const UNLIMITED_SCAN_BATCH: i64 = 100;
 pub const LIMIT_MIN: i64 = 1;
 pub const LIMIT_MAX: i64 = 100;
 pub const SIGNIFICANCE_THRESHOLD: i64 = 4;
-pub const SCAN_PROMPT: &str = "/scout-recommendations";
+pub const SCAN_PROMPT: &str = "/background-agent-auto-scout";
 pub const CATEGORIES: [&str; 6] = [
     "clarity",
     "structure",

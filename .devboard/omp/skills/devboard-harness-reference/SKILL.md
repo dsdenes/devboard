@@ -212,9 +212,15 @@ reports exactly what a live OMP session started at that root would offer. It ren
 `data-command="<name>"` and showing its invocation as `/<name>`, its frontmatter description
 verbatim, and its `argument-hint` in a `data-testid="omp-command-argument-hint"` element when it
 has one. A command the package ships carries a visible `Managed` label in a
-`data-testid="omp-command-managed"` element; a host-authored command carries none. Managed rows
-lead the list and each group follows the command name. A non-Markdown file and a directory, even
-one named `<name>.md`, produce no row, and an empty or missing root states that no commands are
+`data-testid="omp-command-managed"` element; a host-authored command carries none. The name is also
+the family mark. A name beginning `background-agent-` carries a `Background agent` label in
+`data-testid="omp-command-background-agent"`, and a name beginning `discover-` carries a `Discover`
+label in `data-testid="omp-command-discover"`; the background-agent and Discover labels render
+before `Managed`, in one trailing group whose order is Background agent, Discover, Managed. The
+conventions are `background-agent-<slugified agent name>` for a command a background agent's peer
+runs, and `discover-<functionality>` for a command in the Discover functionality. Managed rows lead
+the list and each group follows the command name. A non-Markdown file and a directory, even one
+named `<name>.md`, produce no row, and an empty or missing root states that no commands are
 installed. The page renders no button, input, copy control, or link: a slash command
 exists only inside a live OMP session, so the dashboard reports the catalog and never claims to run
 one. The rows arrive through the `getOmpCommands` operation and the server's `ompCommands` frame;
@@ -230,7 +236,9 @@ one `data-testid="skill-enabled"` checkbox, and its third holds at most one dele
 built-in row carries a visible `Managed` label, and a prepare-family row carries one
 `data-testid="delete-skill"` control with accessible name `Delete <skill>`. Built-in,
 Discover-generated, hand-authored, portable, and symlinked rows carry no delete control, and no row
-carries a description or family text. Managed rows lead the table: every built-in row renders above
+carries a description. A skill whose frontmatter names the Discover family carries a
+visible `Discover` label in `data-testid="skill-discover"`, distinct from the `Managed` label a
+built-in package skill carries. Managed rows lead the table: every built-in row renders above
 every other row, and each of the two groups follows the skill name, so the package's own skills stay
 at the top however the server orders its frame. Rows come from the two roots OMP loads: a skill
 directory holding a `SKILL.md` under `.omp/skills` or `.agents/skills` appears whether
@@ -2582,8 +2590,8 @@ Background agents.
   retried once. The worktree only moves forward, so an advance it has already passed is not
   retried: a later run fast-forwarded over that commit and deployed the tree holding it, so no
   run starts and no descendant failure is recorded.
-- One `omp acp` peer per run, started as `/deploy-on-main <run-dir>` with its working directory in
-  the deploy worktree. The run directory is
+- One `omp acp` peer per run, started as `/background-agent-deploy-on-main <run-dir>` with its
+  working directory in the deploy worktree. The run directory is
   `<STATE_DIR>/deploy-on-main/runs/<run-id>/`, and its `request.json` carries `format`, `runId`,
   `commit` (the full triggering sha), `servedCheckout`, `deployWorktree`, `instructionsFile`, and
   `instructions` (the extracted deploy-instructions section). The peer inherits
@@ -3046,7 +3054,8 @@ exactly one of `agent-start`/`agent-stop`, `agent-cadence`, `agent-last-run`,
 `agent-issues-count`, `agent-sync-at`, and the pinned `agent-activity-bar`. It renders no
 `agent-detail` and no `agent-documentation` panel, and `agent-count-api-standards` equals the
 rendered row count. Its prompt section shows `.devboard/prompts/api-standards.md`, the file the
-`/api-standards-audit` command reads, as read-only bytes exactly like the Auto Scout prompt.
+`/background-agent-api-standards` command reads, as read-only bytes exactly like the Auto Scout
+prompt.
 
 The normative source is the project OMP skill
 `<REPO_DIR>/.omp/skills/devboard-restful-api-implementation/` — `SKILL.md` and its
@@ -3124,8 +3133,8 @@ refusals, and activity freshness.
 
 Design System is the `design` descriptor. Its sidebar entry `open-devboard-design` opens the shared
 `agent-page` with `data-agent="design"` and `design-activity`. Its prompt section shows
-`.devboard/prompts/design-system.md`, the file the `/design-system-audit` command reads, as
-read-only bytes exactly like the Auto Scout prompt. While
+`.devboard/prompts/design-system.md`, the file the `/background-agent-design-system` command
+reads, as read-only bytes exactly like the Auto Scout prompt. While
 started, it audits the interface source `<REPO_DIR>/.devboard/client` (`.svelte`, `.css`, `.ts`,
 and the harness `index.html` entry) against the repository-relative documents `DESIGN.md` and
 `design/tokens.json` (overridable with `DESIGN_SOURCE_DIR`, `DESIGN_DOCUMENT`, and
@@ -3178,7 +3187,8 @@ request makes no commit, push, or checkout update. A failed integration or push 
 pushed commit intact, never force-pushes, never reverts, and reports the failing step in
 `agent-error` and activity.
 
-The `/design-system-audit` prompt states this contract in its `Documentation push` section: the
+The `/background-agent-design-system` prompt states this contract in its `Documentation push`
+section: the
 agent edits only its cycle draft, the worker pushes an admitted edit from one isolated worktree
 under `<REPO_DIR>/.worktree/`, commits only the two documents, integrates `origin/main`, pushes
 without force, and reports; the agent never edits the main checkout, never runs git, and never
@@ -3259,8 +3269,9 @@ standard, and Dead Code keeps the five dead-code categories below.
 
 Dead Code is the `dead-code` descriptor. Its sidebar entry `open-devboard-dead-code` opens the
 shared `agent-page` with `data-agent="dead-code"` and `dead-code-activity`. Its prompt section
-shows `.devboard/prompts/dead-code-removal.md`, the file the `/dead-code-removal` command reads,
-as read-only bytes exactly like the Auto Scout and Design System prompts. It defaults to a
+shows `.devboard/prompts/dead-code-removal.md`, the file the `/background-agent-dead-code`
+command reads, as read-only bytes exactly like the Auto Scout and Design System prompts. It
+defaults to a
 60-minute cadence and 10 issues per rolling hour with 5 open, its limits are editable and
 persisted, and a running worker applies a save without a restart.
 
@@ -3292,8 +3303,8 @@ filing for that cycle without a retry or a second turn.
 
 Start preflight refuses before spawning a worker when the state directory is outside the
 checkout, the origin is not a supported forge, the account cannot write, `omp` or `gh` is
-missing, the `/dead-code-removal` command is not installed, or the `dead-code` label cannot be
-created. Start publishes `starting` before the spawn and `running` once the state is readable; at
+missing, the `/background-agent-dead-code` command is not installed, or the `dead-code` label
+cannot be created. Start publishes `starting` before the spawn and `running` once the state is readable; at
 most one cycle runs at a time for a checkout. Stop ends the worker and leaves the settings and
 filed rows. State lives at `<STATE_DIR>/dead-code/<repoKey(REPO_DIR)>/`, the lock and cycles
 stay inside the checkout, and a dashboard restart, page open, or tab restore starts nothing.
@@ -3322,7 +3333,8 @@ renders, exactly one of `agent-start`/`agent-stop`, `agent-cadence`, `agent-last
 `agent-issues-count`, `agent-sync-at`, and the pinned `agent-activity-bar`. It renders no
 `agent-detail` and no `agent-documentation` panel, and `agent-count-single-responsibility`
 equals the rendered row count. Its prompt section shows
-`.devboard/prompts/single-responsibility.md`, the file the `/single-responsibility` command
+`.devboard/prompts/single-responsibility.md`, the file the
+`/background-agent-single-responsibility` command
 reads, as read-only bytes exactly like the Auto Scout prompt.
 
 The normative source is the project OMP skill
@@ -3391,7 +3403,7 @@ stays inside its 30-second deadline against a large issue history.
 Start preflight refuses before spawning a worker or writing state, naming the missing fact, when
 the skill is missing, unreadable, or resolves outside the repository, the state directory is
 outside the checkout, the origin is not a supported forge, the account cannot write, `omp` or
-`gh` is missing, the `/single-responsibility` command is not installed, or the
+`gh` is missing, the `/background-agent-single-responsibility` command is not installed, or the
 `single-responsibility` label cannot be created with its documented color and description. At
 most one cycle runs at a time per checkout: Start during a cycle, a cadence change, a page open,
 a tab restore, or a reload starts no second cycle, and a replacement dashboard drains an older

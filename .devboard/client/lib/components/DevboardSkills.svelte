@@ -81,9 +81,18 @@
                 </span>
                 {skill.name}
               </Button>
+              {#if skill.discover}
+                <span
+                  class="skills-table__label"
+                  data-testid="skill-discover"
+                  title="Part of the Discover functionality"
+                >
+                  Discover
+                </span>
+              {/if}
               {#if skill.builtin}
                 <span
-                  class="skills-table__managed"
+                  class="skills-table__label"
                   data-testid="skill-managed"
                   title="Shipped with Devboard and never deleted"
                 >
@@ -274,7 +283,7 @@
     vertical-align: middle;
   }
 
-  .skills-table__managed {
+  .skills-table__label {
     border: 1px solid var(--border-strong);
     border-radius: 999px;
     color: var(--muted-foreground);

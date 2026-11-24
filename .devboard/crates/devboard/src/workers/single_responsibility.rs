@@ -1345,7 +1345,10 @@ pub fn write_cycle(
 }
 
 pub fn prompt_for(directory: &Path) -> String {
-    format!("/single-responsibility {}", directory.display())
+    format!(
+        "/background-agent-single-responsibility {}",
+        directory.display()
+    )
 }
 
 /* ------------------------------------------------------------------------ */
@@ -2846,7 +2849,8 @@ fn home_directory(environment: &HashMap<String, String>) -> PathBuf {
         .unwrap_or_default()
 }
 
-/// The installed `/single-responsibility` command: checkout first, then home.
+/// The installed `/background-agent-single-responsibility` command: checkout
+/// first, then home.
 pub fn single_responsibility_command_paths(
     repo_dir: &Path,
     environment: &HashMap<String, String>,
@@ -2856,14 +2860,14 @@ pub fn single_responsibility_command_paths(
         absolute(repo_dir)
             .join(".omp")
             .join("commands")
-            .join("single-responsibility.md"),
+            .join("background-agent-single-responsibility.md"),
         home.join(".omp")
             .join("commands")
-            .join("single-responsibility.md"),
+            .join("background-agent-single-responsibility.md"),
         home.join(".omp")
             .join("agent")
             .join("commands")
-            .join("single-responsibility.md"),
+            .join("background-agent-single-responsibility.md"),
     ]
 }
 
@@ -2946,8 +2950,8 @@ pub async fn preflight_single_responsibility(options: &PreflightOptions) -> Resu
             .collect::<Vec<_>>()
             .join(", ");
         return Err(format!(
-            "missing prerequisite: the /single-responsibility command is not installed for omp \
-             (looked in {looked})"
+            "missing prerequisite: the /background-agent-single-responsibility command is not \
+             installed for omp (looked in {looked})"
         ));
     }
     if remote.forge == Forge::Gitea {

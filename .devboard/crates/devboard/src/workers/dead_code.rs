@@ -1498,7 +1498,7 @@ pub fn write_cycle(
 }
 
 pub fn prompt_for(directory: &Path) -> String {
-    format!("/dead-code-removal {}", directory.display())
+    format!("/background-agent-dead-code {}", directory.display())
 }
 
 /* ------------------------------------------------------------------------ */
@@ -3461,7 +3461,8 @@ fn home_directory(environment: &HashMap<String, String>) -> PathBuf {
         .unwrap_or_default()
 }
 
-/// The installed `/dead-code-removal` command: checkout first, then the home.
+/// The installed `/background-agent-dead-code` command: checkout first, then
+/// the home.
 pub fn dead_code_command_paths(
     repo_dir: &Path,
     environment: &HashMap<String, String>,
@@ -3471,14 +3472,14 @@ pub fn dead_code_command_paths(
         absolute(repo_dir)
             .join(".omp")
             .join("commands")
-            .join("dead-code-removal.md"),
+            .join("background-agent-dead-code.md"),
         home.join(".omp")
             .join("commands")
-            .join("dead-code-removal.md"),
+            .join("background-agent-dead-code.md"),
         home.join(".omp")
             .join("agent")
             .join("commands")
-            .join("dead-code-removal.md"),
+            .join("background-agent-dead-code.md"),
     ]
 }
 
@@ -3524,8 +3525,8 @@ pub async fn preflight_dead_code(options: &PreflightOptions) -> Result<String, S
             .collect::<Vec<_>>()
             .join(", ");
         return Err(format!(
-            "missing prerequisite: the /dead-code-removal command is not installed for omp \
-             (looked in {looked})"
+            "missing prerequisite: the /background-agent-dead-code command is not \
+             installed for omp (looked in {looked})"
         ));
     }
     if remote.forge == Forge::Gitea {

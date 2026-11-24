@@ -80,7 +80,9 @@ fn the_design_prompt_pushes_without_a_release_train() {
         normalized.contains("never pushes `main`"),
         "the pull-request mode never pushes the integration branch"
     );
-    let wrapper = std::fs::read_to_string(harness_root().join("omp/commands/design-system.md"))
-        .expect("the design command");
+    let wrapper = std::fs::read_to_string(
+        harness_root().join("omp/commands/background-agent-design-system.md"),
+    )
+    .expect("the design command");
     assert!(wrapper.contains("documentation delivery"));
 }
