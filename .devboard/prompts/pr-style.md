@@ -1,0 +1,109 @@
+---
+description: Write the host's portable pr-style skill from its most recently merged pull requests.
+---
+
+# Pull request style profile
+
+Produce one portable Agent Skill from merged pull request history, then stop. The skill is the only
+deliverable: it records what a repository merges, so a future author or reviewer in it can size,
+title, and describe a pull request from evidence instead of taste.
+
+## Contract
+
+- **Empirical.** Every number, rule, and exemplar comes from merged pull requests of the target
+  repository. Never invent a convention, a size target, or an example.
+- **Portable skill.** The output is `<host>/.agents/skills/pr-style-profile/SKILL.md`, the directory
+  that `npx skills add` and the skills.sh ecosystem discover. Its frontmatter carries exactly
+  `name` and `description`, and `name` equals its directory name. This command is OMP- and
+  Devboard-specific; the skill it writes is not.
+- **Host only.** Everything this run writes stays inside the host checkout. Never edit repository
+  code, draft a pull request, or change the harness.
+- **Read-only forge.** Every forge request is a `GET`. Never comment, label, approve, merge, or
+  push anything, and never print, log, or copy a credential.
+
+## Inputs
+
+`<host>` is the git top level of the current working directory: `git rev-parse --show-toplevel`. The
+command arguments arrive as optional analyzer arguments:
+
+- `--repo <path|url>` - a checkout path, a GitHub `owner/name`, or a forge URL such as
+  `https://github.com/owner/repo`. Default: the current checkout.
+- `--forge github|gitlab|gitea|bitbucket|azure` - for a self-hosted host whose name does not
+  identify its forge.
+- `--limit <n>` - sample a count other than 100.
+- `--out <file>` - relocate the file; keep its parent directory named after the frontmatter `name`.
+
+Arguments (empty means the current checkout): $ARGUMENTS
+
+## Run
+
+Resolve `<devboard>` once from the `harnessDirectory` that `devboard_status` names:
+`<harnessDirectory>/bin/devboard` when executable; otherwise the newer, by modification time, of
+`<harnessDirectory>/target/release/devboard` and `<harnessDirectory>/target/debug/devboard`. If
+neither exists, stop and report the missing harness binary.
+
+Run from the host repository root:
+
+```bash
+<devboard> pr-style --repo <path-or-url> <flags>
+```
+
+The analyzer reads the 100 merged pull requests the forge returns newest first, classifies
+automation pull requests, computes the size, complexity, title, branch, and description
+statistics, and rewrites the skill file atomically. It prints `wrote` or `unchanged` plus the
+output path and the sample size, and exits non-zero without writing when no merged pull request can
+be read. It needs no runtime beyond the harness binary and `git`.
+
+Defaults: a checkout target writes `<checkout>/.agents/skills/pr-style-profile/SKILL.md`; a URL or
+`owner/name` target writes `./.agents/skills/pr-style-profile-<host>-<owner>-<repo>/SKILL.md` in the
+current directory, with the same suffix in the frontmatter `name`.
+
+## Forge access
+
+GitHub uses the ambient `gh` session when the CLI is installed and authenticated; otherwise it
+reads the REST API with `GH_TOKEN` or `GITHUB_TOKEN`. GitLab uses `glab`, else `GITLAB_TOKEN` or
+`GITLAB_OAUTH_TOKEN`, else anonymous read. Gitea reads with `GITEA_TOKEN` or anonymously.
+Bitbucket uses `BITBUCKET_ACCESS_TOKEN`, else `BITBUCKET_USERNAME` + `BITBUCKET_API_TOKEN`, else
+anonymous read. Azure DevOps uses `AZURE_DEVOPS_EXT_PAT`, else `SYSTEM_ACCESSTOKEN`.
+
+File paths come from GitHub only. On other forges the document omits area, hotspot, and test-path
+statistics and says so; changed-file counts are still reported when the forge returns them.
+
+## Degraded sample
+
+When no forge credential can read the repository, the analyzer falls back to `git log` and writes a
+file only when no forge-backed profile is already on disk. That file is explicitly marked degraded
+in its frontmatter description and body: titles and branch names come from git history, bodies come
+from commit messages where present, and authors, labels, and merge mechanics are unknown.
+
+- Report the exact reason line the analyzer prints, and the credential that would fix it.
+- Never describe the degraded file as a style or acceptance reference.
+- A forge-backed profile already on disk is never overwritten by a degraded one; the analyzer exits
+  non-zero and leaves the existing file untouched.
+- When the analyzer exits non-zero, report the reason and write nothing.
+
+## Using the produced skill
+
+- Quote the size band as the middle half and the p90 as the practical ceiling; a larger change needs
+  a split or a stated mechanical reason.
+- Use the dominant title type and branch prefix exactly as reported.
+- Match the description opener, heading order, and median length; copy the exemplars' register, not
+  their content.
+- Do not imitate automation pull requests, empty descriptions, or leftover template comments.
+- Never claim approvals, review rounds, CI duration, or merge method: the sample does not measure
+  them.
+
+## Verify before reporting
+
+1. Read the produced file and confirm its frontmatter has exactly `name` and `description`, the
+   `name` matches its directory, and the description names the repository.
+2. Confirm `## Sample` states the forge, source identity, selection query, sample and primary
+   counts, and the automation count.
+3. Confirm `## Exemplars` quotes verbatim merged descriptions, and that every statistic names its
+   sample.
+4. Confirm no absolute machine path, token, or URL with user info appears in the file, and that the
+   provenance line names the `/pr-style` command.
+5. Run the same command again and confirm it prints `unchanged`.
+
+Report the output path, the sample size, the merge window, the automation count, and the
+verification you ran.

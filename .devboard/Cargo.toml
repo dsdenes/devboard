@@ -34,7 +34,7 @@ subtle = "2"
 tar = "0.4"
 tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
-time = { version = "0.3", features = ["formatting", "macros"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 uuid = { version = "1", features = ["v4"] }
 url = "2"
 
