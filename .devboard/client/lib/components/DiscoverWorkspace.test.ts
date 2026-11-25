@@ -54,6 +54,12 @@ function payload(
     cloning?: { url: string } | null;
     starting?: boolean;
     skills?: DiscoverSkill[];
+    remoteAvailable?: boolean;
+    retained?: DiscoverStatePayload["retained"];
+    target?: DiscoverStatePayload["target"];
+    repository?: string | null;
+    interrupted?: boolean;
+    error?: string | null;
   } = {},
 ): DiscoverStatePayload {
   const activeAgent = options.activeAgent ?? null;
@@ -66,15 +72,15 @@ function payload(
     runningAll: options.runningAll ?? false,
     allFailed: null,
     agents: agentStates(options.states),
-    interrupted: false,
+    interrupted: options.interrupted ?? false,
     stale: false,
     warnings: [],
     busy: null,
-    error: null,
-    remoteAvailable: false,
-    retained: [],
-    repository: null,
-    target: { kind: "host" },
+    error: options.error ?? null,
+    remoteAvailable: options.remoteAvailable ?? false,
+    retained: options.retained ?? [],
+    repository: options.repository ?? null,
+    target: options.target ?? { kind: "host" },
     cloning: options.cloning ?? null,
     manifest: null,
     freshness: null,
@@ -684,4 +690,120 @@ test("a glossary row keeps its usage with the definition and paints its score", 
   const more = cells[2]?.querySelector(".discover-examples__more");
   expect(more?.textContent?.trim()).toBe("+2");
   expect(more?.getAttribute("title")).toBe("invoiceRef, INVOICE_ID");
+});
+
+const SAVED_URL = "https://github.com/acme/saved";
+const savedTarget: DiscoverStatePayload["target"] = {
+  kind: "remote",
+  url: SAVED_URL,
+  owner: "acme",
+  repo: "saved",
+  checkout: false,
+};
+
+function savedScopePayload(): DiscoverStatePayload {
+  return payload({
+    remoteAvailable: true,
+    retained: [
+      { url: SAVED_URL, owner: "acme", repo: "saved", completedAt: "2026-01-01T00:00:00.000Z" },
+    ],
+    target: savedTarget,
+    repository: "acme/saved",
+  });
+}
+
+const DISCOVER_PAGES = [
+  { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
+  { id: "glossary", kind: "glossary", resourceId: "discover-glossary", title: "Glossary" },
+  { id: "pr-style", kind: "pr-style", resourceId: "pr-style", title: "PR Style" },
+  {
+    id: "pr-comment-knowledge",
+    kind: "pr-comment-knowledge",
+    resourceId: "pr-comment-knowledge",
+    title: "PR Comment Knowledge",
+  },
+  { id: "warnings", kind: "warnings", resourceId: "warnings", title: "Warnings" },
+  {
+    id: "agent-sheet",
+    kind: "agent",
+    resourceId: "discover-sheet",
+    title: "Data Sheet",
+  },
+  {
+    id: "skill-glossary",
+    kind: "skill",
+    resourceId: "discover-glossary",
+    title: "Glossary skill",
+  },
+];
+
+test("the scope strip renders at the top of every Discover page and names the target", async () => {
+  for (const page of DISCOVER_PAGES) {
+    cleanup();
+    await show(page, savedScopePayload());
+    const strip = document.querySelector('[data-testid="discover-scope"]');
+    expect(strip).not.toBeNull();
+    expect(
+      strip?.querySelector('[data-testid="discover-scope-name"]')?.textContent?.trim(),
+    ).toBe("acme/saved");
+    expect(
+      strip?.querySelector('[data-testid="discover-remote-start"]')?.textContent?.trim(),
+    ).toBe("Save URL");
+    expect(strip?.querySelector('[data-testid="discover-remote-url"]')).not.toBeNull();
+    expect(strip?.querySelector('[data-testid="discover-remote-select"]')).not.toBeNull();
+    expect(strip?.querySelector('[data-testid="discover-remote-clear"]')).not.toBeNull();
+  }
+});
+
+test("a served checkout names its project and shows no manual-target controls", async () => {
+  await show(DISCOVER_PAGES[0]!, payload({ repository: "acme/host" }));
+  const strip = document.querySelector('[data-testid="discover-scope"]');
+  expect(
+    strip?.querySelector('[data-testid="discover-scope-name"]')?.textContent?.trim(),
+  ).toBe("acme/host");
+  expect(strip?.querySelector('[data-testid="discover-remote-url"]')).toBeNull();
+  expect(strip?.querySelector('[data-testid="discover-remote-start"]')).toBeNull();
+  expect(strip?.querySelector('[data-testid="discover-remote-select"]')).toBeNull();
+  expect(strip?.querySelector('[data-testid="discover-remote-clear"]')).toBeNull();
+});
+
+test("an entered saved target shows every page's empty state", async () => {
+  await show(DISCOVER_PAGES[0]!, savedScopePayload());
+  expect(document.querySelector('[data-testid="discover-empty"]')).not.toBeNull();
+
+  cleanup();
+  await show(DISCOVER_PAGES[1]!, savedScopePayload());
+  expect(document.querySelector('[data-testid="discover-glossary-unpublished"]')).not.toBeNull();
+
+  cleanup();
+  await show(DISCOVER_PAGES[2]!, savedScopePayload());
+  expect(document.querySelector('[data-testid="discover-pr-style-empty"]')).not.toBeNull();
+
+  cleanup();
+  await show(DISCOVER_PAGES[3]!, savedScopePayload());
+  expect(document.querySelector('[data-testid="discover-pr-knowledge-empty"]')).not.toBeNull();
+
+  cleanup();
+  await show(DISCOVER_PAGES[6]!, savedScopePayload());
+  expect(document.querySelector('[data-testid="discover-skill-pending"]')).not.toBeNull();
+});
+
+test("every agent page's control reads Start for an entered saved target", async () => {
+  for (const descriptor of DISCOVER_AGENTS) {
+    cleanup();
+    await show(
+      {
+        id: `agent-${descriptor.id}`,
+        kind: "agent",
+        resourceId: descriptor.id,
+        title: descriptor.label,
+      },
+      savedScopePayload(),
+    );
+    const control = document.querySelector(
+      '[data-testid="agent-activity-control"] [data-testid="discover-agent-start"]',
+    );
+    expect(control?.textContent?.trim()).toBe("Start");
+    expect(control?.getAttribute("data-command")).toBe(`discover.agent.start.${descriptor.id}`);
+  }
 });

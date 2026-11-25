@@ -181,7 +181,7 @@ fn a_recorded_refusal_fails_only_the_row_that_names_a_live_request() {
     };
     assert!(!names_no_live_request(case("getVersion")));
     assert!(names_no_live_request(case("acceptFlowWidget")));
-    assert!(names_no_live_request(case("discoverRemote")));
+    assert!(names_no_live_request(case("saveDiscoverRemote")));
 
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         assert_route_status(case("getVersion"), &refusal(case("getVersion")))
@@ -195,7 +195,10 @@ fn a_recorded_refusal_fails_only_the_row_that_names_a_live_request() {
     assert!(message.contains("records the route's 200"), "{message}");
 
     assert_route_status(case("acceptFlowWidget"), &refusal(case("acceptFlowWidget")));
-    assert_route_status(case("discoverRemote"), &refusal(case("discoverRemote")));
+    assert_route_status(
+        case("saveDiscoverRemote"),
+        &refusal(case("saveDiscoverRemote")),
+    );
 }
 
 #[test]

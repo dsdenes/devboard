@@ -514,7 +514,7 @@ paths:
         "500":
           $ref: "#/components/responses/Problem"
     post:
-      operationId: "discoverRemote"
+      operationId: "saveDiscoverRemote"
       tags: ["Discover"]
       requestBody:
         required: false

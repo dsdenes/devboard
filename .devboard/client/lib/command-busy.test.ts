@@ -111,7 +111,7 @@ test("a server refusal answers the latch and never shows the ceiling notice", ()
     const box = { value: 1 };
     const refusals = { value: 0 };
     const command = createCommandBusy({
-      label: "Discover from URL",
+      label: "Save URL",
       evidence: () => box.value,
       refusal: () => refusals.value,
       ceilingMs: 5,
@@ -136,7 +136,7 @@ test("a repeated refusal still answers the next dispatch", () => {
     const box = { value: 1 };
     const refusals = { value: 0 };
     const command = createCommandBusy({
-      label: "Discover from URL",
+      label: "Save URL",
       evidence: () => box.value,
       refusal: () => refusals.value,
       ceilingMs: 5,

@@ -548,38 +548,34 @@ async fn remote_targets_clone_switch_and_refuse() {
         )
     );
 
-    // A repository URL clones once, then the first agent fails without a
-    // provider. The clone never becomes the active target on its own.
+    // Saving a repository URL clones it once and starts no discovery. The
+    // repository becomes the active scope, with no published results yet.
     app.command(
         &conn,
-        Command::DiscoverRemote {
+        Command::SaveDiscoverRemote {
             url: "https://github.com/acme/fresh".to_string(),
         },
     )
     .await;
-    let failed = frames_until(
+    let saved = frames_until(
         &mut inbox,
-        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverError"),
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
         Duration::from_secs(120),
     )
     .await;
-    let error = failed
-        .iter()
-        .find(|frame| frame.get("type").and_then(Value::as_str) == Some("discoverError"))
-        .expect("a failure frame");
     assert!(
-        error["message"]
-            .as_str()
-            .unwrap_or("")
-            .starts_with("Could not start the Data Sheet agent:"),
-        "{error:?}"
+        by_type(&saved, "discoverError").is_empty(),
+        "the save clones without a failure: {saved:?}"
     );
-    let _ = frames_until(
-        &mut inbox,
-        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
-        Duration::from_secs(30),
-    )
-    .await;
+    assert!(
+        by_type(&saved, "discoverStarted").is_empty()
+            && by_type(&saved, "discoverStopped").is_empty(),
+        "a save starts no Discover run: {saved:?}"
+    );
     let requests = clones.lock().unwrap().clone();
     assert_eq!(requests.len(), 1);
     let request = &requests[0];
@@ -613,9 +609,23 @@ async fn remote_targets_clone_switch_and_refuse() {
     assert_eq!(payload["active"], json!(false));
     assert_eq!(
         payload["target"]["url"],
-        json!("https://github.com/acme/retained")
+        json!("https://github.com/acme/fresh")
     );
-    assert!(!scratch_root.join("acme~fresh").exists());
+    assert_eq!(payload["repository"], json!("acme/fresh"));
+    assert_eq!(payload["sheet"], Value::Null);
+    assert_eq!(payload["manifest"], Value::Null);
+    assert_eq!(payload["retained"].as_array().unwrap().len(), 2);
+    assert!(scratch_root.join("acme~fresh/project.json").is_file());
+    assert!(
+        !scratch_root.join("acme~fresh/.omp/discover").exists(),
+        "entering a saved target forgets its results"
+    );
+    let persisted = app.shared.state_value();
+    assert_eq!(
+        persisted["discoverTarget"]["url"],
+        json!("https://github.com/acme/fresh"),
+        "the active target is persisted for the next dashboard"
+    );
 
     app.command(&conn, Command::ClearDiscoverRemote).await;
     let cleared = next_frame(&mut inbox, Duration::from_secs(10)).await;
@@ -640,7 +650,7 @@ async fn remote_targets_clone_switch_and_refuse() {
     let refusal = next_frame(&mut inbox, Duration::from_secs(10)).await;
     assert_eq!(
         refusal["message"],
-        json!("No retained Discover project matches https://github.com/acme/unknown.")
+        json!("No saved Discover target matches https://github.com/acme/unknown.")
     );
 
     app.command(
@@ -652,7 +662,7 @@ async fn remote_targets_clone_switch_and_refuse() {
     .await;
     let removed = next_frame(&mut inbox, Duration::from_secs(10)).await;
     assert_eq!(removed["type"], json!("discoverState"));
-    assert_eq!(state_of(&removed)["retained"].as_array().unwrap().len(), 0);
+    assert_eq!(state_of(&removed)["retained"].as_array().unwrap().len(), 1);
     assert!(!scratch_root.join("acme~retained").exists());
 
     app.command(
@@ -665,8 +675,670 @@ async fn remote_targets_clone_switch_and_refuse() {
     let refusal = next_frame(&mut inbox, Duration::from_secs(10)).await;
     assert_eq!(
         refusal["message"],
-        json!("No retained Discover project matches https://github.com/acme/retained.")
+        json!("No saved Discover target matches https://github.com/acme/retained.")
     );
+}
+
+/// Saving refuses a bad URL before any clone, and a failed clone leaves the
+/// active scope and the saved-target list exactly as they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_target_save_refuses_bad_urls_and_keeps_the_scope_on_clone_failure() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("save-refusals");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let scratch_root = state.join("discover-remote");
+    std::fs::create_dir_all(&scratch_root).expect("a scratch root");
+    retained_project(
+        &scratch_root,
+        "acme",
+        "kept",
+        "https://github.com/acme/kept",
+    );
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+
+    let attempts = Arc::new(Mutex::new(0usize));
+    let counted = Arc::clone(&attempts);
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        move |_request| -> devboard::discover_mode::CloneFuture {
+            *counted.lock().unwrap() += 1;
+            Box::pin(async move {
+                devboard::discover_mode::CloneResult {
+                    code: 1,
+                    stderr: "fatal: repository not found".to_string(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SwitchDiscoverRemote {
+            url: "https://github.com/acme/kept".to_string(),
+        },
+    )
+    .await;
+    let switched = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    assert_eq!(
+        state_of(&switched)["target"]["url"],
+        json!("https://github.com/acme/kept")
+    );
+
+    let overlong = format!("https://github.com/acme/{}", "a".repeat(2100));
+    let refused = [
+        ("".to_string(), "the URL is empty"),
+        (
+            "http://github.com/acme/repo".to_string(),
+            "the URL must start with https://",
+        ),
+        (
+            "https://gitlab.com/acme/repo".to_string(),
+            "the URL must name github.com",
+        ),
+        (
+            "https://github.com/acme/repo?tab=readme".to_string(),
+            "must not carry a query or fragment",
+        ),
+        (
+            "https://github.com/acme/repo#readme".to_string(),
+            "must not carry a query or fragment",
+        ),
+        (
+            "https://github.com/acme/repo/extra".to_string(),
+            "exactly one owner and one repository",
+        ),
+        (overlong, "longer than 2048 bytes"),
+    ];
+    for (url, reason) in refused {
+        app.command(&conn, Command::SaveDiscoverRemote { url: url.clone() })
+            .await;
+        let refusal = next_frame(&mut inbox, Duration::from_secs(10)).await;
+        assert_eq!(refusal["type"], json!("discoverError"), "{refusal:?}");
+        assert!(
+            refusal["message"].as_str().unwrap_or("").contains(reason),
+            "{url} names {reason}: {refusal:?}"
+        );
+    }
+    assert_eq!(*attempts.lock().unwrap(), 0, "a refused URL never clones");
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/broken".to_string(),
+        },
+    )
+    .await;
+    let failed = frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverError")
+                && frame["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("The repository clone failed")
+        },
+        Duration::from_secs(30),
+    )
+    .await;
+    assert_eq!(by_type(&failed, "discoverError").len(), 1, "{failed:?}");
+    assert_eq!(*attempts.lock().unwrap(), 1);
+
+    app.command(&conn, Command::GetDiscover).await;
+    let after = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&after);
+    assert_eq!(
+        payload["target"]["url"],
+        json!("https://github.com/acme/kept"),
+        "a failed save leaves the previous scope active"
+    );
+    assert_eq!(payload["cloning"], Value::Null);
+    assert_eq!(payload["retained"].as_array().unwrap().len(), 1);
+    assert!(
+        !scratch_root.join("acme~broken").exists(),
+        "a failed clone adds no saved target"
+    );
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// Entering a saved target forgets its published results and starts every card
+/// idle, while the served checkout's own results and cards stay untouched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn entering_a_saved_target_clears_its_results_and_keeps_the_host_scope() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("saved-entry");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    provider(&state);
+    let log = scratch.path().join("agent.log");
+    let command = format!("{} --discover --log={}", stub_agent(), log.display());
+    std::env::set_var("DEVBOARD_OPENCODE_GO_USAGE_BASE_URL", "http://127.0.0.1:1");
+    let app = App::new(
+        config(&repo, &state, command),
+        Journal::open(&state, &repo, 0),
+    );
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        |request| -> devboard::discover_mode::CloneFuture {
+            let cwd = request.cwd.clone();
+            let name = request.argv.last().cloned().unwrap_or_default();
+            Box::pin(async move {
+                clone_checkout(&cwd.join(name));
+                devboard::discover_mode::CloneResult {
+                    code: 0,
+                    stderr: String::new(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    // The served checkout publishes its own sheet first.
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: Some(json!("sheet")),
+            count: None,
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        Duration::from_secs(120),
+    )
+    .await;
+    let host_manifest = repo.join(".omp/discover/manifest.json");
+    assert!(host_manifest.is_file(), "the host publishes its sheet");
+    let host_skill = repo.join(".omp/skills/host-only/SKILL.md");
+    write(&host_skill, "# Host-only skill\n");
+
+    app.command(&conn, Command::GetDiscover).await;
+    let host = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let host_payload = state_of(&host);
+    let host_sheet = host_payload["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["id"] == json!("sheet"))
+        .expect("the host's sheet card");
+    assert_eq!(host_sheet["state"], json!("succeeded"));
+    assert!(host_payload["sheet"].is_object());
+
+    let scratch_root = state.join("discover-remote");
+    // Saving the target starts it empty; write stale results into it to prove
+    // that entering the target deletes them.
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/fresh".to_string(),
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    let target = scratch_root.join("acme~fresh");
+    write(
+        &target.join(".omp/discover/manifest.json"),
+        "{\"schemaVersion\":1}\n",
+    );
+    write(
+        &target.join(".omp/skills/discover-glossary/SKILL.md"),
+        "# Stale target skill\n",
+    );
+
+    app.command(
+        &conn,
+        Command::SwitchDiscoverRemote {
+            url: "https://github.com/acme/fresh".to_string(),
+        },
+    )
+    .await;
+    let entered = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&entered);
+    assert!(
+        !target.join(".omp/discover").exists(),
+        "entering deletes the target's Discover results"
+    );
+    assert!(
+        !target.join(".omp/skills").exists(),
+        "entering deletes the target's published skills"
+    );
+    assert_eq!(payload["sheet"], Value::Null);
+    assert_eq!(payload["manifest"], Value::Null);
+    assert_eq!(payload["interrupted"], json!(false));
+    for agent in payload["agents"].as_array().expect("the agent cards") {
+        assert_eq!(agent["state"], json!("idle"), "{agent:?}");
+        assert_eq!(agent["error"], Value::Null, "{agent:?}");
+    }
+    assert!(host_manifest.is_file(), "the host's publication survives");
+    assert!(host_skill.is_file(), "the host's skills survive");
+
+    app.command(&conn, Command::ClearDiscoverRemote).await;
+    let cleared = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let host_again = state_of(&cleared);
+    assert_eq!(host_again["target"]["kind"], json!("host"));
+    let sheet = host_again["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["id"] == json!("sheet"))
+        .expect("the host's sheet card");
+    assert_eq!(
+        sheet["state"],
+        json!("succeeded"),
+        "clearing returns the host's own cards"
+    );
+    assert!(host_again["sheet"].is_object());
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// A restart restores the saved target and its list even when the target has no
+/// published results, so the operator can start every discovery by hand.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_restores_a_saved_target_without_published_results() {
+    let scratch = Scratch::new("saved-restore");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let scratch_root = state.join("discover-remote");
+    std::fs::create_dir_all(&scratch_root).expect("a scratch root");
+    let directory = scratch_root.join("acme~saved");
+    write(
+        &directory.join("project.json"),
+        "{\n  \"url\": \"https://github.com/acme/saved\",\n  \"owner\": \"acme\",\n  \"repo\": \"saved\",\n  \"completedAt\": \"2026-05-01T00:00:00.000Z\"\n}\n",
+    );
+    assert!(
+        !directory.join(".omp/discover").exists(),
+        "the saved target has no published results"
+    );
+
+    let mut value = devboard::state::default_state();
+    value["discoverTarget"] = json!({
+        "url": "https://github.com/acme/saved",
+        "owner": "acme",
+        "repo": "saved",
+    });
+    let path = devboard::state::state_file(&state, &repo);
+    devboard::state::write_state_file(&path, &devboard::state::state_envelope(&value))
+        .expect("the restored state file");
+
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(&conn, Command::GetDiscover).await;
+    let frame = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&frame);
+    assert_eq!(payload["target"]["kind"], json!("remote"));
+    assert_eq!(
+        payload["target"]["url"],
+        json!("https://github.com/acme/saved")
+    );
+    assert_eq!(payload["repository"], json!("acme/saved"));
+    assert_eq!(payload["retained"].as_array().unwrap().len(), 1);
+    assert_eq!(payload["sheet"], Value::Null);
+    assert_eq!(payload["manifest"], Value::Null);
+    for agent in payload["agents"].as_array().expect("the agent cards") {
+        assert_eq!(agent["state"], json!("idle"), "{agent:?}");
+    }
+}
+
+/// Saving, switching, and clearing are refused while a clone is live, and the
+/// clone finishes into the scope it already claimed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_live_clone_refuses_every_scope_change() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("scope-clone-busy");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let scratch_root = state.join("discover-remote");
+    std::fs::create_dir_all(&scratch_root).expect("a scratch root");
+    for (owner, name) in [("acme", "kept"), ("acme", "other")] {
+        retained_project(
+            &scratch_root,
+            owner,
+            name,
+            &format!("https://github.com/{owner}/{name}"),
+        );
+    }
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let clones: Arc<Mutex<Vec<devboard::discover_mode::CloneRequest>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let release = Arc::new(tokio::sync::Notify::new());
+    parked_clone_runner(&clones, &release);
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SwitchDiscoverRemote {
+            url: "https://github.com/acme/kept".to_string(),
+        },
+    )
+    .await;
+    let _ = next_frame(&mut inbox, Duration::from_secs(10)).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/fresh".to_string(),
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["cloning"]["url"] == json!("https://github.com/acme/fresh")
+        },
+        Duration::from_secs(30),
+    )
+    .await;
+
+    for command in [
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/other".to_string(),
+        },
+        Command::SwitchDiscoverRemote {
+            url: "https://github.com/acme/other".to_string(),
+        },
+        Command::ClearDiscoverRemote,
+    ] {
+        app.command(&conn, command).await;
+        let refusal = next_frame(&mut inbox, Duration::from_secs(10)).await;
+        assert_eq!(refusal["type"], json!("discoverError"));
+        assert_eq!(
+            refusal["message"],
+            json!("A repository clone is active. Wait for it to finish.")
+        );
+    }
+    wait_for_clones(&clones, 1).await;
+    assert_eq!(clones.lock().unwrap().len(), 1, "only one clone runs");
+
+    release.notify_one();
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    app.command(&conn, Command::GetDiscover).await;
+    let after = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&after);
+    assert_eq!(
+        payload["target"]["url"],
+        json!("https://github.com/acme/fresh"),
+        "the refused changes never cancelled the live save"
+    );
+    assert_eq!(payload["retained"].as_array().unwrap().len(), 3);
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// Saving, switching, and clearing are refused while a Discover run is live,
+/// and the run keeps running.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_live_run_refuses_every_scope_change() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("scope-run-busy");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    provider(&state);
+    let command = format!("{} --discover --discover-delay-ms=20000", stub_agent());
+    std::env::set_var("DEVBOARD_OPENCODE_GO_USAGE_BASE_URL", "http://127.0.0.1:1");
+    let app = App::new(
+        config(&repo, &state, command),
+        Journal::open(&state, &repo, 0),
+    );
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        |request| -> devboard::discover_mode::CloneFuture {
+            let cwd = request.cwd.clone();
+            let name = request.argv.last().cloned().unwrap_or_default();
+            Box::pin(async move {
+                clone_checkout(&cwd.join(name));
+                devboard::discover_mode::CloneResult {
+                    code: 0,
+                    stderr: String::new(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/fresh".to_string(),
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: Some(json!("sheet")),
+            count: None,
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStarted"),
+        Duration::from_secs(60),
+    )
+    .await;
+
+    for (command, reason) in [
+        (
+            Command::SaveDiscoverRemote {
+                url: "https://github.com/acme/other".to_string(),
+            },
+            "A Discover run is active. Stop it before saving a project.",
+        ),
+        (
+            Command::SwitchDiscoverRemote {
+                url: "https://github.com/acme/fresh".to_string(),
+            },
+            "A Discover run is active. Stop it before switching projects.",
+        ),
+        (
+            Command::ClearDiscoverRemote,
+            "A Discover run is active. Stop it before clearing the remote target.",
+        ),
+    ] {
+        app.command(&conn, command).await;
+        let refusal = next_frame(&mut inbox, Duration::from_secs(10)).await;
+        assert_eq!(refusal["type"], json!("discoverError"));
+        assert_eq!(refusal["message"], json!(reason));
+    }
+
+    app.command(&conn, Command::GetDiscover).await;
+    let live = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&live);
+    assert_eq!(payload["active"], json!(true));
+    assert_eq!(
+        payload["target"]["url"],
+        json!("https://github.com/acme/fresh")
+    );
+    assert_eq!(payload["activeAgent"], json!("sheet"));
+    assert_eq!(
+        payload["retained"].as_array().unwrap().len(),
+        1,
+        "a refused save adds no target"
+    );
+
+    app.command(&conn, Command::StopDiscover).await;
+    frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        Duration::from_secs(60),
+    )
+    .await;
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// One agent's start runs exactly that agent against the saved repository, and
+/// the PR Style page reads the target's publication.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_agent_runs_against_the_saved_target() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("saved-one-agent");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    provider(&state);
+    let command = format!("{} --discover", stub_agent());
+    std::env::set_var("DEVBOARD_OPENCODE_GO_USAGE_BASE_URL", "http://127.0.0.1:1");
+    let app = App::new(
+        config(&repo, &state, command),
+        Journal::open(&state, &repo, 0),
+    );
+    let clones: Arc<Mutex<Vec<devboard::discover_mode::CloneRequest>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&clones);
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        move |request| -> devboard::discover_mode::CloneFuture {
+            recorded.lock().unwrap().push(request.clone());
+            let cwd = request.cwd.clone();
+            let name = request.argv.last().cloned().unwrap_or_default();
+            Box::pin(async move {
+                clone_checkout(&cwd.join(name));
+                devboard::discover_mode::CloneResult {
+                    code: 0,
+                    stderr: String::new(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/fresh".to_string(),
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: Some(json!("discover-pr-style")),
+            count: None,
+        },
+    )
+    .await;
+    let frames = frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        Duration::from_secs(120),
+    )
+    .await;
+    assert!(by_type(&frames, "discoverError").is_empty(), "{frames:?}");
+    let stopped = by_type(&frames, "discoverStopped");
+    assert_eq!(stopped[0]["completed"], json!(true));
+    let started = by_type(&frames, "discoverStarted");
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0]["agent"], json!("discover-pr-style"));
+    assert_eq!(
+        clones.lock().unwrap().len(),
+        2,
+        "one save and one run clone"
+    );
+
+    let target = state.join("discover-remote/acme~fresh");
+    assert!(
+        target.join(".omp/discover/pr-style.json").is_file(),
+        "the target holds the PR Style publication"
+    );
+    assert!(
+        !repo.join(".omp/discover").exists(),
+        "the served checkout gets no remote results"
+    );
+
+    app.command(&conn, Command::GetDiscover).await;
+    let read = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&read);
+    assert_eq!(
+        payload["target"]["url"],
+        json!("https://github.com/acme/fresh")
+    );
+    assert!(payload["prStyle"].is_object(), "{payload:?}");
+    let agent = payload["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["id"] == json!("discover-pr-style"))
+        .expect("the PR Style card");
+    assert_eq!(agent["state"], json!("succeeded"));
+    devboard::discover_mode::set_clone_runner(None);
 }
 
 /// Every string in `value` with its dotted path, so a test can prove where one
@@ -759,7 +1431,7 @@ async fn an_in_flight_clone_keeps_the_selected_strip_target() {
 
     app.command(
         &conn,
-        Command::DiscoverRemote {
+        Command::SaveDiscoverRemote {
             url: "https://github.com/acme/fresh".to_string(),
         },
     )
@@ -811,7 +1483,11 @@ async fn an_in_flight_clone_keeps_the_selected_strip_target() {
     release.notify_one();
     frames_until(
         &mut inbox,
-        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
         Duration::from_secs(120),
     )
     .await;
@@ -879,8 +1555,8 @@ fn parked_clone_runner(
 }
 
 /// The clone reservation is recorded under the same lock that refuses one, so
-/// two `discoverRemote` frames dispatched back to back clone once and refuse
-/// the second start instead of cloning twice.
+/// two `saveDiscoverRemote` frames dispatched back to back clone once and
+/// refuse the second save instead of cloning twice.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn overlapping_remote_starts_clone_once_and_refuse_once() {
     let _clone_guard = CLONE_LOCK.lock().await;
@@ -908,19 +1584,30 @@ async fn overlapping_remote_starts_clone_once_and_refuse_once() {
     let _ = drain(&mut inbox).await;
 
     let url = "https://github.com/acme/fresh".to_string();
-    app.command(&conn, Command::DiscoverRemote { url: url.clone() })
+    app.command(&conn, Command::SaveDiscoverRemote { url: url.clone() })
         .await;
-    app.command(&conn, Command::DiscoverRemote { url }).await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["cloning"]["url"] == json!("https://github.com/acme/fresh")
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    app.command(&conn, Command::SaveDiscoverRemote { url })
+        .await;
 
     let frames = frames_until(
         &mut inbox,
         |frame| {
             frame.get("type").and_then(Value::as_str) == Some("discoverError")
-                && frame["message"] == json!("A repository clone is already active.")
+                && frame["message"] == json!("A repository clone is active. Wait for it to finish.")
         },
         Duration::from_secs(60),
     )
     .await;
+    eprintln!("OVERLAP saw refusal");
     assert_eq!(
         by_type(&frames, "discoverError").len(),
         1,
@@ -936,14 +1623,18 @@ async fn overlapping_remote_starts_clone_once_and_refuse_once() {
     release.notify_one();
     frames_until(
         &mut inbox,
-        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
         Duration::from_secs(120),
     )
     .await;
     assert_eq!(
         scratch_directories(&scratch_root),
-        Vec::<String>::new(),
-        "the one start's checkout is released, not leaked"
+        vec!["acme~fresh".to_string()],
+        "the saved target is kept and its clone staging is released"
     );
     devboard::discover_mode::set_clone_runner(None);
 }
@@ -1183,7 +1874,7 @@ async fn discover_refusals_report_the_exact_messages() {
         next_frame(&mut inbox, Duration::from_secs(10)).await,
         json!({
             "type": "discoverError",
-            "message": "Discover from a repository URL is available only when the dashboard serves a harness source checkout."
+            "message": "Saving a repository URL is available only when the dashboard serves a harness source checkout."
         })
     );
 
@@ -1408,11 +2099,22 @@ async fn a_remote_run_retains_its_published_snapshot() {
 
     app.command(
         &conn,
-        Command::DiscoverRemote {
+        Command::SaveDiscoverRemote {
             url: "https://github.com/acme/fresh".to_string(),
         },
     )
     .await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(120),
+    )
+    .await;
+    app.command(&conn, Command::DiscoverProject).await;
     let frames = frames_until(
         &mut inbox,
         |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
@@ -1426,13 +2128,17 @@ async fn a_remote_run_retains_its_published_snapshot() {
     let stopped = by_type(&frames, "discoverStopped");
     assert_eq!(stopped.len(), 1);
     assert_eq!(stopped[0]["completed"], json!(true));
-    assert_eq!(clones.lock().unwrap().len(), 1);
+    assert_eq!(clones.lock().unwrap().len(), 2);
 
     let remote_root = state.join("discover-remote");
     let retained = remote_root.join("acme~fresh");
     assert!(retained.join("project.json").is_file());
     assert!(retained.join(".omp/discover/manifest.json").is_file());
     assert!(retained.join(".omp/discover/sheet.json").is_file());
+    assert!(retained.join(".omp/discover/pr-style.json").is_file());
+    assert!(retained
+        .join(".omp/discover/pr-comment-knowledge.json")
+        .is_file());
     assert!(retained
         .join(".omp/skills/discover-glossary/SKILL.md")
         .is_file());
@@ -1492,6 +2198,14 @@ async fn a_remote_run_retains_its_published_snapshot() {
         payload["error"]
     );
     assert!(payload["sheet"].is_object());
+    assert!(
+        payload["prStyle"].is_object(),
+        "the PR Style page reads the target's publication"
+    );
+    assert!(
+        payload["prKnowledge"].is_object(),
+        "the PR Comment Knowledge page reads the target's publication"
+    );
     assert_eq!(payload["retained"].as_array().unwrap().len(), 1);
 }
 
@@ -1541,20 +2255,34 @@ async fn a_remote_run_shows_the_prompt_its_live_checkout_holds() {
 
     app.command(
         &conn,
-        Command::DiscoverRemote {
+        Command::SaveDiscoverRemote {
             url: "https://github.com/acme/fresh".to_string(),
         },
     )
     .await;
-    // The clone becomes the live checkout before its first turn starts, and the
-    // stub's delay holds that checkout while the page reads its prompts. The
-    // `running` field names it while the strip keeps the host target.
     frames_until(
         &mut inbox,
         |frame| {
             frame.get("type").and_then(Value::as_str) == Some("discoverState")
-                && frame["state"]["running"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
         },
+        Duration::from_secs(60),
+    )
+    .await;
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: Some(json!("sheet")),
+            count: None,
+        },
+    )
+    .await;
+    // The run's checkout is live before its first turn starts, and the stub's
+    // delay holds it while the page reads the prompts its agent will read.
+    frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStarted"),
         Duration::from_secs(60),
     )
     .await;
@@ -2017,9 +2745,35 @@ async fn a_shown_remote_target_publishes_no_overview_links() {
     let switched = next_frame(&mut inbox, Duration::from_secs(10)).await;
     let payload = state_of(&switched);
     assert_eq!(payload["target"]["kind"], json!("remote"));
+    assert_eq!(
+        payload["sheet"],
+        Value::Null,
+        "entering the target forgets its published results"
+    );
+    // A discovery of this target would retain the publication; write it into
+    // the saved project to prove the shown target's link map stays empty.
+    for relative in [
+        "package.json",
+        "src/order.ts",
+        ".omp/discover/manifest.json",
+        ".omp/discover/sheet.json",
+    ] {
+        copy_fixture(&repo.join(relative), &project.join(relative));
+    }
+    app.command(&conn, Command::GetDiscover).await;
+    let published = frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["sheet"].is_object()
+        },
+        Duration::from_secs(10),
+    )
+    .await;
+    let payload = state_of(published.last().expect("the target's state"));
     assert!(
         payload["sheet"].is_object(),
-        "the retained publication is shown: {payload:?}"
+        "the target's publication is shown: {payload:?}"
     );
     // Unguarded, the same sheet over the retained root resolves every path.
     let unguarded =

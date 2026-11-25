@@ -17,6 +17,7 @@
   import DiscoverOverview from "./DiscoverOverview.svelte";
   import DiscoverPrCommentKnowledge from "./DiscoverPrCommentKnowledge.svelte";
   import DiscoverPrStyle from "./DiscoverPrStyle.svelte";
+  import DiscoverScopeStrip from "./DiscoverScopeStrip.svelte";
   import Button from "./ui/button.svelte";
   import CommandButton from "./CommandButton.svelte";
   import Input from "./ui/input.svelte";
@@ -615,6 +616,7 @@
     </AgentActivityBar>
   {/if}
   {@render notices()}
+  <DiscoverScopeStrip />
 
   {#if tab === null}
     <p class="empty">No page is open. Choose Overview or Glossary from the sidebar.</p>

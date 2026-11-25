@@ -22,7 +22,6 @@
   import { createCommandBusy } from "../command-busy.svelte";
   import type { Leaf } from "../types";
   import DataTable from "./DataTable.svelte";
-  import SourceOnlyBadge from "./SourceOnlyBadge.svelte";
   import Button from "./ui/button.svelte";
   import CommandButton from "./CommandButton.svelte";
   import CommandNotice from "./CommandNotice.svelte";
@@ -61,17 +60,9 @@
     refusal: () => discover.errorRevision,
   });
 
-  /** The remote start form's in-flight state; the clone or a refusal answers it. */
-  const remoteStartPending = createCommandBusy({
-    label: "Discover from URL",
-    evidence: () => discover.cloning,
-    refusal: () => discover.errorRevision,
-  });
-
-  // The render only reads the latches; the answering frame settles them here.
+  // The render only reads the latch; the answering frame settles it here.
   $effect(() => {
     answerPending.settle();
-    remoteStartPending.settle();
   });
 
   const sheet = $derived(discover.sheet);
@@ -94,14 +85,6 @@
       : null,
   );
   let commandsOpen = $state(false);
-  /** The retained dropdown; a host target leaves it with no option chosen. */
-  let remoteSelect = $state<HTMLSelectElement | null>(null);
-  $effect(() => {
-    const select = remoteSelect;
-    if (select === null) return;
-    const active = discover.remoteTarget?.url ?? "";
-    select.selectedIndex = discover.retained.findIndex((project) => project.url === active);
-  });
   const allCommandRows = $derived(
     commandRowsOf(commandsSection, discover.testCommand),
   );
@@ -547,133 +530,6 @@
   data-tab="overview"
   aria-label="Discover overview"
 >
-  {#snippet remotePanel()}
-    {#if discover.remoteAvailable}
-      <section class="panel discover-remote" data-testid="discover-remote" aria-label="Manual testing target">
-        <div class="panel__header">
-          <h2 class="panel__title">Manual testing target</h2>
-          <SourceOnlyBadge />
-          {#if discover.retained.length > 0}
-            <span class="panel__subtitle">{discover.retained.length} retained</span>
-          {/if}
-        </div>
-        <div class="panel__body stack-sm">
-          {#if discover.retained.length > 0}
-            <div class="discover-remote__toolbar">
-              <label class="discover-remote__label" for="discover-remote-select">Retained project</label>
-              <select
-                id="discover-remote-select"
-                class="discover-remote__select"
-                data-testid="discover-remote-select"
-                bind:this={remoteSelect}
-                disabled={discover.remoteChangeDisabled}
-                title={discover.remoteChangeTitle}
-                onchange={(event) => discover.switchRemote(event.currentTarget.value)}
-              >
-                {#each discover.retained as project (project.url)}
-                  <option value={project.url}>{project.url}</option>
-                {/each}
-              </select>
-            </div>
-            <ul class="discover-remote__list" aria-label="Retained projects">
-              {#each discover.retained as project (project.url)}
-                <li
-                  class="discover-remote__item"
-                  class:discover-remote__item--active={project.url === discover.remoteTarget?.url}
-                >
-                  <span class="discover-remote__url" title={project.url}>{project.url}</span>
-                  {#if project.url === discover.remoteTarget?.url}
-                    <span class="badge" data-tone="accent">Active</span>
-                  {/if}
-                  <CommandButton
-                    variant="ghost"
-                    size="sm"
-                    class="discover-remote__remove"
-                    label="Remove"
-                    evidence={() => discover.retained}
-                    command={() => discover.removeRemote(project.url)}
-                    data-testid="discover-remote-remove"
-                    data-url={project.url}
-                    disabled={discover.remoteChangeDisabled}
-                    title={discover.remoteChangeTitle}
-                  >
-                    Remove
-                  </CommandButton>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <form
-            class="discover-remote__form"
-            onsubmit={(event) => {
-              event.preventDefault();
-              // The baseline is captured before dispatch so an immediate answer
-              // is never missed; a refused dispatch releases the latch at once.
-              remoteStartPending.start();
-              if (discover.startRemote() === false) remoteStartPending.refuse();
-            }}
-          >
-            <label class="discover-remote__label" for="discover-remote-url">
-              Discover another repository
-            </label>
-            <div class="discover-remote__form-row">
-              <Input
-                id="discover-remote-url"
-                type="url"
-                placeholder="https://github.com/owner/repo"
-                autocomplete="off"
-                spellcheck="false"
-                value={discover.remoteUrl}
-                oninput={(event) => (discover.remoteUrl = event.currentTarget.value)}
-                data-testid="discover-remote-url"
-              />
-              <Button
-                variant="outline"
-                type="submit"
-                label="Discover from URL"
-                busy={remoteStartPending.busy}
-                data-testid="discover-remote-start"
-                disabled={discover.remoteStartDisabled}
-                title={discover.remoteStartTitle}
-              >
-                Discover from URL
-              </Button>
-            </div>
-          </form>
-          {#if remoteStartPending.notice !== null}
-            <CommandNotice
-              text={remoteStartPending.notice}
-              ondismiss={() => remoteStartPending.dismiss()}
-            />
-          {/if}
-          {#if discover.cloning !== null}
-            <p class="discover-remote__cloning" data-testid="discover-remote-cloning">
-              Cloning <code class="code-chip">{discover.cloning.url}</code>…
-            </p>
-          {/if}
-        </div>
-        {#if discover.remoteTarget !== null}
-          <div class="panel__footer">
-            <CommandButton
-              variant="ghost"
-              size="sm"
-              label="Clear remote target"
-              evidence={() => discover.remoteTarget}
-              command={() => discover.clearRemote()}
-              data-testid="discover-remote-clear"
-              disabled={discover.remoteChangeDisabled}
-              title={discover.remoteChangeTitle}
-            >
-              Clear remote target
-            </CommandButton>
-          </div>
-        {/if}
-      </section>
-    {/if}
-  {/snippet}
-
-  {@render remotePanel()}
-
   <PageHeader
     flat
     title={projectName}

@@ -160,7 +160,7 @@ pub enum Command {
         agent: Option<Value>,
         count: Option<Value>,
     },
-    DiscoverRemote {
+    SaveDiscoverRemote {
         url: String,
     },
     SwitchDiscoverRemote {
@@ -293,7 +293,7 @@ impl Command {
             Self::Answer { .. } => "answer",
             Self::DiscoverProject => "discoverProject",
             Self::DiscoverAgent { .. } => "discoverAgent",
-            Self::DiscoverRemote { .. } => "discoverRemote",
+            Self::SaveDiscoverRemote { .. } => "saveDiscoverRemote",
             Self::SwitchDiscoverRemote { .. } => "switchDiscoverRemote",
             Self::RemoveDiscoverRemote { .. } => "removeDiscoverRemote",
             Self::ClearDiscoverRemote => "clearDiscoverRemote",
@@ -507,7 +507,7 @@ pub fn command_from_json(text: &str) -> Option<Command> {
             agent: field("agent"),
             count: field("count"),
         },
-        "discoverRemote" => Command::DiscoverRemote {
+        "saveDiscoverRemote" => Command::SaveDiscoverRemote {
             url: object.get("url")?.as_str()?.to_string(),
         },
         "switchDiscoverRemote" => Command::SwitchDiscoverRemote {

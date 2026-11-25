@@ -11,8 +11,10 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 const { cleanup, fireEvent, render } = await import("@testing-library/svelte");
 const { tick } = await import("svelte");
 const { default: DiscoverOverview } = await import("./DiscoverOverview.svelte");
+const { default: DiscoverWorkspace } = await import("./DiscoverWorkspace.svelte");
 const { discover } = await import("../discover.svelte");
 const { connection } = await import("../connection.svelte");
+const { layout } = await import("../layout.svelte");
 
 afterEach(() => {
   cleanup();
@@ -247,7 +249,7 @@ test("an in-flight clone keeps the selected row and its option", () => {
     cloning: { url: fresh },
     repository: "acme/fresh",
   };
-  const view = render(DiscoverOverview);
+  const view = renderWorkspace();
 
   const rows = view.container.querySelectorAll(".discover-remote__item--active");
   expect(rows).toHaveLength(1);
@@ -501,6 +503,14 @@ function remoteState(): DiscoverStatePayload {
   return payload;
 }
 
+/** The scope strip sits at the top of the workspace, above every page. */
+function renderWorkspace() {
+  layout.mode = "discover";
+  return render(DiscoverWorkspace, {
+    tab: { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
+  });
+}
+
 // An aria-label outranks an associated <label>, so the name a browser computes
 // is the aria-label when one is present and the label text otherwise.
 function labelText(container: Element, id: string): string {
@@ -514,21 +524,25 @@ function exposedName(container: Element, control: Element | null): string {
   return labelText(container, control.id);
 }
 
-test("the remote panel and its controls expose only their visible names", () => {
+test("the scope strip and its controls expose only their visible names", () => {
   discover.state = remoteState();
-  const view = render(DiscoverOverview);
+  const view = renderWorkspace();
 
   const input = view.container.querySelector('[data-testid="discover-remote-url"]');
-  expect(labelText(view.container, "discover-remote-url")).toBe("Discover another repository");
-  expect(exposedName(view.container, input)).toBe("Discover another repository");
+  expect(labelText(view.container, "discover-remote-url")).toBe(
+    "Save a GitHub repository as the manual target",
+  );
+  expect(exposedName(view.container, input)).toBe(
+    "Save a GitHub repository as the manual target",
+  );
   expect(exposedName(view.container, input)).toBe(labelText(view.container, "discover-remote-url"));
 
   const select = view.container.querySelector('[data-testid="discover-remote-select"]');
-  expect(exposedName(view.container, select)).toBe("Retained project");
+  expect(exposedName(view.container, select)).toBe("Saved target");
   expect(exposedName(view.container, select)).toBe(labelText(view.container, "discover-remote-select"));
 
-  const panel = view.container.querySelector('[data-testid="discover-remote"]');
-  expect(exposedName(view.container, panel)).toBe("Manual testing target");
+  const panel = view.container.querySelector('[data-testid="discover-scope"]');
+  expect(exposedName(view.container, panel)).toBe("Discover scope");
   expect(exposedName(view.container, panel)).toBe(
     panel?.querySelector("h2")?.textContent?.trim() ?? "",
   );
@@ -542,7 +556,7 @@ test("Run all disables the remote strip's switch, remove, and clear", () => {
     discover.active = false;
     discover.starting = false;
     discover.runningAll = true;
-    const view = render(DiscoverOverview);
+    const view = renderWorkspace();
 
     for (const testid of [
       "discover-remote-select",
@@ -590,11 +604,11 @@ function recordSends(): { sent: unknown[]; restore: () => void } {
   };
 }
 
-test("choosing another retained project sends one switch frame with that URL", async () => {
+test("choosing another saved target sends one switch frame with that URL", async () => {
   const sends = recordSends();
   try {
     discover.state = twoRetainedRemoteState();
-    const view = render(DiscoverOverview);
+    const view = renderWorkspace();
     const select = view.container.querySelector<HTMLSelectElement>(
       '[data-testid="discover-remote-select"]',
     )!;
@@ -615,7 +629,7 @@ test("one row's Remove sends one frame naming that row's URL alone", async () =>
   const sends = recordSends();
   try {
     discover.state = twoRetainedRemoteState();
-    const view = render(DiscoverOverview);
+    const view = renderWorkspace();
     const buttons = [
       ...view.container.querySelectorAll('[data-testid="discover-remote-remove"]'),
     ];
@@ -633,12 +647,12 @@ test("one row's Remove sends one frame naming that row's URL alone", async () =>
   }
 });
 
-test("the footer's Clear remote target sends one clear frame", async () => {
+test("the strip's Clear sends one clear frame", async () => {
   const sends = recordSends();
   try {
     discover.state = remoteState();
     discover.remoteUrl = "https://github.com/acme/draft";
-    const view = render(DiscoverOverview);
+    const view = renderWorkspace();
 
     await fireEvent.click(
       view.container.querySelector('[data-testid="discover-remote-clear"]')!,
@@ -664,7 +678,7 @@ test("a refused remote submission keeps the typed URL and never claims no answer
   jest.useFakeTimers();
   try {
     discover.state = remoteState();
-    const view = render(DiscoverOverview);
+    const view = renderWorkspace();
     const refused = "http://github.com/octocat/Hello-World";
     const input = view.container.querySelector(
       '[data-testid="discover-remote-url"]',
@@ -676,12 +690,12 @@ test("a refused remote submission keeps the typed URL and never claims no answer
     );
     await tick();
 
-    expect(sent).toEqual([{ type: "discoverRemote", url: refused }]);
+    expect(sent).toEqual([{ type: "saveDiscoverRemote", url: refused }]);
     expect(input.value).toBe(refused);
 
     discover.handleEvent({
       type: "discoverError",
-      message: "Could not clone the repository: the URL must start with https://.",
+      message: "Could not save the repository: the URL must start with https://.",
     });
     await tick();
     jest.advanceTimersByTime(10_000);

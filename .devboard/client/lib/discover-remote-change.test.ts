@@ -153,8 +153,8 @@ describe("discover remote start", () => {
     const { discover, socket } = recording();
     discover.remoteUrl = "  https://github.com/acme/fresh  ";
 
-    expect(discover.startRemote()).toBe(true);
-    expect(socket.sent).toEqual([{ type: "discoverRemote", url: "https://github.com/acme/fresh" }]);
+    expect(discover.saveRemote()).toBe(true);
+    expect(socket.sent).toEqual([{ type: "saveDiscoverRemote", url: "https://github.com/acme/fresh" }]);
     expect(discover.remoteUrl).toBe("  https://github.com/acme/fresh  ");
   });
 
@@ -162,7 +162,7 @@ describe("discover remote start", () => {
     const { discover } = recording();
     const url = "https://github.com/acme/fresh";
     discover.remoteUrl = url;
-    discover.startRemote();
+    discover.saveRemote();
 
     discover.handleEvent({
       type: "discoverState",
@@ -177,7 +177,7 @@ describe("discover remote start", () => {
   test("a refused submission sends nothing and reports it", () => {
     const { discover, socket } = recording();
 
-    expect(discover.startRemote()).toBe(false);
+    expect(discover.saveRemote()).toBe(false);
     expect(socket.sent).toEqual([]);
   });
 
@@ -192,7 +192,7 @@ describe("discover remote start", () => {
 
     expect(discover.remoteStartTitle).toBe("Run all is running");
     expect(discover.remoteStartDisabled).toBe(true);
-    expect(discover.startRemote()).toBe(false);
+    expect(discover.saveRemote()).toBe(false);
     expect(socket.sent).toEqual([]);
   });
 
@@ -202,7 +202,7 @@ describe("discover remote start", () => {
 
     expect(discover.remoteStartTitle).toBe("A Discover run is active");
     expect(discover.remoteStartDisabled).toBe(true);
-    expect(discover.startRemote()).toBe(false);
+    expect(discover.saveRemote()).toBe(false);
     expect(socket.sent).toEqual([]);
   });
 
@@ -214,6 +214,32 @@ describe("discover remote start", () => {
     discover.handleEvent({ type: "discoverError", message: "Could not clone the repository." });
 
     expect(discover.errorRevision).toBe(before + 2);
+  });
+
+  test("entering a saved target clears the previous run's local error", () => {
+    const { discover } = recording();
+    discover.handleEvent({
+      type: "discoverError",
+      message: "The Data Sheet run failed: gone",
+      agent: "discover-sheet",
+    });
+    expect(discover.error).not.toBeNull();
+
+    discover.handleEvent({
+      type: "discoverState",
+      state: payload({
+        target: {
+          kind: "remote",
+          url: "https://github.com/acme/retained",
+          owner: "acme",
+          repo: "retained",
+          checkout: false,
+        },
+      }),
+    });
+
+    expect(discover.error).toBeNull();
+    expect(discover.errorAgent).toBeNull();
   });
 });
 

@@ -128,7 +128,7 @@
       "divergences": []
     },
     {
-      "command": "discoverRemote",
+      "command": "saveDiscoverRemote",
       "kind": "write",
       "comparisons": 2,
       "divergences": []

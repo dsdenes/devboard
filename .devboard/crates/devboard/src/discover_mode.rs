@@ -3032,6 +3032,57 @@ pub fn remote_project_directory(scratch_root: &Path, owner: &str, repo: &str) ->
     scratch_root.join(remote_clone_name(owner, repo))
 }
 
+/// Forgets one saved target's published artifacts. The record that keeps the
+/// target in the saved list and the active selection stays untouched.
+pub fn clear_saved_target_results(directory: &Path) -> Result<(), String> {
+    let published = directory.join(".omp");
+    for tree in ["discover", "skills"] {
+        match fs::remove_dir_all(published.join(tree)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "the saved Discover artifacts at {} could not be removed: {error}",
+                    published.join(tree).display()
+                ))
+            }
+        }
+    }
+    let _ = fs::remove_dir(&published);
+    Ok(())
+}
+
+/// Saves one validated repository as the manual target: its published results
+/// are forgotten and the record that survives a restart is written.
+pub fn save_target_record(directory: &Path, target: &RemoteRepository) -> Result<(), String> {
+    fs::create_dir_all(directory).map_err(|error| {
+        format!(
+            "the saved target directory {} could not be created: {error}",
+            directory.display()
+        )
+    })?;
+    clear_saved_target_results(directory)?;
+    fs::write(
+        directory.join(REMOTE_RECORD_NAME),
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&json!({
+                "url": target.url,
+                "owner": target.owner,
+                "repo": target.repo,
+                "completedAt": iso_now(),
+            }))
+            .unwrap_or_else(|_| "{}".to_string())
+        ),
+    )
+    .map_err(|error| {
+        format!(
+            "the saved target record {} could not be written: {error}",
+            directory.join(REMOTE_RECORD_NAME).display()
+        )
+    })
+}
+
 fn claim_path(scratch_root: &Path, name: &str) -> PathBuf {
     scratch_root
         .join(RUN_CLAIM_DIRECTORY)
@@ -3126,24 +3177,6 @@ pub fn read_retained_project(directory: &Path) -> Option<RetainedRemoteProject> 
     parse_retained_project(&value)
 }
 
-pub fn retained_project_ready(directory: &Path, record: &RetainedRemoteProject) -> bool {
-    let name = directory
-        .canonicalize()
-        .ok()
-        .and_then(|path| {
-            path.file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        })
-        .unwrap_or_else(|| {
-            directory
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        });
-    name == remote_clone_name(&record.owner, &record.repo)
-        && directory.join(".omp").join("discover").exists()
-}
-
 pub fn list_retained_projects(scratch_root: &Path) -> Vec<RetainedRemoteProject> {
     let Ok(entries) = fs::read_dir(scratch_root) else {
         return Vec::new();
@@ -3159,9 +3192,6 @@ pub fn list_retained_projects(scratch_root: &Path) -> Vec<RetainedRemoteProject>
             continue;
         };
         if remote_clone_name(&record.owner, &record.repo) != name {
-            continue;
-        }
-        if !retained_project_ready(&directory, &record) {
             continue;
         }
         projects.push(record);
@@ -6295,19 +6325,51 @@ struct Run {
     peer: Option<Arc<DetachedPeer>>,
 }
 
+/// One scope's agent cards and its halted Run all step. The host checkout and
+/// the active saved target each keep one, so a remote action never rewrites the
+/// host's cards and clearing the target restores them unchanged.
+#[derive(Clone)]
+struct ScopeStatus {
+    statuses: Vec<AgentStatus>,
+    all_failed: Option<String>,
+}
+
+impl ScopeStatus {
+    fn idle() -> Self {
+        ScopeStatus {
+            statuses: DISCOVER_AGENTS
+                .iter()
+                .map(|_| AgentStatus::idle())
+                .collect(),
+            all_failed: None,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.all_failed = None;
+        self.statuses = DISCOVER_AGENTS
+            .iter()
+            .map(|_| AgentStatus::idle())
+            .collect();
+    }
+}
+
 struct ModeState {
     run: Option<Run>,
     interrupted: bool,
     /// The target's published artifacts and host fingerprint, cached per file
     /// signature so the workspace poll parses nothing that did not change.
     snapshot: WorkspaceCache,
-    statuses: Vec<AgentStatus>,
+    /// The host checkout's own run state. A remote target never writes it, so
+    /// clearing the manual target returns the host's cards untouched.
+    host_status: ScopeStatus,
+    /// The active saved target's run state, reset whenever a target is entered.
+    remote_status: ScopeStatus,
     all_active: bool,
     /// The generation of the Run all sequence that owns the mode. A stop, an
     /// abort, and a newer claim each end the sequence holding the previous
     /// generation, so its loop can tell a cancelled sequence from its own.
     all_generation: u64,
-    all_failed: Option<String>,
     target: Option<RemoteRepository>,
     checkout: Option<Checkout>,
     cloning: Option<Cloning>,
@@ -6338,13 +6400,10 @@ impl ModeState {
             run: None,
             interrupted: false,
             snapshot: WorkspaceCache::new(repo_dir.to_path_buf()),
-            statuses: DISCOVER_AGENTS
-                .iter()
-                .map(|_| AgentStatus::idle())
-                .collect(),
+            host_status: ScopeStatus::idle(),
+            remote_status: ScopeStatus::idle(),
             all_active: false,
             all_generation: 0,
-            all_failed: None,
             target: None,
             checkout: None,
             cloning: None,
@@ -6376,8 +6435,25 @@ impl ModeState {
         self.all_active && self.all_generation == generation
     }
 
+    fn active_status(&self) -> &ScopeStatus {
+        if self.target.is_some() {
+            &self.remote_status
+        } else {
+            &self.host_status
+        }
+    }
+
+    fn active_status_mut(&mut self) -> &mut ScopeStatus {
+        if self.target.is_some() {
+            &mut self.remote_status
+        } else {
+            &mut self.host_status
+        }
+    }
+
     fn status(&self, id: &str) -> AgentStatus {
-        self.statuses
+        self.active_status()
+            .statuses
             .get(
                 DISCOVER_AGENTS
                     .iter()
@@ -6393,16 +6469,20 @@ impl ModeState {
             .iter()
             .position(|descriptor| descriptor.id == id)
         {
-            self.statuses[index] = status;
+            self.active_status_mut().statuses[index] = status;
         }
     }
 
     fn reset_statuses(&mut self) {
-        self.all_failed = None;
-        self.statuses = DISCOVER_AGENTS
-            .iter()
-            .map(|_| AgentStatus::idle())
-            .collect();
+        self.active_status_mut().reset();
+    }
+
+    fn all_failed(&self) -> Option<&String> {
+        self.active_status().all_failed.as_ref()
+    }
+
+    fn set_all_failed(&mut self, value: Option<String>) {
+        self.active_status_mut().all_failed = value;
     }
 }
 
@@ -6510,7 +6590,7 @@ impl crate::app::ModeGate for DiscoverGate {
             state.request += 1;
             let run = state.run.take();
             state.all_active = false;
-            state.all_failed = None;
+            state.set_all_failed(None);
             if let Some(run) = &run {
                 if let Some(peer) = &run.peer {
                     peer.close();
@@ -6866,8 +6946,8 @@ fn discover_state_payload(app: &Arc<App>, state: &ModeState, busy: Option<String
     payload.insert(
         "allFailed".to_string(),
         state
-            .all_failed
-            .clone()
+            .all_failed()
+            .cloned()
             .map(Value::String)
             .unwrap_or(Value::Null),
     );
@@ -7090,16 +7170,11 @@ impl StateSection for ModeSection {
                 if let Some(target) = stored {
                     let directory =
                         remote_project_directory(&remote_root, &target.owner, &target.repo);
-                    let record = read_retained_project(&directory);
-                    let ready = record
-                        .as_ref()
-                        .map(|record| retained_project_ready(&directory, record))
-                        .unwrap_or(false);
-                    if ready {
+                    if read_retained_project(&directory).is_some() {
                         state.target = Some(target);
                     } else {
                         state.notice = Some(format!(
-                            "The retained Discover project for {} is missing, so the host target is active.",
+                            "The saved Discover target for {} is missing, so the host target is active.",
                             target.url
                         ));
                     }
@@ -7441,7 +7516,7 @@ fn remote_unavailable(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn) -> bool {
     let _ = app;
     notify_discover_failure(
         Some(conn),
-        "Discover from a repository URL is available only when the dashboard serves a harness source checkout.",
+        "Saving a repository URL is available only when the dashboard serves a harness source checkout.",
     );
     true
 }
@@ -7460,7 +7535,7 @@ fn fail_discover(app: &Arc<App>, mode: &Arc<Mode>, run: &Run, message: &str) {
         state.run = None;
         state.all_active = false;
         if run.mode == "all" {
-            state.all_failed = Some(run.agent.clone());
+            state.set_all_failed(Some(run.agent.clone()));
         }
         if let Some(peer) = &run.peer {
             peer.close();
@@ -8257,6 +8332,15 @@ fn remote_change_refusal(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, action: 
     false
 }
 
+/// Makes one saved target the active scope: its cards start idle, the previous
+/// run's notices are gone, and the host checkout's own cards stay untouched.
+fn enter_saved_target(state: &mut ModeState, target: RemoteRepository) {
+    state.target = Some(target);
+    state.remote_status.reset();
+    state.interrupted = false;
+    state.notice = None;
+}
+
 fn switch_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url: &str) {
     if remote_unavailable(app, mode, conn) {
         return;
@@ -8268,17 +8352,31 @@ fn switch_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url: &s
     let Some(retained) = retained_project_for(mode, url) else {
         notify_discover_failure(
             Some(conn),
-            &format!("No retained Discover project matches {}.", url.trim()),
+            &format!("No saved Discover target matches {}.", url.trim()),
         );
         return;
     };
+    let remote_root = lock(&mode.state).remote_root.clone();
+    let directory = remote_project_directory(&remote_root, &retained.owner, &retained.repo);
+    // Entering a target forgets the results published under it, so every
+    // discovery function starts from an empty UI before the scope switches.
+    if let Err(error) = clear_saved_target_results(&directory) {
+        notify_discover_failure(
+            Some(conn),
+            &format!("The saved Discover target could not be entered: {error}."),
+        );
+        return;
+    }
     {
         let mut state = lock(&mode.state);
-        state.target = Some(RemoteRepository {
-            url: retained.url,
-            owner: retained.owner,
-            repo: retained.repo,
-        });
+        enter_saved_target(
+            &mut state,
+            RemoteRepository {
+                url: retained.url,
+                owner: retained.owner,
+                repo: retained.repo,
+            },
+        );
     }
     app.shared
         .journal
@@ -8297,7 +8395,7 @@ fn remove_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url: &s
     let Some(retained) = retained_project_for(mode, url) else {
         notify_discover_failure(
             Some(conn),
-            &format!("No retained Discover project matches {}.", url.trim()),
+            &format!("No saved Discover target matches {}.", url.trim()),
         );
         return;
     };
@@ -8305,7 +8403,7 @@ fn remove_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url: &s
     if let Some(error) = remove_retained_project(&remote_root, &retained) {
         notify_discover_failure(
             Some(conn),
-            &format!("The retained Discover project could not be removed: {error}"),
+            &format!("The saved Discover target could not be removed: {error}"),
         );
         return;
     }
@@ -8370,12 +8468,185 @@ fn clear_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn) {
     push_state(app, mode);
 }
 
+async fn save_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url: &str) {
+    if remote_unavailable(app, mode, conn) {
+        return;
+    }
+    release_orphaned_checkout(app, mode);
+    if remote_change_refusal(app, mode, conn, "saving a project") {
+        return;
+    }
+    let parsed = match parse_remote_url(url) {
+        Ok(parsed) => parsed,
+        Err(reason) => {
+            notify_discover_failure(
+                Some(conn),
+                &format!("Could not save the repository: {reason}."),
+            );
+            return;
+        }
+    };
+    // Claim the clone in the locked section that refuses one, so no start can
+    // pass the check while this save is still validating.
+    {
+        let mut state = lock(&mode.state);
+        if state.cloning.is_some() {
+            drop(state);
+            notify_discover_failure(
+                Some(conn),
+                "A repository clone is active. Wait for it to finish.",
+            );
+            return;
+        }
+        if discover_active(&state) {
+            drop(state);
+            notify_discover_failure(
+                Some(conn),
+                "A Discover run is active. Stop it before saving a project.",
+            );
+            return;
+        }
+        state.cloning = Some(Cloning {
+            url: parsed.url.clone(),
+            target: Some(parsed.clone()),
+            staging: None,
+        });
+    }
+    let abandon = |message: String| {
+        lock(&mode.state).cloning = None;
+        notify_discover_failure(Some(conn), &message);
+        push_state(app, mode);
+    };
+    let repo_dir = app.config().repo_dir.clone();
+    let remote_root = lock(&mode.state).remote_root.clone();
+    if !is_inside_repository(&repo_dir, &remote_root) {
+        abandon(
+            "The Discover scratch root is outside the repository. STATE_DIR must name a directory inside the repository."
+                .to_string(),
+        );
+        return;
+    }
+    if let Some(busy) = busy_reason(app) {
+        abandon(format!("A repository cannot be saved: {busy}"));
+        return;
+    }
+    let run_id = new_run_id();
+    let staging = remote_root.join(format!(".staging-{run_id}"));
+    let staging_name = staging
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if let Some(cloning) = lock(&mode.state).cloning.as_mut() {
+        cloning.staging = Some(staging.clone());
+    }
+    if let Err(error) = fs::create_dir_all(&remote_root) {
+        fail_clone(
+            app,
+            mode,
+            Some(conn),
+            &remote_root,
+            &staging,
+            &staging_name,
+            format!("Could not prepare the Discover scratch root: {error}"),
+        );
+        return;
+    }
+    if !claim_scratch_entry(&remote_root, &staging_name) {
+        fail_clone(
+            app,
+            mode,
+            Some(conn),
+            &remote_root,
+            &staging,
+            &staging_name,
+            format!(
+                "Could not prepare the Discover scratch root: the scratch root is not writable: {}",
+                remote_root.display()
+            ),
+        );
+        return;
+    }
+    app.shared
+        .journal
+        .write("lifecycle", "discover-remote-save", None);
+    push_state(app, mode);
+
+    let request = remote_clone_request(&parsed.url, &remote_root, &run_id);
+    let result = clone_runner()(request.clone()).await;
+    if result.timed_out {
+        let seconds = request.timeout_ms.div_ceil(1000) as i64;
+        fail_clone(
+            app,
+            mode,
+            Some(conn),
+            &remote_root,
+            &staging,
+            &staging_name,
+            format!("The repository clone timed out after {seconds} seconds."),
+        );
+        return;
+    }
+    if result.code != 0 {
+        fail_clone(
+            app,
+            mode,
+            Some(conn),
+            &remote_root,
+            &staging,
+            &staging_name,
+            format!(
+                "The repository clone failed: git exited with status {}.",
+                result.code
+            ),
+        );
+        return;
+    }
+    if !staging.is_dir() {
+        fail_clone(
+            app,
+            mode,
+            Some(conn),
+            &remote_root,
+            &staging,
+            &staging_name,
+            "The repository clone produced no readable directory.".to_string(),
+        );
+        return;
+    }
+    let directory = remote_project_directory(&remote_root, &parsed.owner, &parsed.repo);
+    if let Err(error) = save_target_record(&directory, &parsed) {
+        fail_clone(
+            app,
+            mode,
+            Some(conn),
+            &remote_root,
+            &staging,
+            &staging_name,
+            format!("The repository could not be saved: {error}."),
+        );
+        return;
+    }
+    let _ = fs::remove_dir_all(&staging);
+    release_scratch_entry(&remote_root, &staging_name);
+    {
+        let mut state = lock(&mode.state);
+        state.cloning = None;
+        enter_saved_target(&mut state, parsed);
+    }
+    app.shared
+        .journal
+        .write("lifecycle", "discover-remote-saved", None);
+    push_state(app, mode);
+}
+
+/// Resumes one interrupted remote run. A remote URL a page enters is saved,
+/// never run: this path exists only for a run the dashboard already owned.
 async fn start_remote(
     app: &Arc<App>,
     mode: &Arc<Mode>,
     conn: Option<&Conn>,
     url: &str,
-    resumed: Option<StoredDiscover>,
+    resumed: StoredDiscover,
 ) {
     if let Some(conn) = conn {
         if remote_unavailable(app, mode, conn) {
@@ -8394,7 +8665,7 @@ async fn start_remote(
             report_discover_failure(app, mode, conn, "A repository clone is already active.");
             return;
         }
-        let resuming = resumed.is_some() && state.interrupted;
+        let resuming = state.interrupted;
         if discover_active(&state) && !resuming {
             drop(state);
             report_discover_failure(app, mode, conn, "A Discover run is already active.");
@@ -8433,36 +8704,32 @@ async fn start_remote(
     if !clone_remote_project(app, mode, conn, &parsed).await {
         return;
     }
-    if let Some(resumed) = resumed {
-        if discover_agent(&resumed.agent).is_none() {
-            clear_remote_checkout(app, mode);
-            push_state(app, mode);
-            return;
-        }
-        let Some(target) = resolve_discover_root(app, mode, conn).await else {
-            release_run_claim(mode);
-            return;
-        };
-        let published = run_agent(
-            app,
-            mode,
-            conn,
-            &resumed.agent,
-            "single",
-            None,
-            &target,
-            Some(&resumed),
-            false,
-            None,
-        )
-        .await;
-        if published {
-            let agent = resumed.agent.clone();
-            finish_discover_command(app, mode, &target, "single", &agent);
-        }
+    if discover_agent(&resumed.agent).is_none() {
+        clear_remote_checkout(app, mode);
+        push_state(app, mode);
         return;
     }
-    start_all(app, mode, conn, true).await;
+    let Some(target) = resolve_discover_root(app, mode, conn).await else {
+        release_run_claim(mode);
+        return;
+    };
+    let published = run_agent(
+        app,
+        mode,
+        conn,
+        &resumed.agent,
+        "single",
+        None,
+        &target,
+        Some(&resumed),
+        false,
+        None,
+    )
+    .await;
+    if published {
+        let agent = resumed.agent.clone();
+        finish_discover_command(app, mode, &target, "single", &agent);
+    }
 }
 
 async fn resume_discover_run(app: Arc<App>, mode: Arc<Mode>, stored: StoredDiscover) {
@@ -8535,7 +8802,7 @@ async fn resume_discover_run(app: Arc<App>, mode: Arc<Mode>, stored: StoredDisco
     let Some(remote) = stored.remote.clone() else {
         return;
     };
-    start_remote(&app, &mode, None, &remote.url, Some(stored)).await;
+    start_remote(&app, &mode, None, &remote.url, stored).await;
 }
 
 /// Ends the work a graceful stop would abandon. The run's peer closes, its
@@ -8909,13 +9176,13 @@ pub async fn handle(app: &Arc<App>, conn: &Conn, command: &Command) -> bool {
             });
             true
         }
-        Command::DiscoverRemote { url } => {
+        Command::SaveDiscoverRemote { url } => {
             let app = Arc::clone(app);
             let mode = Arc::clone(&mode);
             let conn = conn.clone();
             let url = url.clone();
             tokio::spawn(async move {
-                start_remote(&app, &mode, Some(&conn), &url, None).await;
+                save_discover_remote(&app, &mode, &conn, &url).await;
             });
             true
         }

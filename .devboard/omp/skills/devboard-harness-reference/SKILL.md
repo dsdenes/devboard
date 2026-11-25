@@ -129,8 +129,8 @@ The width survives a reload.
   yet, so a crawl's starting point never reads as a project fact. A skill carries a `generated`
   state silently and shows `edited` or `missing` as trailing meta, so an exception is visible
   before the page opens. The Glossary entry is a plain section link: it has no disclosure control
-  and no nested per-term menu. Switching to another retained project shows that project's own
-  read-only skill text.
+  and no nested per-term menu. Switching to a saved target shows that target's own read-only skill
+  text after its entered scope starts empty.
 
 Selecting an entry opens or focuses its workspace surface. Informational entries open the
 surface that holds the same facts. The Flow overview opens with the read-only flow goal, which
@@ -2229,63 +2229,69 @@ instead of replacing every other slice. While a run is live it owns a claim at
 `.runs/<checkout-name>.json` naming its process, and the claim and the `.runs/` directory leave with
 the checkout.
 
-A submit broadcasts `discoverState` with `cloning = { url }` before spawning anything, then runs
+A save broadcasts `discoverState` with `cloning = { url }` before spawning anything, then runs
 exactly one child: `git clone --depth 1 --single-branch --no-tags -- <url> .staging-<run-id>` with
 the retained root as its working directory, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=true`,
 `NO_COLOR=1`, and a 300-second timeout. The timeout ends the clone even when a helper inherits
 and holds the stderr pipe: the child's process group is killed, the staging checkout is removed,
-and the next Discover command is accepted. On success the checkout becomes the run root and the
-seven agents run against it in the fixed order. Every peer starts with `--no-skills`, so neither a
-clone's nor a host's `.omp/skills` are discovered or loaded; each agent contract excludes every
-`.omp` path, and OMP's background description compression of a foreign skill would otherwise log a
-warning the watchdog files. Publication writes into the checkout's `.omp`; when the sequence
-succeeds, the published tree is copied into `<owner>~<repo>/`, `project.json` is rewritten with the
-submitted URL and the completion time, and the checkout is removed. The active target moves to the
-new project only after its bytes are retained, so a failed clone or a failed agent leaves the
-previous target, its bytes, its entry, and its completion time untouched and reports exactly one
-`discoverError`. A second `discoverAgent`, `discoverRemote`, `discoverProject`,
-`switchDiscoverRemote`, `removeDiscoverRemote`, or `clearDiscoverRemote` while `cloning` is non-null
-is refused with one `discoverError`, as it is while a discovery run or other Goal/Flow work is
-active. A clone is never resumed.
+and the next Discover command is accepted. On success the staging clone is discarded and the saved
+target directory is created or refreshed: any previous `.omp/discover` and `.omp/skills` are
+deleted, `project.json` records the URL and save time, every card starts idle, the previous run's
+error and interrupted notice are cleared, and the repository becomes the active scope. A save
+starts no agent, no run, and no sequence. A malformed URL is refused before any clone, and a failed
+clone reports exactly one `discoverError` while the previously active scope and the saved-target
+list stay unchanged.
 
-With a remote target every Discover read and write uses the retained directory: the Overview,
+Every agent start, `Run all`, PR Style, PR Comment Knowledge, and the Glossary and skill pages use
+the active target. A run first clones the saved repository into a transient checkout, runs its
+slice or the sequence against it, publishes into the checkout's `.omp`, copies the published tree
+into `<owner>~<repo>/`, rewrites `project.json` with the completion time, and removes the checkout.
+Every peer starts with `--no-skills`, so neither a clone's nor a host's `.omp/skills` are discovered
+or loaded; each agent contract excludes every `.omp` path, and OMP's background description
+compression of a foreign skill would otherwise log a warning the watchdog files. A failed clone or
+a failed agent reports exactly one `discoverError` and leaves the saved target's last publication
+untouched.
+
+With a remote target every Discover read and write uses the saved directory: the Overview,
 staleness, warnings, skill saves and restores, glossary decisions, and the manifest all come from
-`<owner>~<repo>/.omp`. A run is the only path that needs a checkout; starting a discovery agent on
-a retained target — `discoverAgent`, `discoverProject`, or `discoverRemote` with its URL — first
-clones the project again, runs its slice or the sequence, replaces the snapshot on success, and
-removes the checkout. Remote
-grounding evidence is stored in the glossary, so the retained snapshot renders without the source
-tree. This checkout's `.omp/discover` and `.omp/skills` stay byte-identical, and a remote operation
-writes nothing outside `<STATE_DIR>/discover-remote/` apart from the dashboard's own state file.
+`<owner>~<repo>/.omp`. Remote grounding evidence is stored in the glossary, so the saved snapshot
+renders without the source tree. This checkout's `.omp/discover` and `.omp/skills` stay
+byte-identical, and a remote operation writes nothing outside `<STATE_DIR>/discover-remote/` apart
+from the dashboard's own state file. Saving, switching, or clearing while a clone or a Discover run
+is active is refused with one `discoverError` and never cancels the live work; a second
+`discoverAgent`, `discoverProject`, `saveDiscoverRemote`, `switchDiscoverRemote`,
+`removeDiscoverRemote`, or `clearDiscoverRemote` while `cloning` is non-null is refused the same
+way. A clone is never resumed.
 
-Every discovery is retained, so the list holds exactly one entry per lowercased `owner/repo`:
-discovering the same repository again in any letter case, with a trailing slash, or with a `.git`
-suffix updates that entry's bytes, URL, and completion time and moves it to the top. Entries are
-listed newest completed discovery first. `discoverState` carries this list as `retained`
-(`{url, owner, repo, completedAt}[]`) and `target.checkout`, which is true only while the active
-project's transient clone exists.
+Every saved target is listed, so the list holds exactly one entry per lowercased `owner/repo`:
+saving the same repository again in any letter case, with a trailing slash, or with a `.git` suffix
+updates that entry's URL and save time and moves it to the top. A target with no published results
+stays listed, because entering a target always forgets its results. `discoverState` carries this
+list as `retained` (`{url, owner, repo, completedAt}[]`) and `target.checkout`, which is true only
+while the active project's transient clone exists.
 
 Durable state stores the active target as URL, owner, and repository only. A replacement restores
-it only while `<owner>~<repo>` holds a readable `project.json` and a readable
-`.omp/discover/manifest.json`, without a clone or a new run; otherwise it starts on the host target,
-drops that one stored target, keeps
-every other retained entry, and sends one `discoverError` naming the missing project to the next
-client. Startup removes every `.staging-*` directory and any leftover directory containing `.git`
-before a recorded run resumes, so the resumed agent starts from a fresh checkout. The one exception
-is a transient another live dashboard still claims: two dashboards may serve the same repository
-with one `STATE_DIR`, and a starting dashboard never deletes a checkout a running one owns. A
-restart during a remote run ends the recorded child and keeps its retained snapshot; the
+it whenever `<owner>~<repo>` holds a readable `project.json`, without a clone or a new run and even
+when it has no `.omp/discover`; otherwise it starts on the host target, drops that one stored
+target, keeps every other saved entry, and sends one `discoverError` naming the missing project to
+the next client. Startup removes every `.staging-*` directory and any leftover directory containing
+`.git` before a recorded run resumes, so the resumed agent starts from a fresh checkout. The one
+exception is a transient another live dashboard still claims: two dashboards may serve the same
+repository with one `STATE_DIR`, and a starting dashboard never deletes a checkout a running one
+owns. A restart during a remote run ends the recorded child and keeps its saved target; the
 replacement re-clones the project the stored run named — not whichever target is displayed — runs
-the interrupted agent, and replaces the snapshot only on success. A stopped dashboard removes its own checkout
-and claim.
+the interrupted agent, and replaces the publication only on success. A stopped dashboard removes
+its own checkout and claim.
 
-The protocol adds `{ "type": "discoverRemote", "url": string }`,
+The protocol adds `{ "type": "saveDiscoverRemote", "url": string }`,
 `{ "type": "switchDiscoverRemote", "url": string }`,
 `{ "type": "removeDiscoverRemote", "url": string }`, and `{ "type": "clearDiscoverRemote" }`. A
 malformed payload, a missing or non-string `url`, and an unknown command receive the existing
 unknown-command treatment and change nothing; an unknown or malformed URL in a switch or removal
-receives one `discoverError` naming it. `switchDiscoverRemote` changes the active target to a
-retained project and renders its retained bytes without cloning, crawling, or network access;
+receives one `discoverError` naming it. `saveDiscoverRemote` clones the repository once, saves it
+as the active scope, and starts no discovery; `switchDiscoverRemote` changes the active target to a
+saved repository, deletes that target's published `.omp/discover` and `.omp/skills`, resets every
+card to idle, and renders an empty UI without cloning, crawling, or network access;
 `removeDiscoverRemote` deletes exactly that project's directory and list entry, returning to the
 host target when it was the active one; `clearDiscoverRemote` returns to the host target and keeps
 every project and its bytes. All three are refused with one `discoverError`, changing nothing,
@@ -2297,30 +2303,29 @@ while a clone or a Discover run is active or while the existing busy rules refus
 `cloning` (`{ "url" }` or `null`). `getDiscover` answers with the same snapshot, and a connecting
 client still receives it before its own command replies.
 
-While `remoteAvailable` is true the Overview renders a manual-testing target panel as its first
-region, above the project header and the sheet or the empty state. The panel header states the
-title, carries the source-only marker, and, with retained projects, their count on the trailing
-edge. Its body separates the two scopes: a `Retained project` toolbar pairs its label with a
-dropdown (`data-testid="discover-remote-select"`) whose options are the retained URLs, newest
-first, with the active project selected and no host option;
-a bordered list carries one 28px row per retained project with the URL and a remove control
-(`data-testid="discover-remote-remove"`, carrying the URL in `data-url`), the active row taking the
-accent surface, a 2px accent edge, and an `Active` badge; a surface-raised block labelled
-`Discover another repository` holds an input (`data-testid="discover-remote-url"`) labelled for a
-GitHub repository URL with the placeholder `https://github.com/owner/repo` and a submit control
-(`data-testid="discover-remote-start"`) labelled `Discover from URL`; the panel footer carries a
-clear control (`data-testid="discover-remote-clear"`) only while the target is remote. The panel is
-secondary in weight yet first in reading order, so an operator sees the active target before
-anything it affects. A source checkout with nothing published still learns the gate: the server
-replays one `discoverState` on connect when `remoteAvailable` is true, even with no artifacts and
-no run. The submit control is disabled while the socket is closed, `cloning` is non-null, a run is
-active, or `discoverState.busy` is set, and its `title` names the reason; it is also disabled for
-empty or whitespace-only input. Submitting sends exactly one frame with the trimmed URL and starts
-nothing else; selecting an option sends exactly one `switchDiscoverRemote`
-and starts nothing else; removing sends exactly one `removeDiscoverRemote`; clearing sends exactly
-one `clearDiscoverRemote`. Rendering the panel on load, reconnect, mode switch, or page switch sends
-no frame. While cloning, the panel shows the cloning URL and the activity area shows no run; errors
-reach the Discover error and notification surfaces only.
+Every Discover page renders the same scope strip as its first region, above the project header
+and the page body. The strip always names the active scope: the served checkout's project or the
+saved target's `owner/repo`. Only while `remoteAvailable` is true does it carry the manual-target
+controls: a `Saved target` toolbar pairs its label with a dropdown
+(`data-testid="discover-remote-select"`) whose options are the saved URLs, newest first, with the
+active project selected and no host option; a bordered list carries one 28px row per saved target
+with the URL and a remove control (`data-testid="discover-remote-remove"`, carrying the URL in
+`data-url`), the active row taking the accent surface and an `Active` badge; a surface-raised block
+holds an input (`data-testid="discover-remote-url"`) labelled for a GitHub repository URL with the
+placeholder `https://github.com/owner/repo` and a submit control
+(`data-testid="discover-remote-start"`) labelled `Save URL`; a clear control
+(`data-testid="discover-remote-clear"`) renders only while the target is remote. A source checkout
+with nothing published still learns the gate: the server replays one `discoverState` on connect
+when `remoteAvailable` is true, even with no artifacts and no run. The submit control is disabled
+while the socket is closed, `cloning` is non-null, a run is active, or `discoverState.busy` is set,
+and its `title` names the reason; it is also disabled for empty or whitespace-only input.
+Submitting sends exactly one `saveDiscoverRemote` frame with the trimmed URL and starts no
+discovery; selecting an option sends exactly one `switchDiscoverRemote` and starts nothing else;
+removing sends exactly one `removeDiscoverRemote`; clearing sends exactly one
+`clearDiscoverRemote`. Rendering the strip on load, reconnect, mode switch, or page switch sends no
+frame. While cloning, the strip shows the cloning URL and the activity area shows no run; errors
+reach the Discover error and notification surfaces only. A scope change clears the previous run's
+local error, so entering a saved target shows its empty state rather than the last failure.
 
 `server/discover.test.ts` proves with the stub ACP peer and a fixture host under `.devboard/.tmp`
 that each of the seven triggers sends exactly its own command and staging path, that a successful
@@ -2360,15 +2365,18 @@ cd .devboard
 ADRS_DIR=../adrs REPO_DIR=.. cargo run -p devboard -- serve
 ```
 
-Open Discover, enter `https://github.com/octocat/Hello-World`, and confirm the cloning state, a
-completed sequence, the checkout gone from `.devboard/.tmp/discover-remote/`, the retained project at
-`.devboard/.tmp/discover-remote/octocat~hello-world/` with its `.omp/discover`, `.omp/skills`, and
-`project.json`, its sheet and glossaries, and a skill save landing under the retained
-`.omp/skills/`.
-Restart the server, reload, and confirm the same project is active with its artifacts and no
-missing-clone error. Discover a second repository, switch between the two from the dropdown, and
-confirm no clone appears. Remove one entry and confirm only its directory disappears. Hash `.omp`
-from the repository root before and after; the two hashes match.
+Open Discover, enter `https://github.com/octocat/Hello-World`, and press `Save URL`. Confirm the
+cloning state, that no run starts, and that the saved target at
+`.devboard/.tmp/discover-remote/octocat~hello-world/` holds `project.json` and no
+`.omp/discover`. Confirm the strip names `octocat/Hello-World` on the Overview, Glossary, PR Style,
+PR Comment Knowledge, an agent page, a skill page, and Warnings. Press `Discover project`, and
+confirm the completed sequence, the checkout gone, the target's `.omp/discover` and `.omp/skills`
+publication, and a skill save landing under the saved target.
+Press `Clear`, confirm the served checkout's own results return. Restart the server, reload, and
+confirm the saved target list survives. Save a second repository, switch between the two from the
+dropdown, and confirm each entry starts empty and no clone appears before a run. Remove one entry
+and confirm only its directory disappears. Hash `.omp` from the repository root before and after;
+the two hashes match.
 
 ## The Release Train releases
 

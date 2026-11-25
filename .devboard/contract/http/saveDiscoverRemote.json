@@ -1,5 +1,5 @@
 {
-  "name": "discoverRemote",
+  "name": "saveDiscoverRemote",
   "method": "POST",
   "path": "/discoveries/remotes",
   "status": 400,

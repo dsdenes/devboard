@@ -128,7 +128,7 @@ const INVALIDATED_RESOURCES: Readonly<Record<string, readonly string[]>> = {
   setProviderEnabled: ["getProviders"],
   discoverProject: ["getDiscover"],
   discoverAgent: ["getDiscover"],
-  discoverRemote: ["getDiscover"],
+  saveDiscoverRemote: ["getDiscover"],
   switchDiscoverRemote: ["getDiscover"],
   removeDiscoverRemote: ["getDiscover"],
   clearDiscoverRemote: ["getDiscover"],

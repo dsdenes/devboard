@@ -78,7 +78,7 @@ export const REST_OPERATIONS: Record<string, RestOperation> = {
   "answer": { method: "POST", path: "/answers", pathParams: [] },
   "discoverProject": { method: "POST", path: "/discoveries/scans", pathParams: [] },
   "discoverAgent": { method: "POST", path: "/discoveries/agent-scans", pathParams: [] },
-  "discoverRemote": { method: "POST", path: "/discoveries/remotes", pathParams: [] },
+  "saveDiscoverRemote": { method: "POST", path: "/discoveries/remotes", pathParams: [] },
   "switchDiscoverRemote": { method: "PATCH", path: "/discoveries/remotes", pathParams: [] },
   "removeDiscoverRemote": { method: "DELETE", path: "/discoveries/remotes/{url}", pathParams: [["url", "url"]] },
   "clearDiscoverRemote": { method: "DELETE", path: "/discoveries/remote-selections", pathParams: [] },

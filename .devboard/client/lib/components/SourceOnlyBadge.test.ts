@@ -11,7 +11,7 @@ const { tick } = await import("svelte");
 const { default: SourceOnlyBadge } = await import("./SourceOnlyBadge.svelte");
 const { default: AgentPromptSection } = await import("./AgentPromptSection.svelte");
 const { default: DiscoverAgentCard } = await import("./DiscoverAgentCard.svelte");
-const { default: DiscoverOverview } = await import("./DiscoverOverview.svelte");
+const { default: DiscoverScopeStrip } = await import("./DiscoverScopeStrip.svelte");
 const { agents } = await import("../agents.svelte");
 const { discover } = await import("../discover.svelte");
 const { readdirSync, readFileSync } = await import("node:fs");
@@ -129,10 +129,10 @@ test("a Discover card shows read-only bytes without the source-only marker", () 
   expect(within(card.container).getByText("Read-only here")).toBeDefined();
 });
 
-test("the manual-testing panel marks its header and keeps the count trailing", () => {
+test("the scope strip marks its manual-target header and keeps the count trailing", () => {
   discover.state = discoverState(true);
-  const source = render(DiscoverOverview);
-  const panel = within(source.container).getByTestId("discover-remote");
+  const source = render(DiscoverScopeStrip);
+  const panel = within(source.container).getByTestId("discover-scope");
   const header = panel.querySelector(".panel__header");
   const badges = markers(source.container);
   expect(header).not.toBeNull();
@@ -140,11 +140,12 @@ test("the manual-testing panel marks its header and keeps the count trailing", (
   expect(badges[0]?.textContent).toBe(WORD);
   expect(badges[0]?.getAttribute("title")).toBe(TOOLTIP);
   expect(header?.querySelector(".panel__title")?.nextElementSibling).toBe(badges[0]);
-  expect(header?.lastElementChild?.textContent?.trim()).toBe("1 retained");
+  expect(header?.lastElementChild?.textContent?.trim()).toBe("1 saved");
 
   discover.state = discoverState(false);
-  const installed = render(DiscoverOverview);
-  expect(within(installed.container).queryByTestId("discover-remote")).toBeNull();
+  const installed = render(DiscoverScopeStrip);
+  expect(within(installed.container).getByTestId("discover-scope")).not.toBeNull();
+  expect(within(installed.container).queryByTestId("discover-remote-url")).toBeNull();
   expect(markers(installed.container)).toHaveLength(0);
 });
 

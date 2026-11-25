@@ -396,7 +396,7 @@
       "status": 201,
       "creation": true
     },
-    "discoverRemote": {
+    "saveDiscoverRemote": {
       "method": "POST",
       "path": "/discoveries/remotes",
       "status": 201,

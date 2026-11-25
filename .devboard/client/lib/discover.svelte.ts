@@ -43,6 +43,12 @@ function appendLine(lines: string[], text: string, append: boolean): string[] {
   return [...lines, text];
 }
 
+function sameTarget(left: DiscoverTarget | null, right: DiscoverTarget): boolean {
+  if (left === null || left.kind !== right.kind) return false;
+  if (left.kind === "remote" && right.kind === "remote") return left.url === right.url;
+  return true;
+}
+
 export class DiscoverStore {
   /** The socket every command goes through; a test supplies its own. */
   private readonly socket: ConnectionStore;
@@ -432,30 +438,30 @@ export class DiscoverStore {
   }
 
   /**
-   * Sends exactly one `discoverRemote` for the trimmed URL, and reports
+   * Sends exactly one `saveDiscoverRemote` for the trimmed URL, and reports
    * whether it sent it. The field keeps its value until the server's snapshot
    * names this URL as the clone, so a refused URL is still there to correct.
    */
-  startRemote(): boolean {
+  saveRemote(): boolean {
     const url = this.remoteUrl.trim();
     if (url.length === 0 || this.remoteStartTitle !== undefined) return false;
-    this.socket.send({ type: "discoverRemote", url });
+    this.socket.send({ type: "saveDiscoverRemote", url });
     return true;
   }
 
-  /** Returns to this checkout's own artifacts; retained projects are kept. */
+  /** Returns to this checkout's own artifacts; saved targets are kept. */
   clearRemote(): void {
     this.remoteUrl = "";
     this.socket.send({ type: "clearDiscoverRemote" });
   }
 
-  /** Switches to a retained project; never clones or crawls. */
+  /** Switches to a saved target; never clones or crawls. */
   switchRemote(url: string): void {
     if (url.length === 0 || url === this.remoteTarget?.url) return;
     this.socket.send({ type: "switchDiscoverRemote", url });
   }
 
-  /** Deletes one retained project; the host target returns when it was active. */
+  /** Deletes one saved target; the host target returns when it was active. */
   removeRemote(url: string): void {
     if (url.length === 0) return;
     this.socket.send({ type: "removeDiscoverRemote", url });
@@ -524,7 +530,14 @@ export class DiscoverStore {
   }
 
   private applySnapshot(payload: DiscoverStatePayload): void {
+    const previousTarget = this.state?.target ?? null;
     this.state = payload;
+    // Entering or leaving a saved target forgets the previous scope's run
+    // failure; a refusal to change scope names the same target and keeps it.
+    if (!sameTarget(previousTarget, payload.target)) {
+      this.error = null;
+      this.errorAgent = null;
+    }
     this.glossaryThreshold = Math.min(100, Math.max(0, Math.round(this.glossaryThreshold)));
     this.active = payload.active === true;
     this.starting = payload.starting === true;

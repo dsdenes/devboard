@@ -168,7 +168,7 @@ const RESPONSE_TYPES: Record<string, string[]> = {
   answer: ["goal", "error"],
   discoverProject: ["discoverStarted", "discoverState", "discoverStopped", "discoverError"],
   discoverAgent: ["discoverState", "discoverError"],
-  discoverRemote: ["discoverState", "discoverError"],
+  saveDiscoverRemote: ["discoverState", "discoverError"],
   switchDiscoverRemote: ["discoverState", "discoverError"],
   removeDiscoverRemote: ["discoverState", "discoverError"],
   clearDiscoverRemote: ["discoverState", "discoverError"],

@@ -588,16 +588,16 @@ export interface PrKnowledge {
   open: string[];
 }
 
-/** One remote project whose published bytes the dashboard retains. */
+/** One saved manual target and its last publication, if any. */
 export interface RetainedRemoteProject {
   url: string;
   owner: string;
   repo: string;
-  /** ISO time the discovery that produced the retained bytes completed. */
+  /** ISO time the target was last saved or its last discovery completed. */
   completedAt: string;
 }
 
-/** The target Discover reads and writes: this host, or a retained remote project. */
+/** The target Discover reads and writes: this host, or a saved manual target. */
 export type DiscoverTarget =
   | { kind: "host" }
   | {
@@ -661,7 +661,7 @@ export interface DiscoverStatePayload {
   error: string | null;
   /** True only when the dashboard serves a harness source checkout. */
   remoteAvailable: boolean;
-  /** Retained remote projects, newest completed discovery first. */
+  /** Saved manual targets, newest save or discovery first. */
   retained: RetainedRemoteProject[];
   /** `owner/name` of the repository being read, or null outside a GitHub remote. */
   repository: string | null;

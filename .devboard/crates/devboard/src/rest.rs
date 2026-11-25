@@ -539,7 +539,7 @@ pub static ROUTES: &[Route] = &[
         true
     ),
     route!(
-        "discoverRemote",
+        "saveDiscoverRemote",
         POST,
         "/discoveries/remotes",
         [body_field!("url", "url")],
