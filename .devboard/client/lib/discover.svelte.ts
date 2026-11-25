@@ -534,7 +534,9 @@ export class DiscoverStore {
     this.state = payload;
     // Entering or leaving a saved target forgets the previous scope's run
     // failure; a refusal to change scope names the same target and keeps it.
-    if (!sameTarget(previousTarget, payload.target)) {
+    // The first snapshot has no previous scope, so a failure the workspace
+    // read delivered ahead of it survives instead of being forgotten.
+    if (previousTarget !== null && !sameTarget(previousTarget, payload.target)) {
       this.error = null;
       this.errorAgent = null;
     }

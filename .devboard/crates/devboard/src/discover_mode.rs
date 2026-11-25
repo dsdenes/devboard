@@ -7058,11 +7058,20 @@ fn notify_discover_failure(conn: Option<&Conn>, message: &str) {
     }
 }
 
-/// Reports a failure the restore path raised before any page was attached.
-/// The frame goes to every connected page and stays queued for the first page
-/// that connects afterwards, so a resumed run's refusal is never silent.
+/// Reports a failure that may arrive after the command's answer window.
+///
+/// A durable socket receives the frame at once. An HTTP request handle is gone
+/// when its answer returns, so its frame would be dropped: the notice queue
+/// carries the failure into the next workspace read instead, where
+/// `replay_resource` sends it once and the page that polls it always sees it.
+/// With no connection at all, the frame also goes to the pages connected now,
+/// and the queue keeps it for the first page that attaches later.
 fn report_discover_failure(app: &Arc<App>, mode: &Arc<Mode>, conn: Option<&Conn>, message: &str) {
     if let Some(conn) = conn {
+        if conn.is_request() {
+            lock(&mode.state).notice = Some(message.to_string());
+            return;
+        }
         notify_discover_failure(Some(conn), message);
         return;
     }

@@ -50,4 +50,35 @@ describe("discover failures", () => {
     expect(discover.displayError).toBeNull();
     expect(discover.noticeError).toBeNull();
   });
+
+  test("a failure delivered before the first workspace snapshot survives it", () => {
+    const discover = connect();
+    const message =
+      "The repository clone failed: fatal: Authentication failed for 'https://github.com/acme/private/' (git exited with status 128).";
+    discover.handleEvent({ type: "discoverError", message });
+    discover.handleEvent({
+      type: "discoverState",
+      state: { active: false, agents: [], warnings: [], target: { kind: "host" } },
+    });
+    expect(discover.noticeError).toBe(message);
+  });
+
+  test("entering a saved target still forgets the previous failure", () => {
+    const discover = connect();
+    discover.handleEvent({
+      type: "discoverState",
+      state: { active: false, agents: [], warnings: [], target: { kind: "host" } },
+    });
+    discover.handleEvent({ type: "discoverError", message: "The save failed." });
+    discover.handleEvent({
+      type: "discoverState",
+      state: {
+        active: false,
+        agents: [],
+        warnings: [],
+        target: { kind: "remote", url: "https://github.com/acme/other" },
+      },
+    });
+    expect(discover.noticeError).toBeNull();
+  });
 });

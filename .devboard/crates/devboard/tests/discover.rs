@@ -824,6 +824,105 @@ async fn a_saved_target_save_refuses_bad_urls_and_keeps_the_scope_on_clone_failu
     devboard::discover_mode::set_clone_runner(None);
 }
 
+/// The HTTP answer for a save closes once its first state frame is quiet, not
+/// when the clone it started ends. A clone that fails after that window must
+/// leave its reason in the workspace state, so the next read shows it instead
+/// of the page silently returning to the previous scope.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_clone_failure_reaches_the_next_workspace_read() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("late-clone-failure");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let scratch_root = state.join("discover-remote");
+    std::fs::create_dir_all(&scratch_root).expect("a scratch root");
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+
+    let clones: Arc<Mutex<Vec<devboard::discover_mode::CloneRequest>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let release = Arc::new(tokio::sync::Notify::new());
+    let recorded = Arc::clone(&clones);
+    let parked = Arc::clone(&release);
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        move |request| -> devboard::discover_mode::CloneFuture {
+            recorded.lock().unwrap().push(request.clone());
+            let parked = Arc::clone(&parked);
+            Box::pin(async move {
+                parked.notified().await;
+                devboard::discover_mode::CloneResult {
+                    code: 128,
+                    stderr: "remote: Repository not found.\nfatal: Authentication failed for 'https://github.com/acme/private/'"
+                        .to_string(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    let url = "https://github.com/acme/private".to_string();
+    let answered = app
+        .dispatch_captured(Command::SaveDiscoverRemote { url })
+        .await;
+    assert!(
+        by_type(&answered, "discoverError").is_empty(),
+        "the answer window closes before the clone does: {answered:?}"
+    );
+    wait_for_clones(&clones, 1).await;
+    release.notify_one();
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+
+    let read = app.dispatch_captured(Command::GetDiscover).await;
+    let errors = by_type(&read, "discoverError");
+    assert_eq!(
+        errors.len(),
+        1,
+        "the next workspace read carries the failure once: {read:?}"
+    );
+    let message = errors[0]["message"].as_str().unwrap_or("");
+    assert!(
+        message.contains("The repository clone failed"),
+        "{errors:?}"
+    );
+    assert!(
+        message.contains("fatal: Authentication failed"),
+        "the operator sees git's own reason: {errors:?}"
+    );
+    let state_frame = read
+        .iter()
+        .find(|frame| frame.get("type").and_then(Value::as_str) == Some("discoverState"))
+        .expect("the read also answers the workspace state");
+    assert_eq!(
+        state_of(state_frame)["target"]["kind"],
+        json!("host"),
+        "a failed save leaves the previous scope active"
+    );
+    assert_eq!(state_of(state_frame)["cloning"], Value::Null);
+
+    let after = app.dispatch_captured(Command::GetDiscover).await;
+    assert!(
+        by_type(&after, "discoverError").is_empty(),
+        "the notice is delivered exactly once: {after:?}"
+    );
+    devboard::discover_mode::set_clone_runner(None);
+}
+
 /// Entering a saved target forgets its published results and starts every card
 /// idle, while the served checkout's own results and cards stay untouched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

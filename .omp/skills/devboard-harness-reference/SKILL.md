@@ -2240,7 +2240,10 @@ deleted, `project.json` records the URL and save time, every card starts idle, t
 error and interrupted notice are cleared, and the repository becomes the active scope. A save
 starts no agent, no run, and no sequence. A malformed URL is refused before any clone, and a failed
 clone reports exactly one `discoverError` while the previously active scope and the saved-target
-list stay unchanged.
+list stay unchanged. A failure raised after the HTTP answer window closed — a clone that fails
+after its first `discoverState` — is kept as the mode's notice and travels with the next
+`/discoveries/workspace` read, so the polling page shows the reason instead of silently returning
+to the previous scope.
 
 Every agent start, `Run all`, PR Style, PR Comment Knowledge, and the Glossary and skill pages use
 the active target. A run first clones the saved repository into a transient checkout, runs its
@@ -2327,9 +2330,10 @@ removing sends exactly one `removeDiscoverRemote`; clearing sends exactly one
 `clearDiscoverRemote`. Rendering the strip on load, reconnect, mode switch, or page switch sends no
 frame. While cloning, every Discover page's strip shows the cloning URL and the activity area shows
 no run; errors reach the Discover error and notification surfaces only, where a failure is rendered
-as a loud red alert carrying git's own concrete reason and exit status. A scope change clears the
-previous run's local error, so entering a saved target shows its empty state rather than the last
-failure.
+as a loud red alert carrying git's own concrete reason and exit status. The alert does not depend on
+the request that started the work still being open: the next workspace read delivers it. A scope
+change clears the previous run's local error, so entering a saved target shows its empty state
+rather than the last failure.
 
 `server/discover.test.ts` proves with the stub ACP peer and a fixture host under `.devboard/.tmp`
 that each of the seven triggers sends exactly its own command and staging path, that a successful
