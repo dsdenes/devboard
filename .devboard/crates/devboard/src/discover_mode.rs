@@ -8000,6 +8000,25 @@ fn finish_discover_command(
     }));
 }
 
+/// The one concrete line git printed for the operator: the last fatal or
+/// error line when there is one, otherwise the last non-empty line. Bounded
+/// so a notice stays readable.
+fn clone_failure_reason(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let line = lines
+        .iter()
+        .rev()
+        .find(|line| line.starts_with("fatal:") || line.starts_with("error:"))
+        .or_else(|| lines.last())
+        .copied()
+        .unwrap_or("git reported no diagnostic");
+    line.chars().take(400).collect()
+}
+
 /// Drops a clone reservation and everything it named, then reports why.
 fn fail_clone(
     app: &Arc<App>,
@@ -8096,7 +8115,8 @@ async fn clone_remote_project(
     }
     if result.code != 0 {
         return clone_failed(format!(
-            "The repository clone failed: git exited with status {}.",
+            "The repository clone failed: {} (git exited with status {}).",
+            clone_failure_reason(&result.stderr),
             result.code
         ));
     }
@@ -8595,7 +8615,8 @@ async fn save_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url
             &staging,
             &staging_name,
             format!(
-                "The repository clone failed: git exited with status {}.",
+                "The repository clone failed: {} (git exited with status {}).",
+                clone_failure_reason(&result.stderr),
                 result.code
             ),
         );

@@ -2305,8 +2305,10 @@ client still receives it before its own command replies.
 
 Every Discover page renders the same scope strip as its first region, above the project header
 and the page body. The strip always names the active scope: the served checkout's project or the
-saved target's `owner/repo`. Only while `remoteAvailable` is true does it carry the manual-target
-controls: a `Saved target` toolbar pairs its label with a dropdown
+saved target's URL. Only the Overview page offers the manual target, and only while
+`remoteAvailable` is true, so every other Discover page is read-only: it names the URL and renders
+no URL field, `Save URL`, saved-target dropdown, saved list, remove, or clear control. On the
+Overview page the manual-target controls are: a `Saved target` toolbar pairs its label with a dropdown
 (`data-testid="discover-remote-select"`) whose options are the saved URLs, newest first, with the
 active project selected and no host option; a bordered list carries one 28px row per saved target
 with the URL and a remove control (`data-testid="discover-remote-remove"`, carrying the URL in
@@ -2323,9 +2325,11 @@ Submitting sends exactly one `saveDiscoverRemote` frame with the trimmed URL and
 discovery; selecting an option sends exactly one `switchDiscoverRemote` and starts nothing else;
 removing sends exactly one `removeDiscoverRemote`; clearing sends exactly one
 `clearDiscoverRemote`. Rendering the strip on load, reconnect, mode switch, or page switch sends no
-frame. While cloning, the strip shows the cloning URL and the activity area shows no run; errors
-reach the Discover error and notification surfaces only. A scope change clears the previous run's
-local error, so entering a saved target shows its empty state rather than the last failure.
+frame. While cloning, every Discover page's strip shows the cloning URL and the activity area shows
+no run; errors reach the Discover error and notification surfaces only, where a failure is rendered
+as a loud red alert carrying git's own concrete reason and exit status. A scope change clears the
+previous run's local error, so entering a saved target shows its empty state rather than the last
+failure.
 
 `server/discover.test.ts` proves with the stub ACP peer and a fixture host under `.devboard/.tmp`
 that each of the seven triggers sends exactly its own command and staging path, that a successful
@@ -2368,8 +2372,9 @@ ADRS_DIR=../adrs REPO_DIR=.. cargo run -p devboard -- serve
 Open Discover, enter `https://github.com/octocat/Hello-World`, and press `Save URL`. Confirm the
 cloning state, that no run starts, and that the saved target at
 `.devboard/.tmp/discover-remote/octocat~hello-world/` holds `project.json` and no
-`.omp/discover`. Confirm the strip names `octocat/Hello-World` on the Overview, Glossary, PR Style,
-PR Comment Knowledge, an agent page, a skill page, and Warnings. Press `Discover project`, and
+`.omp/discover`. Confirm the strip names `https://github.com/octocat/Hello-World` on the Overview,
+Glossary, PR Style, PR Comment Knowledge, an agent page, a skill page, and Warnings, and that only
+Overview renders a URL field or `Save URL`. Press `Discover project`, and
 confirm the completed sequence, the checkout gone, the target's `.omp/discover` and `.omp/skills`
 publication, and a skill save landing under the saved target.
 Press `Clear`, confirm the served checkout's own results return. Restart the server, reload, and

@@ -1787,6 +1787,17 @@ kbd {
   margin: 0;
 }
 
+/* A failed Discover action is the operator's to fix: make its cause loud. */
+.discover-notices .message[data-severity="error"] {
+  border-left-width: 4px;
+  color: var(--error);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  padding: 12px 14px;
+  white-space: pre-wrap;
+}
+
 .discover-run__stop {
   align-items: center;
   background: transparent;

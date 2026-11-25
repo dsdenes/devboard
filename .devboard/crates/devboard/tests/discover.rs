@@ -790,7 +790,21 @@ async fn a_saved_target_save_refuses_bad_urls_and_keeps_the_scope_on_clone_failu
         Duration::from_secs(30),
     )
     .await;
-    assert_eq!(by_type(&failed, "discoverError").len(), 1, "{failed:?}");
+    let errors = by_type(&failed, "discoverError");
+    assert_eq!(errors.len(), 1, "{failed:?}");
+    let message = errors[0]["message"].as_str().unwrap_or("");
+    assert!(
+        message.contains("The repository clone failed"),
+        "{errors:?}"
+    );
+    assert!(
+        message.contains("fatal: repository not found"),
+        "the operator sees git's own reason: {errors:?}"
+    );
+    assert!(
+        message.contains("git exited with status 1"),
+        "the git exit status stays beside the reason: {errors:?}"
+    );
     assert_eq!(*attempts.lock().unwrap(), 1);
 
     app.command(&conn, Command::GetDiscover).await;

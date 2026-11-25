@@ -737,7 +737,7 @@ const DISCOVER_PAGES = [
   },
 ];
 
-test("the scope strip renders at the top of every Discover page and names the target", async () => {
+test("the scope strip names the target on every page and edits it only on Overview", async () => {
   for (const page of DISCOVER_PAGES) {
     cleanup();
     await show(page, savedScopePayload());
@@ -745,14 +745,41 @@ test("the scope strip renders at the top of every Discover page and names the ta
     expect(strip).not.toBeNull();
     expect(
       strip?.querySelector('[data-testid="discover-scope-name"]')?.textContent?.trim(),
-    ).toBe("acme/saved");
-    expect(
-      strip?.querySelector('[data-testid="discover-remote-start"]')?.textContent?.trim(),
-    ).toBe("Save URL");
-    expect(strip?.querySelector('[data-testid="discover-remote-url"]')).not.toBeNull();
-    expect(strip?.querySelector('[data-testid="discover-remote-select"]')).not.toBeNull();
-    expect(strip?.querySelector('[data-testid="discover-remote-clear"]')).not.toBeNull();
+    ).toBe(SAVED_URL);
+    const controls = [
+      "discover-remote-url",
+      "discover-remote-start",
+      "discover-remote-select",
+      "discover-remote-clear",
+      "discover-remote-remove",
+    ];
+    if (page.kind === "overview") {
+      for (const testid of controls) {
+        expect(strip?.querySelector(`[data-testid="${testid}"]`)).not.toBeNull();
+      }
+      expect(
+        strip?.querySelector('[data-testid="discover-remote-start"]')?.textContent?.trim(),
+      ).toBe("Save URL");
+    } else {
+      for (const testid of controls) {
+        expect(strip?.querySelector(`[data-testid="${testid}"]`)).toBeNull();
+      }
+    }
   }
+});
+
+test("a failed Discover action shows its concrete cause on a non-Overview page", async () => {
+  await show(DISCOVER_PAGES[1]!, savedScopePayload());
+  const message =
+    "The repository clone failed: fatal: Authentication failed for " +
+    "'https://github.com/acme/private/' (git exited with status 128).";
+  discover.handleEvent({ type: "discoverError", message });
+  await tick();
+
+  const notice = document.querySelector('[data-testid="discover-error"]');
+  expect(notice?.getAttribute("data-severity")).toBe("error");
+  expect(notice?.textContent?.trim()).toBe(message);
+  expect(document.querySelector('[data-testid="discover-remote-url"]')).toBeNull();
 });
 
 test("a served checkout names its project and shows no manual-target controls", async () => {

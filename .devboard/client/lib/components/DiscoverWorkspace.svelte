@@ -616,7 +616,7 @@
     </AgentActivityBar>
   {/if}
   {@render notices()}
-  <DiscoverScopeStrip />
+  <DiscoverScopeStrip editable={tab !== null && tab.kind === "overview"} />
 
   {#if tab === null}
     <p class="empty">No page is open. Choose Overview or Glossary from the sidebar.</p>

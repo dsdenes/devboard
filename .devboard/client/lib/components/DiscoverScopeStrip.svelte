@@ -8,6 +8,17 @@
   import Input from "./ui/input.svelte";
   import SourceOnlyBadge from "./SourceOnlyBadge.svelte";
 
+  interface Props {
+    /**
+     * Only the Overview page offers the manual target: its URL field, Save
+     * URL, saved-target selector, saved list, and Clear. Every other Discover
+     * page reads the active scope and nothing more.
+     */
+    editable?: boolean;
+  }
+
+  let { editable = true }: Props = $props();
+
   /** The saved-target form's in-flight state; the clone or a refusal answers it. */
   const savePending = createCommandBusy({
     label: "Save URL",
@@ -36,13 +47,13 @@
   }
 
   /**
-   * The scope the whole page follows: the served checkout's project or the
-   * active saved target. Both are always named, so no page hides which
+   * The scope the whole page follows: the active saved target's URL or the
+   * served checkout's project. Both are always named, so no page hides which
    * repository a discovery reads.
    */
   const scopeName = $derived(
     discover.remoteTarget !== null
-      ? `${discover.remoteTarget.owner}/${discover.remoteTarget.repo}`
+      ? discover.remoteTarget.url
       : (discover.repository ??
           baseName(connection.projectPath.trim()) ??
           "served checkout"),
@@ -66,13 +77,18 @@
     >
       {discover.remoteTarget !== null ? "Saved target" : "Served checkout"}
     </span>
-    {#if discover.retained.length > 0}
+    {#if editable && discover.retained.length > 0}
       <span class="panel__subtitle">{discover.retained.length} saved</span>
     {/if}
   </div>
   <div class="panel__body stack-sm">
     <p class="discover-scope__name" data-testid="discover-scope-name">{scopeName}</p>
-    {#if discover.remoteAvailable}
+    {#if discover.cloning !== null}
+      <p class="discover-remote__cloning" data-testid="discover-remote-cloning">
+        Cloning <code class="code-chip">{discover.cloning.url}</code>…
+      </p>
+    {/if}
+    {#if editable && discover.remoteAvailable}
       {#if discover.retained.length > 0}
         <div class="discover-remote__toolbar">
           <label class="discover-remote__label" for="discover-remote-select">Saved target</label>
@@ -157,11 +173,6 @@
       </form>
       {#if savePending.notice !== null}
         <CommandNotice text={savePending.notice} ondismiss={() => savePending.dismiss()} />
-      {/if}
-      {#if discover.cloning !== null}
-        <p class="discover-remote__cloning" data-testid="discover-remote-cloning">
-          Cloning <code class="code-chip">{discover.cloning.url}</code>…
-        </p>
       {/if}
       {#if discover.remoteTarget !== null}
         <div class="discover-scope__footer">
