@@ -4212,6 +4212,7 @@ fn provider_secrets(state_dir: &Path) -> Vec<String> {
 struct NativeDelivery {
     origin: OriginRemote,
     repository: String,
+    repo_dir: PathBuf,
     environment: HashMap<String, String>,
     redact: Arc<dyn Fn(&str) -> String + Send + Sync>,
 }
@@ -4230,9 +4231,26 @@ fn gh_command(
 }
 
 impl NativeDelivery {
-    async fn list_github(&self) -> anyhow::Result<Vec<OpenIssue>> {
-        let output = gh_command(
+    /// The environment one `gh` call runs with: the identity this repository's
+    /// `forge-auth check` selects for write access, never the ambient account.
+    async fn github_environment(&self) -> anyhow::Result<HashMap<String, String>> {
+        let exec = crate::forge::default_exec();
+        crate::forge::github_command_environment(
+            &exec,
             &self.environment,
+            &self.repo_dir,
+            &self.origin.host,
+            &self.origin.project,
+            crate::forge::RequiredAccess::Write,
+        )
+        .await
+        .map_err(|message| anyhow::anyhow!(message))
+    }
+
+    async fn list_github(&self) -> anyhow::Result<Vec<OpenIssue>> {
+        let environment = self.github_environment().await?;
+        let output = gh_command(
+            &environment,
             &[
                 "issue",
                 "list",
@@ -4274,8 +4292,16 @@ impl NativeDelivery {
     }
 
     async fn create_github(&self, title: &str, body: &str) -> DeliveryResult {
+        let environment = match self.github_environment().await {
+            Ok(environment) => environment,
+            Err(error) => {
+                return DeliveryResult::Failed {
+                    reason: error.to_string(),
+                }
+            }
+        };
         let output = match gh_command(
-            &self.environment,
+            &environment,
             &["issue", "create", "--title", title, "--body", body],
         ) {
             Ok(output) => output,
@@ -4484,6 +4510,7 @@ pub fn create_delivery(
     Ok(Arc::new(NativeDelivery {
         origin,
         repository,
+        repo_dir: repo_dir.to_path_buf(),
         environment: environment.clone(),
         redact,
     }))
@@ -6411,6 +6438,7 @@ pub trait IssueReader: Send + Sync {
 /// The production reader: one forge call per projection.
 pub struct NativeIssueReader {
     origin: OriginRemote,
+    repo_dir: PathBuf,
     environment: HashMap<String, String>,
 }
 
@@ -6420,8 +6448,19 @@ impl IssueReader for NativeIssueReader {
         Box::pin(async move {
             let states: HashMap<String, String> = match self.origin.forge {
                 ForgeKind::GitHub => {
-                    let output = std::process::Command::new("gh")
-                        .args([
+                    let exec = crate::forge::default_exec();
+                    let environment = crate::forge::github_command_environment(
+                        &exec,
+                        &self.environment,
+                        &self.repo_dir,
+                        &self.origin.host,
+                        &self.origin.project,
+                        crate::forge::RequiredAccess::Read,
+                    )
+                    .await?;
+                    let output = gh_command(
+                        &environment,
+                        &[
                             "issue",
                             "list",
                             "--state",
@@ -6430,9 +6469,9 @@ impl IssueReader for NativeIssueReader {
                             "1000",
                             "--json",
                             "state,url",
-                        ])
-                        .output()
-                        .map_err(|error| error.to_string())?;
+                        ],
+                    )
+                    .map_err(|error| error.to_string())?;
                     if !output.status.success() {
                         return Err(first_line(&String::from_utf8_lossy(&output.stderr)));
                     }
@@ -6645,6 +6684,7 @@ impl Activity {
             .unwrap_or_else(|| match origin_remote(&repo_dir) {
                 Some(origin) => Arc::new(NativeIssueReader {
                     origin,
+                    repo_dir: repo_dir.clone(),
                     environment: environment.clone(),
                 }),
                 None => Arc::new(MissingReader),
@@ -7319,19 +7359,29 @@ pub async fn preflight_mcp_optimizer(
         if find_on_path("gh", environment).is_none() {
             return Preflight::Refused("missing prerequisite: gh is not on PATH".to_string());
         }
-        let mut command = std::process::Command::new("gh");
-        command
-            .args([
+        let exec = crate::forge::default_exec();
+        let resolved = match crate::forge::github_command_environment(
+            &exec,
+            environment,
+            repo_dir,
+            &remote.host,
+            &remote.project,
+            crate::forge::RequiredAccess::Write,
+        )
+        .await
+        {
+            Ok(resolved) => resolved,
+            Err(message) => return Preflight::Refused(format!("missing prerequisite: {message}")),
+        };
+        let output = gh_command(
+            &resolved,
+            &[
                 "api",
                 &format!("repos/{}", remote.project),
                 "--jq",
                 ".permissions.push",
-            ])
-            .env_clear();
-        for (key, value) in environment {
-            command.env(key, value);
-        }
-        let output = command.output();
+            ],
+        );
         let (code, stdout, stderr) = match output {
             Ok(output) => (
                 output.status.code().unwrap_or(-1),
@@ -7556,6 +7606,7 @@ mod gitea_open_issue_read {
                 origin_url: Some("http://127.0.0.1:3001".to_string()),
             },
             repository: "acme/fixture".to_string(),
+            repo_dir: PathBuf::from("."),
             environment,
             redact: Arc::new(|text| text.to_string()),
         }

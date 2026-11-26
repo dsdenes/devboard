@@ -381,11 +381,19 @@ fn absolute(path: &Path) -> PathBuf {
     }
 }
 
-fn run(command: &str, args: &[&str], cwd: Option<&Path>) -> Option<String> {
+fn run(
+    command: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    environment: Option<&crate::forge::Environment>,
+) -> Option<String> {
     let mut process = ProcessCommand::new(command);
     process.args(args);
     if let Some(cwd) = cwd {
         process.current_dir(cwd);
+    }
+    if let Some(environment) = environment {
+        process.env_clear().envs(environment);
     }
     let output = process.output().ok()?;
     if !output.status.success() {
@@ -624,6 +632,7 @@ fn resolve_target(repo_arg: &str, forge_override: Option<Forge>) -> Result<Targe
         "git",
         &["rev-parse", "--show-toplevel"],
         Some(Path::new(repo_arg)),
+        None,
     )
     .map(|stdout| stdout.trim().to_string())
     .filter(|top| !top.is_empty())
@@ -633,6 +642,7 @@ fn resolve_target(repo_arg: &str, forge_override: Option<Forge>) -> Result<Targe
         "git",
         &["remote", "get-url", "origin"],
         Some(top_path.as_path()),
+        None,
     )
     .map(|stdout| stdout.trim().to_string())
     .unwrap_or_default();
@@ -994,49 +1004,61 @@ async fn fetch_github(
     };
 
     if has_command("gh") {
-        let fields = "number,url,title,body,mergedAt,createdAt,additions,deletions,changedFiles,files,labels,isDraft,headRefName,baseRefName,author";
-        let limit_text = limit.to_string();
-        let args = [
-            "pr",
-            "list",
-            "--repo",
-            repo_arg.as_str(),
-            "--state",
-            "merged",
-            "--limit",
-            limit_text.as_str(),
-            "--json",
-            fields,
-        ];
-        if let Some(stdout) = run("gh", &args, None) {
-            if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&stdout) {
-                let records = rows
-                    .iter()
-                    .map(|row| Record {
-                        number: json_i64(row, "number").unwrap_or(0),
-                        title: json_str(row, "title").unwrap_or_default(),
-                        body: json_str(row, "body").unwrap_or_default(),
-                        url: json_str(row, "url").unwrap_or_default(),
-                        merged_at: json_str(row, "mergedAt"),
-                        additions: json_i64(row, "additions"),
-                        deletions: json_i64(row, "deletions"),
-                        changed_files: json_i64(row, "changedFiles"),
-                        files: json_files(row, "files"),
-                        labels: json_strings(row, "labels"),
-                        draft: json_bool(row, "isDraft").unwrap_or(false),
-                        head_ref: json_str(row, "headRefName").unwrap_or_default(),
-                        base_ref: json_str(row, "baseRefName").unwrap_or_default(),
-                        author: json_str(row, "author.login").unwrap_or_default(),
-                        author_is_bot: json_bool(row, "author.is_bot").unwrap_or(false),
-                    })
-                    .collect();
-                return Ok(ForgeSample {
-                    records,
-                    auth_source: format!("gh CLI ({repo_arg})"),
-                    selection: format!(
-                        "`gh pr list --repo {repo_arg} --state merged --limit {limit}` (newest created first)"
-                    ),
-                });
+        let project_slug = format!("{owner}/{repo}");
+        let resolved = crate::forge::github_command_environment(
+            &crate::forge::default_exec(),
+            &crate::forge::process_environment(),
+            target.path.as_deref().unwrap_or(Path::new(".")),
+            &remote.host,
+            &project_slug,
+            crate::forge::RequiredAccess::Read,
+        )
+        .await;
+        if let Ok(environment) = resolved {
+            let fields = "number,url,title,body,mergedAt,createdAt,additions,deletions,changedFiles,files,labels,isDraft,headRefName,baseRefName,author";
+            let limit_text = limit.to_string();
+            let args = [
+                "pr",
+                "list",
+                "--repo",
+                repo_arg.as_str(),
+                "--state",
+                "merged",
+                "--limit",
+                limit_text.as_str(),
+                "--json",
+                fields,
+            ];
+            if let Some(stdout) = run("gh", &args, None, Some(&environment)) {
+                if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&stdout) {
+                    let records = rows
+                        .iter()
+                        .map(|row| Record {
+                            number: json_i64(row, "number").unwrap_or(0),
+                            title: json_str(row, "title").unwrap_or_default(),
+                            body: json_str(row, "body").unwrap_or_default(),
+                            url: json_str(row, "url").unwrap_or_default(),
+                            merged_at: json_str(row, "mergedAt"),
+                            additions: json_i64(row, "additions"),
+                            deletions: json_i64(row, "deletions"),
+                            changed_files: json_i64(row, "changedFiles"),
+                            files: json_files(row, "files"),
+                            labels: json_strings(row, "labels"),
+                            draft: json_bool(row, "isDraft").unwrap_or(false),
+                            head_ref: json_str(row, "headRefName").unwrap_or_default(),
+                            base_ref: json_str(row, "baseRefName").unwrap_or_default(),
+                            author: json_str(row, "author.login").unwrap_or_default(),
+                            author_is_bot: json_bool(row, "author.is_bot").unwrap_or(false),
+                        })
+                        .collect();
+                    return Ok(ForgeSample {
+                        records,
+                        auth_source: format!("gh CLI ({repo_arg})"),
+                        selection: format!(
+                            "`gh pr list --repo {repo_arg} --state merged --limit {limit}` (newest created first)"
+                        ),
+                    });
+                }
             }
         }
     }
@@ -1226,7 +1248,7 @@ async fn fetch_gitlab(
             "-R",
             glab_target.as_str(),
         ];
-        if let Some(stdout) = run("glab", &args, None) {
+        if let Some(stdout) = run("glab", &args, None, None) {
             if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&stdout) {
                 return Ok(ForgeSample {
                     records: rows.iter().map(gitlab_record).collect(),
@@ -1544,6 +1566,7 @@ fn git_fallback(target: &Target, limit: usize) -> Vec<Record> {
     let Some(raw) = run(
         "git",
         &["-C", path_text.as_str(), "log", max_count.as_str(), format],
+        None,
         None,
     ) else {
         return Vec::new();

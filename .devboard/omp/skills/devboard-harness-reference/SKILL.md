@@ -2529,11 +2529,14 @@ propagation wait (default 1800 seconds). A release that fails before its GitHub 
 withdraws the tag the step created, in the checkout, on the origin, and on the `github` mirror, so
 the failed range stays unreleased and the next tick releases the same version; a tag whose release
 does exist is kept. That retry finds the version bump already committed on `main` and tags the
-head it derived instead of committing an unchanged manifest. Its GitHub reads and its dispatch use
-`GH_TOKEN` or `GITHUB_TOKEN` when either is set and otherwise the token `gh auth token` reports,
-the same credential the mirror push uses. No other prompt, worker, or operator invokes it; the
-implementing agent closes its issue after the push proof, and the Design System pushes its
-documentation commit and reports.
+head it derived instead of committing an unchanged manifest. Its GitHub reads, its dispatch, and
+its build-ref push use `GH_TOKEN` or `GITHUB_TOKEN` when either is set and otherwise the account
+this harness resolves for the release repository — the identity `forge-auth check` reports for
+it, never whichever account happens to be active in `gh`. Every other harness `gh` invocation
+resolves its repository the same way, so an operator with several accounts does not depend on
+which one is active. No other prompt, worker, or operator invokes it; the implementing agent
+closes its issue after the push proof, and the Design System pushes its documentation commit and
+reports.
 
 Installed dashboards update themselves: each reads the Gitea release manifest at startup and every
 60,000 ms (`DEVBOARD_UPDATE_INTERVAL_MS` overrides it), selects the artifact for its platform,

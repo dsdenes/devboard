@@ -470,10 +470,17 @@ fn without_issue_path(url: &str) -> Option<&str> {
     Some(base.strip_suffix("/-").unwrap_or(base))
 }
 
+/// The forge remote any git remote URL form or issue link names, or `None`.
+/// The issue path is what separates a link from a remote, so both forms settle
+/// here rather than in each caller.
+pub fn forge_remote_from_url(url: &str, environment: &Environment) -> Option<ForgeRemote> {
+    let target = without_issue_path(url).unwrap_or(url);
+    parse_forge_remote(target, environment)
+}
+
 /// Repository path from any git remote URL form or issue link, or `None`.
 pub fn repository_from_url(url: &str, environment: &Environment) -> Option<String> {
-    let target = without_issue_path(url).unwrap_or(url);
-    parse_forge_remote(target, environment).map(|remote| remote.project)
+    forge_remote_from_url(url, environment).map(|remote| remote.project)
 }
 
 /// The remote URL of `origin`, if the checkout has one.
@@ -4059,6 +4066,26 @@ pub async fn resolve_forge_auth(exec: &Exec, options: &ResolveOptions) -> AuthOu
     }
 }
 
+/// The identity this harness selects for one GitHub repository on `host`, at
+/// the access a caller needs. This is the one resolution `forge-auth check`,
+/// Discover's clone, every `gh` invocation, and the release path share.
+pub async fn github_repository_auth(
+    exec: &Exec,
+    environment: &Environment,
+    cwd: &Path,
+    host: &str,
+    project: &str,
+    required: RequiredAccess,
+) -> AuthOutcome {
+    let mut options = ResolveOptions::new(Forge::GitHub, host, project, cwd);
+    options.required = required;
+    options.env = environment.clone();
+    // A `gh` waiting on a network that never answers must fail the resolution,
+    // never the command that asked for an identity.
+    options.deadline_ms = Some(now_millis() + GITHUB_AUTH_DEADLINE_MS);
+    resolve_forge_auth(exec, &options).await
+}
+
 /// The token this harness's GitHub resolution selects for one repository on
 /// `github.com` — the identity `forge-auth check` reports — for a git transport
 /// that must present it outside argv and outside any file. `None` means no
@@ -4069,19 +4096,102 @@ pub async fn github_repository_token(
     cwd: &Path,
     project: &str,
 ) -> Option<String> {
-    let mut options = ResolveOptions::new(Forge::GitHub, "github.com", project, cwd);
-    options.env = environment.clone();
-    match resolve_forge_auth(exec, &options).await {
+    match github_repository_auth(
+        exec,
+        environment,
+        cwd,
+        "github.com",
+        project,
+        RequiredAccess::Read,
+    )
+    .await
+    {
         AuthOutcome::Resolved(auth) => auth.token.filter(|token| !token.trim().is_empty()),
         AuthOutcome::Failure(_) => None,
     }
 }
 
-/// The bound on one release's GitHub write-credential resolution. The account
-/// read, its token reads, and one permission read per account each take their
-/// remaining share of it, so a `gh` waiting on a network that never answers
-/// fails the resolution instead of the release.
-const GITHUB_WRITE_TOKEN_DEADLINE_MS: i64 = 4 * DEFAULT_COMMAND_TIMEOUT_MS as i64;
+/// Whether the environment already names an explicit GitHub credential for
+/// `host`: the operator's choice, used as-is.
+pub fn has_environment_github_token(environment: &Environment, host: &str) -> bool {
+    !environment_candidates(environment, host, Forge::GitHub).is_empty()
+}
+
+/// The environment one `gh` invocation for `project` on `host` must run with.
+///
+/// An explicit token in the environment wins, exactly as it does for every
+/// other forge command. Otherwise the repository's own identity — the account
+/// this harness selects for it, never the active `gh` account — is placed
+/// alone, so no ambient token or credential helper can present another
+/// account. `required` decides whether a read-only identity suffices.
+pub async fn github_command_environment(
+    exec: &Exec,
+    base: &Environment,
+    cwd: &Path,
+    host: &str,
+    project: &str,
+    required: RequiredAccess,
+) -> Result<Environment, String> {
+    if has_environment_github_token(base, host) {
+        return Ok(cli_environment(base));
+    }
+    match github_repository_auth(exec, base, cwd, host, project, required).await {
+        AuthOutcome::Resolved(auth) => auth_environment(&auth, base).map_err(|error| error.message),
+        AuthOutcome::Failure(failure) => Err(failure.error),
+    }
+}
+
+/// One resolved command environment, remembered for the life of the caller's
+/// forge reader. A cycle that resolves the shipped version of many issues must
+/// not re-probe the account for every one.
+pub struct GithubCommandEnvironment {
+    host: String,
+    project: String,
+    required: RequiredAccess,
+    cell: tokio::sync::OnceCell<Environment>,
+}
+
+impl GithubCommandEnvironment {
+    pub fn new(
+        host: impl Into<String>,
+        project: impl Into<String>,
+        required: RequiredAccess,
+    ) -> Self {
+        Self {
+            host: host.into(),
+            project: project.into(),
+            required,
+            cell: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    pub async fn get(
+        &self,
+        exec: &Exec,
+        base: &Environment,
+        cwd: &Path,
+    ) -> Result<Environment, String> {
+        self.cell
+            .get_or_try_init(|| {
+                github_command_environment(
+                    exec,
+                    base,
+                    cwd,
+                    &self.host,
+                    &self.project,
+                    self.required,
+                )
+            })
+            .await
+            .cloned()
+    }
+}
+
+/// The bound on one GitHub credential resolution. The account read, its token
+/// reads, and one permission read per account each take their remaining share
+/// of it, so a `gh` waiting on a network that never answers fails the
+/// resolution instead of the caller that needed it.
+const GITHUB_AUTH_DEADLINE_MS: i64 = 4 * DEFAULT_COMMAND_TIMEOUT_MS as i64;
 
 /// The token a release writes to `github.com` with: the environment's
 /// `GH_TOKEN` or `GITHUB_TOKEN` when it holds one, else the account this
@@ -4116,7 +4226,7 @@ pub async fn github_write_token(
     // Each probe is one `gh` read of the host, so the whole resolution is
     // bounded: a release must fail with a reason rather than hang on a CLI
     // waiting for a network that never answers.
-    options.deadline_ms = Some(now_millis() + GITHUB_WRITE_TOKEN_DEADLINE_MS);
+    options.deadline_ms = Some(now_millis() + GITHUB_AUTH_DEADLINE_MS);
     match resolve_forge_auth(exec, &options).await {
         AuthOutcome::Resolved(auth) => auth
             .token

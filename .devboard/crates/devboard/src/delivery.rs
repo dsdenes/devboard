@@ -953,12 +953,6 @@ pub trait DeliveryForge: Send + Sync {
 /* The production adapter                                                    */
 /* ------------------------------------------------------------------------ */
 
-fn forge_environment(environment: &HashMap<String, String>) -> HashMap<String, String> {
-    let mut result: HashMap<String, String> = std::env::vars().collect();
-    result.extend(environment.clone());
-    result
-}
-
 fn first_line(text: &str) -> String {
     text.lines()
         .map(str::trim)
@@ -1061,7 +1055,28 @@ impl CommandDeliveryForge {
         args: Vec<String>,
         body: Option<String>,
     ) -> crate::forge::ExecResult {
-        let mut environment = forge_environment(&self.environment);
+        // This path runs writes (PR replies, thread resolution, issue close),
+        // so the repository's write identity is required even for the reads
+        // that share it.
+        let mut environment = match crate::forge::github_command_environment(
+            &crate::forge::default_exec(),
+            &self.environment,
+            &self.repo_dir,
+            &self.remote.host,
+            &self.remote.project,
+            crate::forge::RequiredAccess::Write,
+        )
+        .await
+        {
+            Ok(environment) => environment,
+            Err(message) => {
+                return crate::forge::ExecResult {
+                    stderr: message,
+                    code: 1,
+                    ..Default::default()
+                };
+            }
+        };
         environment.insert("GH_PROMPT_DISABLED".into(), "1".into());
         environment.insert("GH_NO_UPDATE_NOTIFIER".into(), "1".into());
         environment.insert("GIT_TERMINAL_PROMPT".into(), "0".into());

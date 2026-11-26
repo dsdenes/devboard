@@ -2322,7 +2322,7 @@ pub async fn verify_shipped(options: ReleaseVerificationOptions) -> ReleaseVerif
     let read_github_assets: ReadGithubAssetsFn =
         options.read_github_assets.clone().unwrap_or_else(|| {
             let environment = options.environment.clone();
-            default_github_assets_reader(environment)
+            default_github_assets_reader(options.repo_dir.clone(), environment)
         });
     let retry = options.read_retry.unwrap_or_default();
     let github_assets = match read_with_retries(retry, || read_github_assets(tag.clone())).await {
@@ -2420,14 +2420,25 @@ fn env_value(environment: &HashMap<String, String>, keys: &[&str]) -> Option<Str
 /// Reads one GitHub release's asset names.
 ///
 /// GitHub answers `404` for a read of a release repository the session cannot
-/// see, so the reader presents the read-side token the environment or `gh`
-/// carries. A missing release is `None`; any other refusal is an error naming
-/// the phase.
-fn default_github_assets_reader(environment: HashMap<String, String>) -> ReadGithubAssetsFn {
+/// see, so the reader presents the read-side token the environment carries,
+/// else the account this harness resolves for the release repository — never
+/// whichever `gh` account happens to be active. A missing release is `None`;
+/// any other refusal is an error naming the phase.
+fn default_github_assets_reader(
+    repo_dir: PathBuf,
+    environment: HashMap<String, String>,
+) -> ReadGithubAssetsFn {
     Arc::new(move |tag: String| {
         let environment = environment.clone();
+        let repo_dir = repo_dir.clone();
         Box::pin(async move {
-            let token = crate::release::github_api_token(&environment).await;
+            let token = crate::release::github_api_token(
+                &environment,
+                &repo_dir,
+                "github.com",
+                crate::release::RELEASE_REPOSITORY,
+            )
+            .await;
             let encoded: String = url::form_urlencoded::byte_serialize(tag.as_bytes()).collect();
             let url = format!(
                 "https://api.github.com/repos/{}/releases/tags/{encoded}",

@@ -1588,11 +1588,31 @@ enum ReleaseClient {
 fn github_runner(
     exec: crate::forge::Exec,
     environment: HashMap<String, String>,
+    repo_dir: PathBuf,
+    host: String,
+    project: String,
 ) -> crate::forge::GitHubCommandRunner {
+    let resolved = Arc::new(crate::forge::GithubCommandEnvironment::new(
+        host,
+        project,
+        crate::forge::RequiredAccess::Read,
+    ));
     Arc::new(move |argv: Vec<String>, _env: HashMap<String, String>| {
         let exec = exec.clone();
         let environment = environment.clone();
+        let repo_dir = repo_dir.clone();
+        let resolved = Arc::clone(&resolved);
         Box::pin(async move {
+            let environment = match resolved.get(&exec, &environment, &repo_dir).await {
+                Ok(environment) => environment,
+                Err(message) => {
+                    return crate::forge::GitHubCommandOutcome {
+                        code: 1,
+                        stdout: String::new(),
+                        stderr: message,
+                    }
+                }
+            };
             let result = exec(
                 "gh".to_string(),
                 argv,
@@ -1650,7 +1670,13 @@ impl RealForge {
                 }
             }
             _ => {
-                let run = github_runner(crate::forge::default_exec(), environment.clone());
+                let run = github_runner(
+                    crate::forge::default_exec(),
+                    environment.clone(),
+                    repo_dir.to_path_buf(),
+                    remote.host.clone(),
+                    remote.project.clone(),
+                );
                 ReleaseClient::GitHub(crate::forge::RepositoryGitHub::new(
                     crate::forge::RepositoryGitHubOptions {
                         repository: remote.project,
@@ -3532,25 +3558,37 @@ pub async fn preflight_dead_code(options: &PreflightOptions) -> Result<String, S
     if remote.forge == Forge::Gitea {
         return preflight_gitea(options, &remote, &repository).await;
     }
-    let run: Arc<RunFn> = options.run.clone().unwrap_or_else(|| {
-        let exec = crate::forge::default_exec();
-        let environment = environment.clone();
-        Arc::new(move |argv: Vec<String>| {
-            let exec = exec.clone();
-            let environment = environment.clone();
-            Box::pin(async move {
-                exec(
-                    "gh".to_string(),
-                    argv,
-                    crate::forge::ExecOptions {
-                        env: environment,
-                        ..Default::default()
-                    },
-                )
-                .await
+    let run: Arc<RunFn> = match options.run.clone() {
+        Some(run) => run,
+        None => {
+            let exec = crate::forge::default_exec();
+            let command_environment = crate::forge::github_command_environment(
+                &exec,
+                environment,
+                &root,
+                &remote.host,
+                &remote.project,
+                crate::forge::RequiredAccess::Write,
+            )
+            .await
+            .map_err(|message| format!("missing prerequisite: {message}"))?;
+            Arc::new(move |argv: Vec<String>| {
+                let exec = exec.clone();
+                let environment = command_environment.clone();
+                Box::pin(async move {
+                    exec(
+                        "gh".to_string(),
+                        argv,
+                        crate::forge::ExecOptions {
+                            env: environment,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                })
             })
-        })
-    });
+        }
+    };
     let permission = run(vec![
         "api".to_string(),
         format!("repos/{repository}"),

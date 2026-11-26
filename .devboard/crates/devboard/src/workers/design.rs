@@ -1733,6 +1733,7 @@ fn gh_runner(
             let mut command = tokio::process::Command::new("gh");
             command
                 .args(&argv)
+                .env_clear()
                 .envs(&environment)
                 .env("GH_PROMPT_DISABLED", "1")
                 .env("GH_NO_UPDATE_NOTIFIER", "1")
@@ -1784,6 +1785,8 @@ struct LiveDesignForge {
     environment: HashMap<String, String>,
     forge: crate::forge::Forge,
     timeout_ms: u64,
+    /// One identity resolution for every GitHub read this reader issues.
+    github: Arc<crate::forge::GithubCommandEnvironment>,
 }
 
 /// The read target for one repository: anonymous when it is publicly
@@ -2020,7 +2023,13 @@ impl DesignForge for LiveDesignForge {
                 .await
             });
         }
-        Box::pin(async move { github_list_issues(repository, environment, timeout_ms).await })
+        let github = Arc::clone(&self.github);
+        Box::pin(async move {
+            let environment = github
+                .get(&crate::forge::default_exec(), &environment, &repo_dir)
+                .await?;
+            github_list_issues(repository, environment, timeout_ms).await
+        })
     }
 
     fn list_open_issue_titles(&self) -> ForgeFuture<Vec<String>> {
@@ -2043,7 +2052,13 @@ impl DesignForge for LiveDesignForge {
                 .collect())
             });
         }
-        Box::pin(async move { github_open_titles(repository, environment, timeout_ms).await })
+        let github = Arc::clone(&self.github);
+        Box::pin(async move {
+            let environment = github
+                .get(&crate::forge::default_exec(), &environment, &repo_dir)
+                .await?;
+            github_open_titles(repository, environment, timeout_ms).await
+        })
     }
 
     fn list_releases(&self) -> ForgeFuture<Vec<ForgeRelease>> {
@@ -2056,9 +2071,13 @@ impl DesignForge for LiveDesignForge {
                 gitea_releases(repository, repo_dir, environment, timeout_ms).await
             });
         }
-        Box::pin(
-            async move { github_releases(repository, repo_dir, environment, timeout_ms).await },
-        )
+        let github = Arc::clone(&self.github);
+        Box::pin(async move {
+            let environment = github
+                .get(&crate::forge::default_exec(), &environment, &repo_dir)
+                .await?;
+            github_releases(repository, repo_dir, environment, timeout_ms).await
+        })
     }
 
     fn shipped_version(
@@ -2071,6 +2090,7 @@ impl DesignForge for LiveDesignForge {
         let environment = self.environment.clone();
         let timeout_ms = self.timeout_ms;
         let forge = self.forge;
+        let github = Arc::clone(&self.github);
         Box::pin(async move {
             if issue.state != ForgeIssueState::Closed {
                 return Ok(None);
@@ -2086,12 +2106,15 @@ impl DesignForge for LiveDesignForge {
                     .await
                     .map_err(|error| error.to_string())?
             } else {
+                let environment = github
+                    .get(&crate::forge::default_exec(), &environment, &repo_dir)
+                    .await?;
                 let client =
                     crate::forge::RepositoryGitHub::new(crate::forge::RepositoryGitHubOptions {
                         repository,
                         repo_dir: repo_dir.clone(),
-                        run: gh_runner(environment, timeout_ms),
-                        environment: HashMap::new(),
+                        run: gh_runner(environment.clone(), timeout_ms),
+                        environment,
                     });
                 client
                     .closing_commits(issue.number)
@@ -2164,6 +2187,11 @@ pub fn create_design_forge(
         environment: environment.clone(),
         forge,
         timeout_ms,
+        github: Arc::new(crate::forge::GithubCommandEnvironment::new(
+            remote.host.clone(),
+            repository,
+            crate::forge::RequiredAccess::Read,
+        )),
     }))
 }
 
@@ -4754,6 +4782,7 @@ async fn gh_preflight(
     let mut command = tokio::process::Command::new("gh");
     command
         .args(&argv)
+        .env_clear()
         .envs(environment)
         .env("GH_PROMPT_DISABLED", "1")
         .stdin(std::process::Stdio::null())
@@ -4919,6 +4948,19 @@ pub async fn preflight_design(options: DesignPreflightOptions) -> DesignPrefligh
             repository: remote.project,
         };
     }
+    let command_environment = match crate::forge::github_command_environment(
+        &crate::forge::default_exec(),
+        &environment,
+        &root,
+        &remote.host,
+        &remote.project,
+        crate::forge::RequiredAccess::Write,
+    )
+    .await
+    {
+        Ok(environment) => environment,
+        Err(message) => return preflight_refused(format!("missing prerequisite: {message}")),
+    };
     let permission = gh_preflight(
         vec![
             "api".to_string(),
@@ -4926,7 +4968,7 @@ pub async fn preflight_design(options: DesignPreflightOptions) -> DesignPrefligh
             "--jq".to_string(),
             ".permissions.push".to_string(),
         ],
-        &environment,
+        &command_environment,
     )
     .await;
     if permission.0 != 0 || permission.1.trim() != "true" {
@@ -4947,7 +4989,7 @@ pub async fn preflight_design(options: DesignPreflightOptions) -> DesignPrefligh
             "--jq".to_string(),
             ".name".to_string(),
         ],
-        &environment,
+        &command_environment,
     )
     .await;
     if label.0 != 0 || label.1.trim() != DESIGN_LABEL {
@@ -4964,7 +5006,7 @@ pub async fn preflight_design(options: DesignPreflightOptions) -> DesignPrefligh
                 LABEL_DESCRIPTION.to_string(),
                 "--force".to_string(),
             ],
-            &environment,
+            &command_environment,
         )
         .await;
         if created.0 != 0 {

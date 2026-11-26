@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use crate::acp::AcpActivity;
 use crate::forge::{
     classify_forge_read_failure, is_forge_read_latency, is_forge_read_stall, Forge,
-    ForgeReadFailureKind, ForgeReadRetry, ForgeRemote,
+    ForgeReadFailureKind, ForgeReadRetry, ForgeRemote, RequiredAccess,
 };
 use crate::journal::repo_key;
 use crate::providers::{
@@ -2957,25 +2957,37 @@ pub async fn preflight_single_responsibility(options: &PreflightOptions) -> Resu
     if remote.forge == Forge::Gitea {
         return preflight_gitea(options, &remote, &repository).await;
     }
-    let run: Arc<RunFn> = options.run.clone().unwrap_or_else(|| {
-        let exec = crate::forge::default_exec();
-        let environment = environment.clone();
-        Arc::new(move |argv: Vec<String>| {
-            let exec = exec.clone();
-            let environment = environment.clone();
-            Box::pin(async move {
-                exec(
-                    "gh".to_string(),
-                    argv,
-                    crate::forge::ExecOptions {
-                        env: environment,
-                        ..Default::default()
-                    },
-                )
-                .await
+    let run: Arc<RunFn> = match options.run.clone() {
+        Some(run) => run,
+        None => {
+            let environment = crate::forge::github_command_environment(
+                &crate::forge::default_exec(),
+                environment,
+                &root,
+                &remote.host,
+                &remote.project,
+                RequiredAccess::Write,
+            )
+            .await
+            .map_err(|message| format!("missing prerequisite: {message}"))?;
+            let exec = crate::forge::default_exec();
+            Arc::new(move |argv: Vec<String>| {
+                let exec = exec.clone();
+                let environment = environment.clone();
+                Box::pin(async move {
+                    exec(
+                        "gh".to_string(),
+                        argv,
+                        crate::forge::ExecOptions {
+                            env: environment,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                })
             })
-        })
-    });
+        }
+    };
     let permission = run(vec![
         "api".to_string(),
         format!("repos/{repository}"),

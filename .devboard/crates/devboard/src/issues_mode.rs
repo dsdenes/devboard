@@ -3099,9 +3099,26 @@ async fn production_preflight(request: PreflightRequest) -> PreflightResult {
         }
     } else {
         let exec = crate::forge::default_exec();
+        let environment = match crate::forge::github_command_environment(
+            &exec,
+            &request.environment,
+            &request.repo_dir,
+            &remote.host,
+            &repository,
+            crate::forge::RequiredAccess::Write,
+        )
+        .await
+        {
+            Ok(environment) => environment,
+            Err(detail) => {
+                return PreflightResult::Refused {
+                    message: format!("missing prerequisite: {detail}"),
+                }
+            }
+        };
         let options = crate::forge::ExecOptions {
             cwd: Some(request.repo_dir.clone()),
-            env: forge_cli_environment(&request.environment),
+            env: environment,
             timeout_ms: Some(request.timeout_ms.max(1)),
             stdin: None,
         };

@@ -7,9 +7,7 @@
 //! dashboard reads that manifest, downloads the artifact for its platform,
 //! verifies the digest, and installs the binary beside its manifest.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -484,13 +482,20 @@ async fn latest_github_manifest(source: &ManifestSource) -> Result<ReleaseInfo, 
 
 /// The GitHub API token a producer of release reads uses.
 ///
-/// The environment's `GH_TOKEN` or `GITHUB_TOKEN` wins; otherwise the token
-/// `gh` is logged in with is asked for. A publish never derives its credential
-/// here: it writes with the account `forge::github_write_token` resolves, and
-/// this answers the read-side token the release-train asset check presents. An
-/// absent `gh`, a failed read, or an empty token is no token: the caller then
-/// reports the unauthenticated read.
-pub async fn github_api_token(environment: &HashMap<String, String>) -> Option<String> {
+/// The environment's `GH_TOKEN` or `GITHUB_TOKEN` wins. Otherwise the
+/// repository's own resolution selects the account with read access to
+/// `project` on `host` — never the active `gh` account, which an operator with
+/// several accounts usually leaves on a different identity. A publish never
+/// derives its credential here: it writes with the account
+/// `forge::github_write_token` resolves, and this answers the read-side token
+/// the release-train asset check presents. An absent `gh`, a failed read, or an
+/// empty token is no token: the caller then reports the unauthenticated read.
+pub async fn github_api_token(
+    environment: &crate::forge::Environment,
+    cwd: &Path,
+    host: &str,
+    project: &str,
+) -> Option<String> {
     for key in ["GH_TOKEN", "GITHUB_TOKEN"] {
         if let Some(token) = environment
             .get(key)
@@ -500,36 +505,22 @@ pub async fn github_api_token(environment: &HashMap<String, String>) -> Option<S
             return Some(token.to_string());
         }
     }
-    token_from_command("gh", &["auth", "token"], environment).await
-}
-
-/// Runs one token command and answers its first non-empty line.
-async fn token_from_command(
-    program: &str,
-    args: &[&str],
-    environment: &HashMap<String, String>,
-) -> Option<String> {
-    let mut command = tokio::process::Command::new(program);
-    command
-        .args(args)
-        .env_clear()
-        .envs(environment)
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(10), command.output())
-        .await
-        .ok()?
-        .ok()?;
-    if !output.status.success() {
-        return None;
+    let exec = crate::forge::default_exec();
+    match crate::forge::github_repository_auth(
+        &exec,
+        environment,
+        cwd,
+        host,
+        project,
+        crate::forge::RequiredAccess::Read,
+    )
+    .await
+    {
+        crate::forge::AuthOutcome::Resolved(auth) => {
+            auth.token.filter(|token| !token.trim().is_empty())
+        }
+        crate::forge::AuthOutcome::Failure(_) => None,
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let token = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-    Some(token.to_string())
 }
 
 /// Verifies one downloaded artifact against its manifest digest.
@@ -896,29 +887,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_token_command_answers_its_first_line() {
-        let environment = HashMap::new();
-        assert_eq!(
-            token_from_command(
-                "/bin/sh",
-                &["-c", "printf '\\nsecret-token\\nsecond\\n'"],
-                &environment
-            )
-            .await,
-            Some("secret-token".to_string())
-        );
-        assert_eq!(
-            token_from_command("/bin/sh", &["-c", "exit 3"], &environment).await,
-            None
-        );
-    }
-
-    #[tokio::test]
-    async fn the_environment_token_wins_over_the_command() {
-        let mut environment = HashMap::new();
+    async fn the_environment_token_wins_over_the_resolution() {
+        let mut environment = crate::forge::Environment::new();
         environment.insert("GH_TOKEN".to_string(), "  from-environment  ".to_string());
         assert_eq!(
-            github_api_token(&environment).await,
+            github_api_token(
+                &environment,
+                Path::new("."),
+                "github.com",
+                "dsdenes/devboard"
+            )
+            .await,
             Some("from-environment".to_string())
         );
     }

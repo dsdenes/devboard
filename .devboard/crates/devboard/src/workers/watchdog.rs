@@ -10,6 +10,7 @@
 //! the command channel, settings, projection, ledger, runs, and exit codes.
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -4265,16 +4266,36 @@ pub struct GhOutcome {
 /// Runs one `gh` invocation with a body on standard input.
 pub type GhRun = Arc<dyn Fn(&[String], &str) -> GhOutcome + Send + Sync>;
 
+/// The default `gh` runner is a placeholder the delivery replaces with one
+/// bound to this repository's resolved identity. It names no account, so a
+/// direct invocation fails closed instead of inheriting the ambient one.
 pub fn default_gh() -> GhRun {
-    Arc::new(run_gh)
+    (*DEFAULT_GH).clone()
 }
 
-/// Runs one `gh` invocation with a body on standard input, bounded.
-pub fn run_gh(argv: &[String], stdin: &str) -> GhOutcome {
+static DEFAULT_GH: LazyLock<GhRun> = LazyLock::new(|| {
+    Arc::new(|_argv: &[String], _stdin: &str| GhOutcome {
+        code: 1,
+        stdout: String::new(),
+        stderr: "the default gh runner has no resolved repository identity".to_string(),
+        timed_out: false,
+    })
+});
+
+/// Whether this is the placeholder runner, which the delivery replaces.
+fn is_default_gh(gh: &GhRun) -> bool {
+    Arc::ptr_eq(gh, &DEFAULT_GH)
+}
+
+/// Runs one `gh` invocation with a body on standard input, bounded, with the
+/// given environment and nothing from the process's own.
+pub fn run_gh(environment: &crate::forge::Environment, argv: &[String], stdin: &str) -> GhOutcome {
     use std::io::Write;
     let mut command = std::process::Command::new("gh");
     command
         .args(argv)
+        .env_clear()
+        .envs(environment)
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .stdin(std::process::Stdio::piped())
@@ -4530,7 +4551,7 @@ fn github_issue_on(url: &str, host: &str) -> bool {
     }
 }
 
-/// GitHub delivery through the operator's authenticated `gh`.
+/// GitHub delivery through the repository's own resolved `gh` identity.
 pub struct GithubDelivery {
     repository: String,
     host: String,
@@ -4676,6 +4697,52 @@ fn parse_origin(remote: &str) -> Option<(String, String)> {
     Some((host.to_string(), name))
 }
 
+/// The `gh` runner bound to the origin's resolved write identity: every
+/// invocation runs with that environment alone, never the active account.
+fn github_gh_runner(
+    root: &Path,
+    environment: &crate::forge::Environment,
+    host: &str,
+    project: &str,
+) -> Result<GhRun, String> {
+    let exec = crate::forge::default_exec();
+    let root = root.to_path_buf();
+    let environment = environment.clone();
+    let host = host.to_string();
+    let project = project.to_string();
+    let resolved = block_on_forge(async move {
+        crate::forge::github_command_environment(
+            &exec,
+            &environment,
+            &root,
+            &host,
+            &project,
+            crate::forge::RequiredAccess::Write,
+        )
+        .await
+    })??;
+    Ok(Arc::new(move |argv: &[String], stdin: &str| {
+        run_gh(&resolved, argv, stdin)
+    }))
+}
+
+/// Runs one forge future on its own thread and runtime, because the delivery's
+/// synchronous surface cannot enter the caller's runtime.
+fn block_on_forge<T>(future: impl Future<Output = T> + Send + 'static) -> Result<T, String>
+where
+    T: Send + 'static,
+{
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(runtime.block_on(future))
+    })
+    .join()
+    .map_err(|_| "the forge identity probe panicked".to_string())?
+}
+
 /// The delivery for the checkout's origin, or an explicit refusal.
 pub fn create_watchdog_delivery(
     root: &Path,
@@ -4697,11 +4764,18 @@ pub fn create_watchdog_delivery_with(
         );
     };
     match remote.forge {
-        crate::forge::Forge::GitHub => Ok(Arc::new(GithubDelivery::new(
-            remote.project.clone(),
-            remote.host.clone(),
-            gh,
-        ))),
+        crate::forge::Forge::GitHub => {
+            let gh = if is_default_gh(&gh) {
+                github_gh_runner(root, environment, &remote.host, &remote.project)?
+            } else {
+                gh
+            };
+            Ok(Arc::new(GithubDelivery::new(
+                remote.project.clone(),
+                remote.host.clone(),
+                gh,
+            )))
+        }
         crate::forge::Forge::Gitea => {
             let target = crate::forge::gitea_target(Some(&remote), None, None, None, environment)
                 .map_err(|error| error.message)?;
@@ -5843,7 +5917,7 @@ pub fn run_cycle(options: &CycleOptions, deps: &CycleDeps) -> anyhow::Result<Cyc
         if failure.is_some() {
             return None;
         }
-        match create_watchdog_delivery(&root, deps.gh.clone()) {
+        match create_watchdog_delivery_with(&root, deps.gh.clone(), &options.environment) {
             Ok(created) => {
                 *delivery = Some(created.clone());
                 Some(created)

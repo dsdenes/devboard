@@ -1779,7 +1779,6 @@ pub fn live_forge_reader_within(
                 })?;
             match remote.forge {
                 crate::forge::Forge::GitHub => {
-                    let runner = github_runner(environment.clone());
                     let mut clients: HashMap<String, crate::forge::RepositoryGitHub> = HashMap::new();
                     let mut releases: HashMap<String, Vec<crate::forge::GitHubRelease>> = HashMap::new();
                     let mut facts = Vec::new();
@@ -1787,18 +1786,33 @@ pub fn live_forge_reader_within(
                         let Some(number) = crate::forge::issue_number_from_url(&url) else {
                             return Err(format!("not a GitHub issue URL: {url}"));
                         };
-                        let Some(repository) = crate::forge::repository_from_url(&url, &environment) else {
+                        let Some(issue_remote) =
+                            crate::forge::forge_remote_from_url(&url, &environment)
+                        else {
                             return Err(format!("not a GitHub issue URL: {url}"));
                         };
+                        if issue_remote.forge != crate::forge::Forge::GitHub {
+                            return Err(format!("not a GitHub issue URL: {url}"));
+                        }
+                        let repository = issue_remote.project.clone();
                         if !clients.contains_key(&repository) {
+                            let resolved = crate::forge::github_command_environment(
+                                &crate::forge::default_exec(),
+                                &environment,
+                                &repo_dir,
+                                &issue_remote.host,
+                                &repository,
+                                crate::forge::RequiredAccess::Read,
+                            )
+                            .await?;
                             clients.insert(
                                 repository.clone(),
                                 crate::forge::RepositoryGitHub::new(
                                     crate::forge::RepositoryGitHubOptions {
                                         repository: repository.clone(),
                                         repo_dir: repo_dir.clone(),
-                                        run: Arc::clone(&runner),
-                                        environment: environment.clone(),
+                                        run: github_runner(resolved.clone()),
+                                        environment: resolved,
                                     },
                                 ),
                             );
@@ -6817,8 +6831,10 @@ impl RepoFamily {
             return Ok(());
         }
         self.require_path("gh")?;
+        let environment =
+            github_write_environment(&self.environment, &self.repo_dir, remote).await?;
         let permission = gh_command(
-            &self.environment,
+            &environment,
             &[
                 "api",
                 &format!("repos/{}", remote.project),
@@ -6892,8 +6908,10 @@ impl RepoFamily {
                 created.err().unwrap_or_default()
             ));
         }
+        let environment =
+            github_write_environment(&self.environment, &self.repo_dir, remote).await?;
         let label_read = gh_command(
-            &self.environment,
+            &environment,
             &[
                 "api",
                 &format!("repos/{}/labels/{label}", remote.project),
@@ -6907,7 +6925,7 @@ impl RepoFamily {
             return Ok(());
         }
         let created = gh_command(
-            &self.environment,
+            &environment,
             &[
                 "label",
                 "create",
@@ -7375,6 +7393,25 @@ fn proves_worker(pid: u32, family_id: RepoFamilyId, repo_dir: &Path, canonical: 
         Ok(cwd) => cwd == canonical,
         Err(_) => false,
     }
+}
+
+/// The environment a GitHub write for `remote` runs with: the repository's
+/// own account, resolved for write access, never the active `gh` account.
+async fn github_write_environment(
+    environment: &HashMap<String, String>,
+    repo_dir: &Path,
+    remote: &ForgeRemote,
+) -> Result<HashMap<String, String>, String> {
+    crate::forge::github_command_environment(
+        &crate::forge::default_exec(),
+        environment,
+        repo_dir,
+        &remote.host,
+        &remote.project,
+        crate::forge::RequiredAccess::Write,
+    )
+    .await
+    .map_err(|detail| format!("missing prerequisite: {detail}"))
 }
 
 fn gh_command(
@@ -9061,8 +9098,10 @@ impl WatchdogFamily {
             if find_on_path("gh", &self.environment).is_none() {
                 return Err("missing prerequisite: gh is not on PATH".to_string());
             }
+            let environment =
+                github_write_environment(&self.environment, &self.repo_dir, &remote).await?;
             let permission = gh_command(
-                &self.environment,
+                &environment,
                 &[
                     "api",
                     &format!("repos/{}", remote.project),
@@ -10170,8 +10209,10 @@ impl McpFamily {
             if find_on_path("gh", &self.environment).is_none() {
                 return Err("missing prerequisite: gh is not on PATH".to_string());
             }
+            let environment =
+                github_write_environment(&self.environment, &self.repo_dir, &remote).await?;
             let permission = gh_command(
-                &self.environment,
+                &environment,
                 &[
                     "api",
                     &format!("repos/{}", remote.project),

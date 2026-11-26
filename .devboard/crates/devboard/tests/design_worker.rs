@@ -1083,7 +1083,7 @@ async fn design_preflight_needs_only_git_and_gh_and_keeps_its_refusals() {
     let gh = bin.join("gh");
     std::fs::write(
         &gh,
-        "#!/bin/sh\ncase \"$*\" in\n  *\"/labels/\"*) echo design ;;\n  *.permissions.push*) echo true ;;\n  *\"label create\"*) echo design ;;\n  *) echo \"\" ;;\nesac\n",
+        "#!/bin/sh\ncase \"$*\" in\n  *\"auth status\"*) printf '%s' '{\"hosts\":{\"github.test\":[{\"state\":\"success\",\"active\":true,\"host\":\"github.test\",\"login\":\"stub\"}]}}' ;;\n  *\"auth token\"*) printf 'stub-token' ;;\n  *.permissions.push*) echo true ;;\n  *\"repos/acme/fixture --jq .permissions\"*) printf '%s' '{\"admin\":true,\"push\":true,\"pull\":true}' ;;\n  *\"/labels/\"*) echo design ;;\n  *\"label create\"*) echo design ;;\n  *) echo \"\" ;;\nesac\n",
     )
     .expect("a gh stub");
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).expect("executable");

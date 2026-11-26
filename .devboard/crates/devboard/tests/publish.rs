@@ -37,7 +37,17 @@ struct RecordedRequest {
     method: String,
     path: String,
     query: String,
+    headers: Vec<(String, String)>,
     body: Vec<u8>,
+}
+
+impl RecordedRequest {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -61,6 +71,16 @@ async fn stub_entry(
 ) -> axum::response::Response {
     let method = request.method().as_str().to_string();
     let uri = request.uri().clone();
+    let headers = request
+        .headers()
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_string(),
+                value.to_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect();
     let body = axum::body::to_bytes(request.into_body(), usize::MAX)
         .await
         .unwrap_or_default()
@@ -69,6 +89,7 @@ async fn stub_entry(
         method,
         path: uri.path().to_string(),
         query: uri.query().unwrap_or("").to_string(),
+        headers,
         body,
     };
     state
@@ -2161,6 +2182,84 @@ impl ReleaseSuiteGate for RunDirWatchingGate {
             error_line: None,
         };
         Box::pin(async move { Ok(report) })
+    }
+}
+
+/// The account that can write to the repository, not the active one, is what
+/// the build-ref push and every GitHub API call present. An operator with
+/// several `gh` accounts usually leaves a different one active, and the
+/// release must not inherit that choice.
+#[tokio::test]
+async fn the_github_push_and_api_use_the_account_that_can_write() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let live = live("writable-identity", release_assets()).await;
+    let mut args = test_args(&live.seed, &live.gitea_server, &live.github_server, None);
+    args.environment.remove("GH_TOKEN");
+    let stub_dir = package_dir()
+        .join(".test-tmp")
+        .join(format!("gh-identity-{}", std::process::id()));
+    fs::create_dir_all(&stub_dir).expect("a gh stub directory");
+    let gh = stub_dir.join("gh");
+    fs::write(
+        &gh,
+        r#"#!/bin/sh
+key="$*"
+case "$key" in
+  "auth status --hostname github.com --json hosts")
+    printf '%s' '{"hosts":{"github.com":[{"state":"success","active":true,"host":"github.com","login":"x-pald_wizzair"},{"state":"success","active":false,"host":"github.com","login":"dsdenes"}]}}'
+    ;;
+  "auth token --hostname github.com --user dsdenes") printf 'writer-token' ;;
+  "auth token --hostname github.com --user x-pald_wizzair") printf 'active-token' ;;
+  "api --hostname github.com repos/dsdenes/devboard --jq .permissions")
+    if [ "$GH_TOKEN" = "writer-token" ]; then
+      printf '%s' '{"admin":true,"push":true,"pull":true}'
+    else
+      printf '%s' '{"admin":false,"push":false,"pull":true}'
+    fi
+    ;;
+  "api --hostname github.com user --jq .login")
+    if [ "$GH_TOKEN" = "writer-token" ]; then printf 'dsdenes'; else printf 'x-pald_wizzair'; fi
+    ;;
+  *) exit 1 ;;
+esac
+"#,
+    )
+    .expect("a gh stub");
+    let mut permissions = fs::metadata(&gh).expect("the stub").permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&gh, permissions).expect("an executable stub");
+    // The fixture environment names no PATH of its own, so git and the stub
+    // are found through the test process's own.
+    let inherited = std::env::var("PATH").unwrap_or_default();
+    args.environment.insert(
+        "PATH".to_string(),
+        format!("{}:{inherited}", stub_dir.display()),
+    );
+
+    let report = publish(args).await.expect("the release publishes");
+    assert_eq!(report.version, "1.1.0");
+
+    let dispatch = live
+        .github_server
+        .find(
+            "POST",
+            "/repos/dsdenes/devboard/actions/workflows/devboard-build.yml/dispatches",
+        )
+        .expect("a dispatch");
+    assert_eq!(
+        dispatch.header("authorization"),
+        Some("Bearer writer-token"),
+        "the writable account is the one the API calls use"
+    );
+    for request in live.github_server.requests() {
+        assert_ne!(
+            request.header("authorization"),
+            Some("Bearer active-token"),
+            "the active account never reaches {} {}",
+            request.method,
+            request.path
+        );
     }
 }
 

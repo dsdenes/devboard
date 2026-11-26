@@ -82,8 +82,10 @@ current directory, with the same suffix in the frontmatter `name`.
 
 ## Forge access
 
-GitHub uses the ambient `gh` session when the CLI is installed and authenticated; otherwise it
-reads the REST API with `GH_TOKEN` or `GITHUB_TOKEN`. GitLab uses `glab`, else `GITLAB_TOKEN` or
+GitHub uses the account this harness resolves for the target repository — the identity
+`forge-auth check` reports, never whichever account is active — when `gh` is installed; an
+explicit `GH_TOKEN` or `GITHUB_TOKEN` wins. Without a resolved account it reads the REST API with
+`GH_TOKEN` or `GITHUB_TOKEN`. GitLab uses `glab`, else `GITLAB_TOKEN` or
 `GITLAB_OAUTH_TOKEN`, else anonymous read. Gitea reads with `GITEA_TOKEN` or anonymously.
 Bitbucket uses `BITBUCKET_ACCESS_TOKEN`, else `BITBUCKET_USERNAME` + `BITBUCKET_API_TOKEN`, else
 anonymous read. Azure DevOps uses `AZURE_DEVOPS_EXT_PAT`, else `SYSTEM_ACCESSTOKEN`.

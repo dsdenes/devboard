@@ -2356,11 +2356,22 @@ fn graceful_command_output(
     })
 }
 
+/// The host this checkout's origin names, so a resolved command targets the
+/// same forge the reads do.
+fn github_host(repo_dir: &Path, environment: &HashMap<String, String>) -> String {
+    crate::forge::origin_forge_with(repo_dir, environment)
+        .map(|remote| remote.host)
+        .unwrap_or_else(|| "github.com".to_string())
+}
+
 pub struct GitHubScoutForge {
     repository: String,
+    repo_dir: PathBuf,
     environment: HashMap<String, String>,
     timeout_ms: u64,
     github: RepositoryGitHub,
+    /// One identity resolution for every GitHub read this scan issues.
+    github_identity: Arc<crate::forge::GithubCommandEnvironment>,
 }
 
 impl GitHubScoutForge {
@@ -2371,16 +2382,38 @@ impl GitHubScoutForge {
         timeout_ms: u64,
     ) -> Self {
         let repository = repository.into();
+        let github_identity = Arc::new(crate::forge::GithubCommandEnvironment::new(
+            github_host(&repo_dir, &environment),
+            repository.clone(),
+            crate::forge::RequiredAccess::Read,
+        ));
+        let runner_repo_dir = repo_dir.clone();
         let runner_environment = environment.clone();
+        let runner_identity = Arc::clone(&github_identity);
         let runner: Arc<
             dyn Fn(Vec<String>, HashMap<String, String>) -> crate::forge::GitHubCommandFuture
                 + Send
                 + Sync,
         > = Arc::new(move |argv, _bound| {
+            let repo_dir = runner_repo_dir.clone();
             let environment = runner_environment.clone();
-            let future = graceful_command_output(&argv, &environment, timeout_ms);
+            let identity = Arc::clone(&runner_identity);
             Box::pin(async move {
-                let (code, stdout, stderr) = future.await;
+                let environment = match identity
+                    .get(&crate::forge::default_exec(), &environment, &repo_dir)
+                    .await
+                {
+                    Ok(environment) => environment,
+                    Err(message) => {
+                        return crate::forge::GitHubCommandOutcome {
+                            code: 1,
+                            stdout: String::new(),
+                            stderr: message,
+                        }
+                    }
+                };
+                let (code, stdout, stderr) =
+                    graceful_command_output(&argv, &environment, timeout_ms).await;
                 crate::forge::GitHubCommandOutcome {
                     code,
                     stdout,
@@ -2396,9 +2429,11 @@ impl GitHubScoutForge {
         });
         Self {
             repository,
+            repo_dir,
             environment,
             timeout_ms,
             github,
+            github_identity,
         }
     }
 }
@@ -2425,8 +2460,13 @@ impl ScoutForge for GitHubScoutForge {
             "number,title,url,state,createdAt,closedAt,body".to_string(),
         ];
         let environment = self.environment.clone();
+        let repo_dir = self.repo_dir.clone();
         let timeout_ms = self.timeout_ms;
+        let identity = Arc::clone(&self.github_identity);
         Box::pin(async move {
+            let environment = identity
+                .get(&crate::forge::default_exec(), &environment, &repo_dir)
+                .await?;
             let (code, stdout, stderr) =
                 graceful_command_output(&argv, &environment, timeout_ms).await;
             if code != 0 {
@@ -2492,8 +2532,13 @@ impl ScoutForge for GitHubScoutForge {
             "title".to_string(),
         ];
         let environment = self.environment.clone();
+        let repo_dir = self.repo_dir.clone();
         let timeout_ms = self.timeout_ms;
+        let identity = Arc::clone(&self.github_identity);
         Box::pin(async move {
+            let environment = identity
+                .get(&crate::forge::default_exec(), &environment, &repo_dir)
+                .await?;
             let (code, stdout, stderr) =
                 graceful_command_output(&argv, &environment, timeout_ms).await;
             if code != 0 {
