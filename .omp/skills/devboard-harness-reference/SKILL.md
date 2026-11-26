@@ -2307,31 +2307,37 @@ while a clone or a Discover run is active or while the existing busy rules refus
 client still receives it before its own command replies.
 
 Every Discover page renders the same scope strip as its first region, above the project header
-and the page body. The strip always names the active scope: the served checkout's project or the
-saved target's URL. Only the Overview page offers the manual target, and only while
-`remoteAvailable` is true, so every other Discover page is read-only: it names the URL and renders
-no URL field, `Save URL`, saved-target dropdown, saved list, remove, or clear control. On the
-Overview page the manual-target controls are: a `Saved target` toolbar pairs its label with a dropdown
-(`data-testid="discover-remote-select"`) whose options are the saved URLs, newest first, with the
-active project selected and no host option; a bordered list carries one 28px row per saved target
-with the URL and a remove control (`data-testid="discover-remote-remove"`, carrying the URL in
-`data-url`), the active row taking the accent surface and an `Active` badge; a surface-raised block
-holds an input (`data-testid="discover-remote-url"`) labelled for a GitHub repository URL with the
-placeholder `https://github.com/owner/repo` and a submit control
-(`data-testid="discover-remote-start"`) labelled `Save URL`; a clear control
-(`data-testid="discover-remote-clear"`) renders only while the target is remote. A source checkout
+and the page body. The strip always names the active scope exactly once: the served checkout's
+project or the saved target's URL. Only the Overview page offers the manual target, and only while
+`remoteAvailable` is true, so every other Discover page is read-only: it names the scope in one
+mono line and renders no scope list, URL field, `Save URL`, remove, or clear control. On the
+Overview page the manual-target controls are one bordered scope list of 28px rows plus a save
+form. The first row is the served checkout — the `Served checkout` word and the served project —
+and its full-row button (`data-testid="discover-remote-clear"`) sends `clearDiscoverRemote` while
+the target is remote; it takes the `Active` badge while the served checkout is the scope. Each
+saved target follows newest first as a full-row button (`data-testid="discover-remote-switch"`,
+carrying the URL in `data-url`) that sends one `switchDiscoverRemote`, with the URL in mono and an
+`Active` badge on the current row, and a separate remove control
+(`data-testid="discover-remote-remove"`, carrying the URL in `data-url`). The active row takes the
+accent surface with a 2px accent inset edge; its button carries `aria-current="true"`. While a
+saved target is active and listed, its row is the strip's only statement of the scope; otherwise
+one mono scope line names it. The form holds an input (`data-testid="discover-remote-url"`)
+labelled `GitHub repository URL` with the placeholder `https://github.com/owner/repo` and a
+submit control (`data-testid="discover-remote-start"`) labelled `Save URL`. A source checkout
 with nothing published still learns the gate: the server replays one `discoverState` on connect
 when `remoteAvailable` is true, even with no artifacts and no run. The submit control is disabled
 while the socket is closed, `cloning` is non-null, a run is active, or `discoverState.busy` is set,
 and its `title` names the reason; it is also disabled for empty or whitespace-only input.
 Submitting sends exactly one `saveDiscoverRemote` frame with the trimmed URL and starts no
-discovery; selecting an option sends exactly one `switchDiscoverRemote` and starts nothing else;
-removing sends exactly one `removeDiscoverRemote`; clearing sends exactly one
-`clearDiscoverRemote`. Rendering the strip on load, reconnect, mode switch, or page switch sends no
-frame. While cloning, every Discover page's strip shows the cloning URL and the activity area shows
-no run; errors reach the Discover error and notification surfaces only, where a failure is rendered
-as a loud red alert carrying git's own concrete reason and exit status. The alert does not depend on
-the request that started the work still being open: the next workspace read delivers it. A scope
+discovery; pressing a saved row sends exactly one `switchDiscoverRemote` and starts nothing else;
+removing sends exactly one `removeDiscoverRemote`; pressing the served row sends exactly one
+`clearDiscoverRemote`. While a scope change is refused every row button and every remove control
+carries `disabled` and the concrete reason in its `title`. Rendering the strip on load, reconnect,
+mode switch, or page switch sends no frame. While cloning, every Discover page's strip shows the
+cloning URL and the activity area shows no run; errors reach the Discover error and notification
+surfaces only, where a failure is rendered as a loud red alert carrying git's own concrete reason
+and exit status. The alert does not depend on the request that started the work still being open:
+the next workspace read delivers it. A scope
 change clears the previous run's local error, so entering a saved target shows its empty state
 rather than the last failure.
 
