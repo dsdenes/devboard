@@ -743,13 +743,15 @@ test("the scope strip names the target on every page and edits it only on Overvi
     await show(page, savedScopePayload());
     const strip = document.querySelector('[data-testid="discover-scope"]');
     expect(strip).not.toBeNull();
-    expect(
-      strip?.querySelector('[data-testid="discover-scope-name"]')?.textContent?.trim(),
-    ).toBe(SAVED_URL);
+    const name = strip?.querySelector('[data-testid="discover-scope-name"]');
+    const active = strip?.querySelector('.discover-remote__item[data-active="true"]');
+    // One statement of the scope: the active row on the Overview, the line
+    // everywhere else.
+    expect(name?.textContent ?? active?.textContent ?? "").toContain(SAVED_URL);
     const controls = [
       "discover-remote-url",
       "discover-remote-start",
-      "discover-remote-select",
+      "discover-remote-switch",
       "discover-remote-clear",
       "discover-remote-remove",
     ];
@@ -757,10 +759,12 @@ test("the scope strip names the target on every page and edits it only on Overvi
       for (const testid of controls) {
         expect(strip?.querySelector(`[data-testid="${testid}"]`)).not.toBeNull();
       }
+      expect(name).toBeNull();
       expect(
         strip?.querySelector('[data-testid="discover-remote-start"]')?.textContent?.trim(),
       ).toBe("Save URL");
     } else {
+      expect(name?.textContent?.trim()).toBe(SAVED_URL);
       for (const testid of controls) {
         expect(strip?.querySelector(`[data-testid="${testid}"]`)).toBeNull();
       }
@@ -790,7 +794,7 @@ test("a served checkout names its project and shows no manual-target controls", 
   ).toBe("acme/host");
   expect(strip?.querySelector('[data-testid="discover-remote-url"]')).toBeNull();
   expect(strip?.querySelector('[data-testid="discover-remote-start"]')).toBeNull();
-  expect(strip?.querySelector('[data-testid="discover-remote-select"]')).toBeNull();
+  expect(strip?.querySelector('[data-testid="discover-remote-switch"]')).toBeNull();
   expect(strip?.querySelector('[data-testid="discover-remote-clear"]')).toBeNull();
 });
 

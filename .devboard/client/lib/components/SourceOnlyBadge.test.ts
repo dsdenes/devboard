@@ -129,7 +129,7 @@ test("a Discover card shows read-only bytes without the source-only marker", () 
   expect(within(card.container).getByText("Read-only here")).toBeDefined();
 });
 
-test("the scope strip marks its manual-target header and keeps the count trailing", () => {
+test("the scope strip marks its header once and carries no saved count", () => {
   discover.state = discoverState(true);
   const source = render(DiscoverScopeStrip);
   const panel = within(source.container).getByTestId("discover-scope");
@@ -140,7 +140,9 @@ test("the scope strip marks its manual-target header and keeps the count trailin
   expect(badges[0]?.textContent).toBe(WORD);
   expect(badges[0]?.getAttribute("title")).toBe(TOOLTIP);
   expect(header?.querySelector(".panel__title")?.nextElementSibling).toBe(badges[0]);
-  expect(header?.lastElementChild?.textContent?.trim()).toBe("1 saved");
+  // The saved rows state every target; a header count would repeat a visible list.
+  expect(header?.querySelector(".panel__subtitle")).toBeNull();
+  expect(header?.textContent).not.toContain("saved");
 
   discover.state = discoverState(false);
   const installed = render(DiscoverScopeStrip);

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Discover scope strip — wireframe</title>
+    <style>
+      :root { color-scheme: light; }
+      body {
+        background: #f4f4f4;
+        color: #222;
+        font: 13px/1.4 system-ui, sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .page { margin: 0 auto; max-width: 880px; }
+      .page > h1 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
+      .panel { background: #fff; border: 1px solid #bbb; }
+      .panel > header {
+        align-items: center;
+        border-bottom: 1px solid #bbb;
+        display: flex;
+        gap: 8px;
+        min-height: 30px;
+        padding: 0 8px;
+      }
+      .panel h2 { font-size: 12px; font-weight: 600; margin: 0; }
+      .marker {
+        border: 1px solid #888;
+        border-radius: 999px;
+        color: #666;
+        font-size: 10px;
+        margin-left: auto;
+        padding: 1px 6px;
+      }
+      .rows { border: 1px solid #ddd; margin: 8px; }
+      .row {
+        align-items: center;
+        display: flex;
+        gap: 8px;
+        min-height: 28px;
+        padding: 0 10px;
+      }
+      .row + .row { border-top: 1px solid #ddd; }
+      .row--active { background: #eef0f2; border-left: 2px solid #555; }
+      .kind { color: #666; font-size: 11px; font-weight: 600; }
+      .url { color: #444; font-family: ui-monospace, monospace; font-size: 11.5px; }
+      .url--active { color: #111; }
+      .active {
+        border: 1px solid #666;
+        border-radius: 999px;
+        color: #444;
+        font-size: 10px;
+        padding: 1px 6px;
+      }
+      .spacer { flex: 1; }
+      .remove {
+        background: none;
+        border: 1px solid #ccc;
+        border-radius: 3px;
+        color: #666;
+        font: inherit;
+        font-size: 11px;
+        padding: 2px 8px;
+      }
+      .add { padding: 0 8px 8px; }
+      .add label { color: #666; display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+      .add-row { display: flex; gap: 6px; }
+      .add-row input {
+        border: 1px solid #bbb;
+        flex: 1;
+        font: inherit;
+        font-size: 12px;
+        height: 26px;
+        padding: 0 8px;
+      }
+      .add-row button {
+        background: none;
+        border: 1px solid #888;
+        border-radius: 3px;
+        font: inherit;
+        font-size: 12px;
+        padding: 0 10px;
+      }
+      .annotation { color: #7a7a7a; font-size: 11px; margin: 2px 0 0 10px; }
+      .note { color: #555; font-size: 12px; margin-top: 16px; }
+      @media (max-width: 768px) {
+        .url { font-size: 11px; }
+        .note { font-size: 11px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <h1>Discover — scope strip (wireframe)</h1>
+      <section class="panel" aria-labelledby="scope-title">
+        <header>
+          <h2 id="scope-title">Discover scope</h2>
+          <span class="marker">devboard</span>
+        </header>
+        <p class="annotation">region_header — P2 chrome</p>
+
+        <div class="rows" role="list" aria-label="Scope choices">
+          <div class="row row--active" role="listitem">
+            <span class="kind">Served checkout</span>
+            <span class="url url--active">acme/host</span>
+            <span class="spacer"></span>
+            <span class="active">Active</span>
+          </div>
+          <div class="row" role="listitem">
+            <span class="url">https://github.com/acme/retained</span>
+            <span class="spacer"></span>
+            <button class="remove" type="button">Remove</button>
+          </div>
+          <div class="row" role="listitem">
+            <span class="url">https://github.com/acme/second</span>
+            <span class="spacer"></span>
+            <button class="remove" type="button">Remove</button>
+          </div>
+        </div>
+        <p class="annotation">region_scopes — P0 list; row_served P1, row_saved P0</p>
+
+        <div class="add">
+          <label for="add-url">GitHub repository URL</label>
+          <div class="add-row">
+            <input id="add-url" type="url" placeholder="https://github.com/owner/repo" />
+            <button type="button">Save URL</button>
+          </div>
+        </div>
+        <p class="annotation">region_add — P1</p>
+      </section>
+      <p class="note">
+        Structure only. The active row states the scope; the scope line renders only when no row
+        can (read-only page, no saved targets, or an active target missing from the list).
+      </p>
+    </main>
+  </body>
+</html>

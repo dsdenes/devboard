@@ -1,6 +1,5 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { Event as DomEvent } from "happy-dom";
 import { SKILL_TABS } from "../discover-format";
 import type { DiscoverStatePayload } from "../types";
 
@@ -236,7 +235,7 @@ test("a payload without overviewLinks keeps every chip plain", () => {
   expect(view.container.textContent).toContain("package.json");
 });
 
-test("an in-flight clone keeps the selected row and its option", () => {
+test("an in-flight clone keeps the active row and names the clone", () => {
   const retained = "https://github.com/acme/retained";
   const fresh = "https://github.com/acme/fresh";
   discover.state = {
@@ -251,14 +250,12 @@ test("an in-flight clone keeps the selected row and its option", () => {
   };
   const view = renderWorkspace();
 
-  const rows = view.container.querySelectorAll(".discover-remote__item--active");
+  const rows = view.container.querySelectorAll('.discover-remote__item[data-active="true"]');
   expect(rows).toHaveLength(1);
   expect(rows[0]?.textContent).toContain(retained);
-  const select = view.container.querySelector<HTMLSelectElement>(
-    '[data-testid="discover-remote-select"]',
-  );
-  expect(select?.value).toBe(retained);
-  expect(select?.selectedIndex).toBe(0);
+  const active = rows[0]?.querySelector('[data-testid="discover-remote-switch"]');
+  expect(active?.getAttribute("data-url")).toBe(retained);
+  expect(active?.getAttribute("aria-current")).toBe("true");
   expect(view.container.querySelector('[data-testid="discover-remote-clear"]')).not.toBeNull();
   expect(view.container.querySelector('[data-testid="discover-remote-cloning"]')?.textContent).toContain(
     fresh,
@@ -267,6 +264,21 @@ test("an in-flight clone keeps the selected row and its option", () => {
   const title = view.container.querySelector("h1");
   expect(title?.textContent?.trim()).toBe("acme/fresh");
   expect(title?.getAttribute("title")).toBe(fresh);
+});
+
+test("a served checkout with saved targets names itself in one active row", () => {
+  discover.state = { ...remoteState(), target: { kind: "host" }, repository: "acme/host" };
+  const view = renderWorkspace();
+  const strip = view.container.querySelector('[data-testid="discover-scope"]');
+
+  // The served row states the scope, so no line above the list repeats it.
+  expect(strip?.querySelector('[data-testid="discover-scope-name"]')).toBeNull();
+  const active = strip?.querySelectorAll('.discover-remote__item[data-active="true"]') ?? [];
+  expect(active).toHaveLength(1);
+  expect(active[0]?.textContent).toContain("Served checkout");
+  expect(active[0]?.textContent).toContain("acme/host");
+  expect(active[0]?.querySelector('[data-testid="discover-remote-clear"]')).not.toBeNull();
+  expect(strip?.querySelectorAll('.badge[data-tone="accent"]')).toHaveLength(1);
 });
 
 function card(container: HTMLElement, field: string): HTMLElement | null {
@@ -524,22 +536,27 @@ function exposedName(container: Element, control: Element | null): string {
   return labelText(container, control.id);
 }
 
-test("the scope strip and its controls expose only their visible names", () => {
+test("the scope strip names its field, its scope, and each row's action", () => {
   discover.state = remoteState();
   const view = renderWorkspace();
 
   const input = view.container.querySelector('[data-testid="discover-remote-url"]');
-  expect(labelText(view.container, "discover-remote-url")).toBe(
-    "Save a GitHub repository as the manual target",
-  );
-  expect(exposedName(view.container, input)).toBe(
-    "Save a GitHub repository as the manual target",
-  );
+  expect(labelText(view.container, "discover-remote-url")).toBe("GitHub repository URL");
+  expect(exposedName(view.container, input)).toBe("GitHub repository URL");
   expect(exposedName(view.container, input)).toBe(labelText(view.container, "discover-remote-url"));
 
-  const select = view.container.querySelector('[data-testid="discover-remote-select"]');
-  expect(exposedName(view.container, select)).toBe("Saved target");
-  expect(exposedName(view.container, select)).toBe(labelText(view.container, "discover-remote-select"));
+  const row = view.container.querySelector('[data-testid="discover-remote-switch"]');
+  const url = row?.getAttribute("data-url") ?? "";
+  expect(row?.textContent?.trim()).toBe(url);
+  // The accessible name states the action and contains the visible row text,
+  // so voice control can say what the row shows.
+  expect(exposedName(view.container, row)).toBe(`Switch to ${url}`);
+  expect(exposedName(view.container, row)).toContain(row?.textContent?.trim() ?? "");
+  expect(row?.getAttribute("aria-current")).toBe("true");
+
+  const served = view.container.querySelector('[data-testid="discover-remote-clear"]');
+  expect(served?.textContent).toContain("Served checkout");
+  expect(exposedName(view.container, served)).toContain("served checkout");
 
   const panel = view.container.querySelector('[data-testid="discover-scope"]');
   expect(exposedName(view.container, panel)).toBe("Discover scope");
@@ -559,7 +576,7 @@ test("Run all disables the remote strip's switch, remove, and clear", () => {
     const view = renderWorkspace();
 
     for (const testid of [
-      "discover-remote-select",
+      "discover-remote-switch",
       "discover-remote-remove",
       "discover-remote-clear",
     ]) {
@@ -609,16 +626,17 @@ test("choosing another saved target sends one switch frame with that URL", async
   try {
     discover.state = twoRetainedRemoteState();
     const view = renderWorkspace();
-    const select = view.container.querySelector<HTMLSelectElement>(
-      '[data-testid="discover-remote-select"]',
-    )!;
+    const rows = [
+      ...view.container.querySelectorAll('[data-testid="discover-remote-switch"]'),
+    ];
+    expect(rows.map((row) => row.getAttribute("data-url"))).toEqual([
+      "https://github.com/acme/retained",
+      SECOND,
+    ]);
 
-    select.value = SECOND;
-    // The DOM runtime's own event: Svelte's delegated handler still runs.
-    select.dispatchEvent(new DomEvent("change", { bubbles: true }) as unknown as Event);
+    await fireEvent.click(rows[1]!);
     await tick();
 
-    expect(select.value).toBe(SECOND);
     expect(sends.sent).toEqual([{ type: "switchDiscoverRemote", url: SECOND }]);
   } finally {
     sends.restore();

@@ -1899,21 +1899,13 @@ kbd {
 
 /* Discover scope strip, shown above every Discover page. */
 .discover-scope__name {
+  color: var(--foreground);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12px;
   margin: 0;
-}
-
-.discover-scope__footer {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.discover-remote__toolbar {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .discover-remote__label {
@@ -1921,23 +1913,6 @@ kbd {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.03em;
-}
-
-.discover-remote__select {
-  background: var(--background);
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  color: var(--foreground);
-  flex: 0 1 440px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  height: 28px;
-  min-width: 240px;
-  padding: 0 8px;
-}
-
-.discover-remote__select:disabled {
-  opacity: 0.5;
 }
 
 .discover-remote__list {
@@ -1956,20 +1931,55 @@ kbd {
   display: flex;
   gap: 8px;
   min-height: 28px;
-  padding: 2px 10px;
+  padding: 0 10px 0 0;
 }
 
 .discover-remote__item + .discover-remote__item {
   border-top: 1px solid var(--border-subtle);
 }
 
-.discover-remote__item:not(.discover-remote__item--active):hover {
+.discover-remote__item:not([data-active="true"]):hover {
   background: var(--row-hover);
 }
 
-.discover-remote__item--active {
+.discover-remote__item[data-active="true"],
+.discover-remote__item[data-active="true"]:hover {
   background: var(--accent-surface);
   box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* The row's one focusable control: it selects that scope, the row only lays it out. */
+.discover-remote__choose {
+  align-items: center;
+  align-self: stretch;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: var(--foreground);
+  cursor: pointer;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 0 0 10px;
+  text-align: left;
+}
+
+.discover-remote__choose:focus-visible {
+  outline-offset: -2px;
+}
+
+.discover-remote__choose:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.discover-remote__kind {
+  color: var(--muted-foreground);
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 
 .discover-remote__url {
@@ -1983,7 +1993,7 @@ kbd {
   white-space: nowrap;
 }
 
-.discover-remote__item--active .discover-remote__url {
+.discover-remote__item[data-active="true"] .discover-remote__url {
   color: var(--foreground);
 }
 
@@ -1998,13 +2008,9 @@ kbd {
 }
 
 .discover-remote__form {
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 4px;
 }
 
 .discover-remote__form-row {
