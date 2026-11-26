@@ -167,3 +167,37 @@
   OpenUI catalog, and Storybook stories are untouched; `designmd` research was not required because
   no design-system artifact was mutated.
 - Verdict: pass.
+
+## Agent prompt height (issue #2219)
+
+- Element: the read-only prompt on a Discovery agent page
+  (`#workspace-discover > .mode-body.discover-body > .discover-agent`, prompt
+  `data-testid="discover-agent-prompt-text"`), captured on `discover-pr-style` at 2101×1017.
+- Defect: the prompt wore a fixed `max-height: 420px` inside a panel that already grew to the whole
+  window. At 2101×1017 the panel measured 766px while the text box stopped at 420px, leaving 346px
+  of empty panel below it, and the panel could not shrink, so a short window scrolled the page.
+- Fix: the panel keeps the space the other blocks leave but may now shrink (`flex: 1 1 auto`), and
+  the text box fills the panel body (its cap removed). The prompt body keeps its own scroll, so the
+  page never grows past the window.
+- Measurements (dark, prompt 7046 characters, `before` = dashboard 1.65.2, `after` = worktree):
+  - 2101×1017 before — panel 766px, text box 420px (content 2104px), document 1017/1017;
+  - 2101×1017 after — panel 766px, text box 718px (content 2104px), document 1017/1017, no page
+    scroll (`before-2219-prompt-2101-dark.webp`, `after-2219-prompt-2101-dark.webp`);
+  - 1024×720 after — panel 469px, text box 421px, document 720/720, one horizontal scrollbar inside
+    the text box for its unwrapped lines (`after-2219-prompt-1024-dark.webp`).
+- Console and network: no page error and no console error on either viewport.
+- Environment limit: the `verification_run` MCP tool answered
+  `Error: {"error": "No such file or directory (os error 2)"}` for
+  `{"check": "check", "worktree": "issue-2219"}` — the dashboard process has no `bun` on its
+  `PATH`. Checks ran with the repository's own binary, `.devboard/.tmp/bun/bin/bun`, from
+  `.devboard` in the worktree. The browser run served the worktree client through `bun run dev` on
+  port 5199, proxying the live dashboard's REST endpoints.
+- Commands run (each its own invocation, from `.devboard` in the worktree):
+  - `bun install --frozen-lockfile` — 206 packages;
+  - `bun run check` — `0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS`;
+  - `bun run build` — client bundle rebuilt and embedded into `crates/devboard/assets`;
+  - `bun run test:client client/lib/components/SourceOnlyBadge.test.ts` — 5 pass, 0 fail.
+- Not run: no token, color, type, spacing, or radius value changed, so `design/tokens.json`, the
+  OpenUI catalog, and Storybook stories are untouched; `designmd` research was not required because
+  no design-system artifact was mutated.
+- Verdict: pass.

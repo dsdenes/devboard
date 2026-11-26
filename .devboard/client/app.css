@@ -4255,10 +4255,10 @@ a.issues-agent-row__issue:focus-visible {
 }
 
 /* The agent page is the workspace, so it uses the whole window: the prompt
-   panel takes every pixel the other blocks leave. Growing without shrinking
-   keeps a short window scrolling the page instead of clipping the bytes. */
+   panel takes every pixel the other blocks leave. It may shrink, so a short
+   window still shows its header and body; the prompt text scrolls inside it. */
 .discover-agent > .discover-agent__prompt {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   min-height: 0;
 }
 

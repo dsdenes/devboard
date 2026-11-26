@@ -96,6 +96,8 @@
 {/if}
 
 <style>
+  /* The prompt fills the panel body, so the page never leaves that space empty.
+     The text scrolls inside this box when it exceeds the available height. */
   .discover-agent__prompt-text {
     background: var(--background);
     border: 1px solid var(--border);
@@ -104,7 +106,6 @@
     font-size: 11px;
     line-height: 1.45;
     margin: 0;
-    max-height: 420px;
     min-height: 0;
     overflow: auto;
     padding: 8px;
