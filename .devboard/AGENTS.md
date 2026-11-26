@@ -184,4 +184,8 @@ failed release on a later tick. That agent tags the commit, dispatches `devboard
 canonical commit, verifies the GitHub assets against the Gitea manifest, moves the GitHub release
 tag to an empty-tree commit, and records the version. No
 implementation agent, design agent, or manual step publishes a version; the train is the only
-releaser.
+releaser. The release writes to GitHub as the account the harness resolves for write access to the
+release repository — an explicit `GH_TOKEN`/`GITHUB_TOKEN` wins — and never as whichever `gh`
+account happens to be active: the build-ref push, the workflow dispatch, and every release write
+present that one identity, so an active session without write access cannot fail the push the API
+would have accepted.

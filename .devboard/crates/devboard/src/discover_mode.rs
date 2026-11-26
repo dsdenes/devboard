@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use base64::Engine as _;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -3377,41 +3376,6 @@ pub fn remote_clone_request(url: &str, scratch_root: &Path, run_id: &str) -> Clo
     }
 }
 
-/// The header git presents for one resolved GitHub credential. The token
-/// reaches neither argv nor the remote URL, and git keeps the header out of
-/// every file it writes.
-fn github_credential_header(token: &str) -> String {
-    let basic = base64::engine::general_purpose::STANDARD
-        .encode(format!("x-access-token:{token}").as_bytes());
-    format!("AUTHORIZATION: basic {basic}")
-}
-
-/// The anonymous environment plus the resolved credential, handed to git as
-/// command-line config: argv stays clean, no file holds the header, and the
-/// emptier helper list keeps an ambient helper from presenting another token.
-fn credentialed_environment(
-    mut env: HashMap<String, String>,
-    token: &str,
-) -> HashMap<String, String> {
-    let start = env
-        .get("GIT_CONFIG_COUNT")
-        .and_then(|count| count.trim().parse::<usize>().ok())
-        .unwrap_or(0);
-    let entries = [
-        (
-            "http.https://github.com/.extraheader".to_string(),
-            github_credential_header(token),
-        ),
-        ("credential.helper".to_string(), String::new()),
-    ];
-    for (offset, (key, value)) in entries.into_iter().enumerate() {
-        env.insert(format!("GIT_CONFIG_KEY_{}", start + offset), key);
-        env.insert(format!("GIT_CONFIG_VALUE_{}", start + offset), value);
-    }
-    env.insert("GIT_CONFIG_COUNT".to_string(), (start + 2).to_string());
-    env
-}
-
 /// The one clone attempt a resolved credential makes for a target that
 /// refused the anonymous attempt.
 pub fn remote_credential_request(
@@ -3423,7 +3387,7 @@ pub fn remote_credential_request(
     CloneRequest {
         argv: clone_argv(url, run_id),
         cwd: scratch_root.to_path_buf(),
-        env: credentialed_environment(clone_environment(), token),
+        env: crate::forge::github_credential_environment(&clone_environment(), token),
         timeout_ms: REMOTE_CLONE_TIMEOUT_MS,
     }
 }

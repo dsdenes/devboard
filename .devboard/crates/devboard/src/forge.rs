@@ -21,6 +21,7 @@ use std::process::{Command as ProcessCommand, Stdio};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
 use futures_util::future::join_all;
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -2872,6 +2873,12 @@ impl Permission {
             Self::Admin => 5,
         }
     }
+
+    /// Whether this access level can write to the repository. Triage reads and
+    /// labels; it never pushes a ref or writes a release.
+    fn writable(self) -> bool {
+        matches!(self, Self::Push | Self::Maintain | Self::Admin)
+    }
 }
 
 /// One command's result. `killed` names a deadline, not the child's own exit.
@@ -3424,7 +3431,7 @@ async fn inspect_github(
         from_environment: candidate.from_environment,
         order: candidate.order,
         permission,
-        can_write: permission != Permission::Pull,
+        can_write: permission.writable(),
     })
 }
 
@@ -3753,7 +3760,7 @@ async fn inspect_gitlab(
         from_environment: candidate.from_environment,
         order: candidate.order,
         permission,
-        can_write: permission != Permission::Pull,
+        can_write: permission.writable(),
     })
 }
 
@@ -4005,7 +4012,7 @@ fn read_resolution(
         base_url: Some(base_url.to_string()),
         active: true,
         permission,
-        can_write: permission != Permission::Pull,
+        can_write: permission.writable(),
     })
 }
 
@@ -4068,6 +4075,88 @@ pub async fn github_repository_token(
         AuthOutcome::Resolved(auth) => auth.token.filter(|token| !token.trim().is_empty()),
         AuthOutcome::Failure(_) => None,
     }
+}
+
+/// The bound on one release's GitHub write-credential resolution. The account
+/// read, its token reads, and one permission read per account each take their
+/// remaining share of it, so a `gh` waiting on a network that never answers
+/// fails the resolution instead of the release.
+const GITHUB_WRITE_TOKEN_DEADLINE_MS: i64 = 4 * DEFAULT_COMMAND_TIMEOUT_MS as i64;
+
+/// The token a release writes to `github.com` with: the environment's
+/// `GH_TOKEN` or `GITHUB_TOKEN` when it holds one, else the account this
+/// harness's resolution selects for `project` with write access.
+///
+/// One release presents one GitHub identity for the build-ref push, the
+/// workflow dispatch, and every release write, because `gh`'s active account is
+/// not necessarily one with write access to the release repository. `Err`
+/// carries the resolution's own detail, which names every account it rejected
+/// and the access each one had.
+pub async fn github_write_token(
+    exec: &Exec,
+    environment: &Environment,
+    cwd: &Path,
+    project: &str,
+) -> Result<String, String> {
+    // An explicit environment token is the operator's choice of identity, and
+    // the read that verified an account's access is a network call `gh` makes:
+    // this token wins without one, exactly as the release's API reads use it.
+    for key in ["GH_TOKEN", "GITHUB_TOKEN"] {
+        if let Some(token) = environment
+            .get(key)
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
+        {
+            return Ok(token.to_string());
+        }
+    }
+    let mut options = ResolveOptions::new(Forge::GitHub, "github.com", project, cwd);
+    options.env = environment.clone();
+    options.required = RequiredAccess::Write;
+    // Each probe is one `gh` read of the host, so the whole resolution is
+    // bounded: a release must fail with a reason rather than hang on a CLI
+    // waiting for a network that never answers.
+    options.deadline_ms = Some(now_millis() + GITHUB_WRITE_TOKEN_DEADLINE_MS);
+    match resolve_forge_auth(exec, &options).await {
+        AuthOutcome::Resolved(auth) => auth
+            .token
+            .filter(|token| !token.trim().is_empty())
+            .ok_or_else(|| format!("the GitHub resolution selected no token for {project}")),
+        AuthOutcome::Failure(failure) => Err(failure.error),
+    }
+}
+
+/// The header git presents for one GitHub credential. The token reaches
+/// neither argv nor the remote URL, and git keeps the header out of every file
+/// it writes.
+pub fn github_credential_header(token: &str) -> String {
+    let basic = base64::engine::general_purpose::STANDARD
+        .encode(format!("x-access-token:{token}").as_bytes());
+    format!("AUTHORIZATION: basic {basic}")
+}
+
+/// The environment plus the resolved credential, handed to git as
+/// command-line config: argv stays clean, no file holds the header, and the
+/// emptied helper list keeps an ambient helper from presenting another token.
+pub fn github_credential_environment(base: &Environment, token: &str) -> Environment {
+    let mut environment = base.clone();
+    let start = environment
+        .get("GIT_CONFIG_COUNT")
+        .and_then(|count| count.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    let entries = [
+        (
+            "http.https://github.com/.extraheader".to_string(),
+            github_credential_header(token),
+        ),
+        ("credential.helper".to_string(), String::new()),
+    ];
+    for (offset, (key, value)) in entries.into_iter().enumerate() {
+        environment.insert(format!("GIT_CONFIG_KEY_{}", start + offset), key);
+        environment.insert(format!("GIT_CONFIG_VALUE_{}", start + offset), value);
+    }
+    environment.insert("GIT_CONFIG_COUNT".to_string(), (start + 2).to_string());
+    environment
 }
 
 /// The environment for one forge command. The selected credential wins over

@@ -2419,9 +2419,9 @@ fn env_value(environment: &HashMap<String, String>, keys: &[&str]) -> Option<Str
 
 /// Reads one GitHub release's asset names.
 ///
-/// GitHub answers `404` for a private release repository read without a
-/// token, so the reader resolves the same credential `publish` dispatches
-/// with. A missing release is `None`; any other refusal is an error naming
+/// GitHub answers `404` for a read of a release repository the session cannot
+/// see, so the reader presents the read-side token the environment or `gh`
+/// carries. A missing release is `None`; any other refusal is an error naming
 /// the phase.
 fn default_github_assets_reader(environment: HashMap<String, String>) -> ReadGithubAssetsFn {
     Arc::new(move |tag: String| {

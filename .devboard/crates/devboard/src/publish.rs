@@ -2483,14 +2483,27 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| RELEASE_REPOSITORY.to_string());
-    let github_token = crate::release::github_api_token(&args.environment).await;
+    // One GitHub identity for the whole release: the build-ref push, the
+    // workflow dispatch, and every release write and asset upload present this
+    // token. `gh`'s active account is not necessarily one with write access to
+    // the release repository, and a release that let git resolve its own
+    // credential could push the build ref as one account and dispatch as
+    // another.
+    let github_write_token = forge::github_write_token(
+        &forge::default_exec(),
+        &args.environment,
+        &args.repo_dir,
+        &github_repo,
+    )
+    .await
+    .map_err(|detail| anyhow!("no GitHub credential can write to {github_repo}: {detail}"))?;
     let api = Api {
         transport,
         sleeper: sleeper.clone(),
         gitea,
         github_base,
         github_repo,
-        github_token,
+        github_token: Some(github_write_token.clone()),
     };
     // The environment every git command of this release runs with. A fetch
     // that had to reach the checkout's `origin` through the configured Gitea
@@ -2843,7 +2856,16 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
         let (workflow_run, verified) = match preverified {
             Some(verified) => (0, verified),
             None => {
-                push_github_build_ref(&git, &args.environment, &commit, &tag, &log).await?;
+                push_github_build_ref(
+                    runner.as_ref(),
+                    &release.repo_dir,
+                    &git_environment,
+                    &github_write_token,
+                    &commit,
+                    &tag,
+                    &log,
+                )
+                .await?;
                 let workflow_run =
                     dispatch_and_wait(&api, &clock, &sleeper, &args, &commit, &tag, &log).await?;
                 (log)(&format!(
@@ -4736,35 +4758,28 @@ async fn write_gitea_release(
 ///
 /// The ref exists only for the build: publish deletes it after the release tag
 /// is moved to an empty-tree commit, so no lasting GitHub ref reaches harness
-/// source.
+/// source. The push presents the token the rest of the release writes with, so
+/// the ref and the dispatch are never two different accounts; the token reaches
+/// neither argv nor a file, and the emptied helper list keeps an ambient helper
+/// from presenting another one.
 async fn push_github_build_ref(
-    git: &Git<'_>,
+    runner: &dyn CommandRunner,
+    repo_dir: &Path,
     environment: &Environment,
+    token: &str,
     commit: &str,
     tag: &str,
     log: &Arc<dyn Fn(&str) + Send + Sync>,
 ) -> Result<()> {
     let reference = build_ref(tag);
-    // `gh` is where the environment's PATH finds it: a host installs it under
-    // Homebrew, a version manager, or a nonstandard prefix, and an absolute
-    // host path would make the push depend on one machine's layout.
-    let Some(gh) = crate::forge::find_on_path("gh", environment) else {
-        bail!("pushing the GitHub build ref {reference} needs `gh` on PATH, and none was found");
-    };
-    let helper = format!(
-        "credential.https://github.com.helper=!{} auth git-credential",
-        gh.display()
-    );
+    let credentialed = forge::github_credential_environment(environment, token);
+    let git = Git::new(runner, repo_dir, &credentialed);
     (log)(&format!(
         "pushing {} to the GitHub build ref {reference}",
         short_sha(commit)
     ));
     let pushed = git
         .run(&[
-            "-c",
-            "credential.helper=",
-            "-c",
-            &helper,
             "push",
             "github",
             // The build ref is temporary and owned by this release: a retry
@@ -6451,76 +6466,68 @@ client error (Connect): tcp connect error: Connection refused (os error 111)"
         }
     }
 
-    fn gh_stub_root(label: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.test-tmp")
-            .join(format!("{label}-{}", std::process::id()))
-    }
-
     #[tokio::test]
-    async fn the_github_build_ref_push_resolves_gh_through_the_environment() {
-        let root = gh_stub_root("gh-probe");
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("bin")).unwrap();
-        let gh = root.join("bin/gh");
-        std::fs::write(&gh, b"#!/bin/sh\n").unwrap();
-        let mut environment = Environment::new();
-        environment.insert("PATH".to_string(), root.join("bin").display().to_string());
-
+    async fn the_github_build_ref_push_presents_the_release_token_outside_argv() {
         let runner = IntegrationRecorder {
             invocations: Mutex::new(Vec::new()),
         };
-        let git = Git::new(&runner, Path::new("/repo"), &environment);
+        // A caller that already configured git through its environment keeps
+        // its entries: the credential is appended, never overwritten.
+        let mut environment = Environment::new();
+        environment.insert("GIT_CONFIG_COUNT".to_string(), "1".to_string());
+        environment.insert(
+            "GIT_CONFIG_KEY_0".to_string(),
+            "advice.detachedHead".to_string(),
+        );
+        environment.insert("GIT_CONFIG_VALUE_0".to_string(), "false".to_string());
         let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|_| {});
-        push_github_build_ref(&git, &environment, "abc1234", "v1.2.3", &log)
-            .await
-            .expect("the push invocation is recorded");
+        push_github_build_ref(
+            &runner,
+            Path::new("/repo"),
+            &environment,
+            "secret-token",
+            "abc1234",
+            "v1.2.3",
+            &log,
+        )
+        .await
+        .expect("the push invocation is recorded");
 
         let invocations = runner.invocations.lock().expect("recorded");
         let push = invocations
             .iter()
             .find(|invocation| invocation.args.iter().any(|arg| arg == "push"))
             .expect("the build-ref push ran");
-        assert!(push.args.iter().any(|arg| arg == "credential.helper="));
-        assert_eq!(
-            push.args
-                .iter()
-                .find(|arg| arg.starts_with("credential.https://github.com.helper=")),
-            Some(&format!(
-                "credential.https://github.com.helper=!{} auth git-credential",
-                gh.display()
-            ))
-        );
         assert!(push.args.iter().any(|arg| arg == "github"));
         assert!(push
             .args
             .iter()
             .any(|arg| arg == "+abc1234:refs/heads/devboard-build/v1.2.3"));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[tokio::test]
-    async fn the_github_build_ref_push_names_gh_when_none_is_on_the_path() {
-        let root = gh_stub_root("gh-missing");
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("empty")).unwrap();
-        let mut environment = Environment::new();
-        environment.insert("PATH".to_string(), root.join("empty").display().to_string());
-
-        let runner = IntegrationRecorder {
-            invocations: Mutex::new(Vec::new()),
-        };
-        let git = Git::new(&runner, Path::new("/repo"), &environment);
-        let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|_| {});
-        let error = push_github_build_ref(&git, &environment, "abc1234", "v1.2.3", &log)
-            .await
-            .expect_err("a missing gh fails before the push");
-        let message = error.to_string();
-        assert!(message.contains("`gh`"), "{message}");
         assert!(
-            runner.invocations.lock().expect("recorded").is_empty(),
-            "no git command ran"
+            !push.args.iter().any(|arg| arg.contains("secret-token")),
+            "the token never reaches argv: {:?}",
+            push.args
         );
-        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(
+            push.env.get("GIT_CONFIG_KEY_1").map(String::as_str),
+            Some("http.https://github.com/.extraheader")
+        );
+        assert_eq!(
+            push.env.get("GIT_CONFIG_VALUE_1"),
+            Some(&crate::forge::github_credential_header("secret-token"))
+        );
+        assert_eq!(
+            push.env.get("GIT_CONFIG_KEY_2").map(String::as_str),
+            Some("credential.helper")
+        );
+        assert_eq!(
+            push.env.get("GIT_CONFIG_VALUE_2").map(String::as_str),
+            Some(""),
+            "an ambient helper never presents another token"
+        );
+        assert_eq!(
+            push.env.get("GIT_CONFIG_COUNT").map(String::as_str),
+            Some("3")
+        );
     }
 }

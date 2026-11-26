@@ -482,11 +482,12 @@ async fn latest_github_manifest(source: &ManifestSource) -> Result<ReleaseInfo, 
         .ok_or_else(|| "the public release manifest is invalid".to_string())
 }
 
-/// The GitHub API token a release uses.
+/// The GitHub API token a producer of release reads uses.
 ///
 /// The environment's `GH_TOKEN` or `GITHUB_TOKEN` wins; otherwise the token
-/// `gh` is logged in with is asked for, because the release mirrors and reads
-/// a private repository whose `git` writes already use that credential. An
+/// `gh` is logged in with is asked for. A publish never derives its credential
+/// here: it writes with the account `forge::github_write_token` resolves, and
+/// this answers the read-side token the release-train asset check presents. An
 /// absent `gh`, a failed read, or an empty token is no token: the caller then
 /// reports the unauthenticated read.
 pub async fn github_api_token(environment: &HashMap<String, String>) -> Option<String> {

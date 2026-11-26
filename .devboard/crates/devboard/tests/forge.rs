@@ -5,7 +5,7 @@ mod common;
 
 use common::ReservedPort;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1673,6 +1673,136 @@ fn a_gitea_identity_strips_every_other_forges_token() {
             "a Gitea child must not carry {key}"
         );
     }
+}
+
+/// Writes to `github.com` present the account that can write, not `gh`'s
+/// active one: an active read-only or triage session must never decide the
+/// release's identity, and a triage account cannot push a ref.
+#[tokio::test]
+async fn github_write_token_selects_the_account_that_can_write() {
+    let exec: Exec = Arc::new(
+        |_command: String, argv: Vec<String>, options: ExecOptions| {
+            let program = argv.first().map(String::as_str).unwrap_or("");
+            let stdout =
+                if program == "auth" && argv.iter().any(|value| value == "status") {
+                    json!({
+                        "hosts": {
+                            "github.com": [
+                                {"login": "work", "active": true, "state": "success"},
+                                {"login": "owner", "active": false, "state": "success"},
+                            ],
+                        },
+                    })
+                    .to_string()
+                } else if program == "auth" {
+                    if argv.iter().any(|value| value == "owner") {
+                        "owner-token\n".to_string()
+                    } else {
+                        "work-token\n".to_string()
+                    }
+                } else {
+                    // The permission read presents the candidate's own token.
+                    match options.env.get("GH_TOKEN").map(String::as_str) {
+                Some("owner-token") => {
+                    r#"{"admin":false,"maintain":false,"push":true,"triage":false,"pull":true}"#
+                        .to_string()
+                }
+                _ => r#"{"admin":false,"maintain":false,"push":false,"triage":true,"pull":true}"#
+                    .to_string(),
+            }
+                };
+            Box::pin(async move {
+                ExecResult {
+                    stdout,
+                    stderr: String::new(),
+                    code: 0,
+                    killed: false,
+                }
+            }) as ExecFuture
+        },
+    );
+
+    let token = github_write_token(&exec, &environment(&[]), Path::new("/repo"), "owner/name")
+        .await
+        .expect("the account with write access");
+    assert_eq!(token, "owner-token");
+}
+
+/// An explicit environment token is the operator's identity: it wins without
+/// a probe, so a host whose `gh` has no account still publishes with it.
+#[tokio::test]
+async fn github_write_token_presents_the_environment_token_without_a_probe() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let exec: Exec = Arc::new(move |_command: String, _argv: Vec<String>, _options| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            ExecResult {
+                stdout: String::new(),
+                stderr: "unexpected probe".to_string(),
+                code: 1,
+                killed: false,
+            }
+        }) as ExecFuture
+    });
+    let token = github_write_token(
+        &exec,
+        &environment(&[("GH_TOKEN", "  operator-token  ")]),
+        Path::new("/repo"),
+        "owner/name",
+    )
+    .await
+    .expect("the environment token");
+    assert_eq!(token, "operator-token");
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "no probe decides it");
+}
+
+/// A failure names every account and the access each one had, so an operator
+/// reads which session to replace instead of git's own permission line.
+#[tokio::test]
+async fn github_write_token_reports_every_account_it_rejected() {
+    let exec: Exec = Arc::new(|_command: String, argv: Vec<String>, _options| {
+        let stdout = if argv.first().map(String::as_str) == Some("auth")
+            && argv.iter().any(|value| value == "status")
+        {
+            json!({
+                "hosts": {
+                    "github.com": [
+                        {"login": "work", "active": true, "state": "success"},
+                    ],
+                },
+            })
+            .to_string()
+        } else if argv.first().map(String::as_str) == Some("auth") {
+            "work-token\n".to_string()
+        } else {
+            r#"{"admin":false,"maintain":false,"push":false,"triage":true,"pull":true}"#.to_string()
+        };
+        Box::pin(async move {
+            ExecResult {
+                stdout,
+                stderr: String::new(),
+                code: 0,
+                killed: false,
+            }
+        }) as ExecFuture
+    });
+
+    let detail = github_write_token(&exec, &environment(&[]), Path::new("/repo"), "owner/name")
+        .await
+        .expect_err("a triage account cannot write");
+    assert!(
+        detail.contains("no authenticated GitHub account has write access to owner/name"),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("work (gh account): triage access only"),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("gh auth login --hostname github.com"),
+        "{detail}"
+    );
 }
 
 // ---------------------------------------------------------------------------
