@@ -4052,6 +4052,24 @@ pub async fn resolve_forge_auth(exec: &Exec, options: &ResolveOptions) -> AuthOu
     }
 }
 
+/// The token this harness's GitHub resolution selects for one repository on
+/// `github.com` — the identity `forge-auth check` reports — for a git transport
+/// that must present it outside argv and outside any file. `None` means no
+/// account this resolution accepts can read the repository.
+pub async fn github_repository_token(
+    exec: &Exec,
+    environment: &Environment,
+    cwd: &Path,
+    project: &str,
+) -> Option<String> {
+    let mut options = ResolveOptions::new(Forge::GitHub, "github.com", project, cwd);
+    options.env = environment.clone();
+    match resolve_forge_auth(exec, &options).await {
+        AuthOutcome::Resolved(auth) => auth.token.filter(|token| !token.trim().is_empty()),
+        AuthOutcome::Failure(_) => None,
+    }
+}
+
 /// The environment for one forge command. The selected credential wins over
 /// every ambient token, and the host is pinned so `GH_HOST` cannot redirect it.
 pub fn auth_environment(

@@ -1,6 +1,6 @@
 //! Discover Mode: the crawl, its published artifacts, and the remote target.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -821,6 +821,625 @@ async fn a_saved_target_save_refuses_bad_urls_and_keeps_the_scope_on_clone_failu
         !scratch_root.join("acme~broken").exists(),
         "a failed clone adds no saved target"
     );
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// The token the stub `gh` hands the harness, and the value a clean clone
+/// never repeats anywhere it could be read back.
+const CLONE_TOKEN: &str = "ghs_discover2220token";
+/// The header the credentialed attempt presents, as git receives it.
+const CLONE_HEADER: &str = "AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46Z2hzX2Rpc2NvdmVyMjIyMHRva2Vu";
+
+/// A stub `gh` that answers the status, token, and permission probes the
+/// harness's own GitHub resolution makes. `token: None` is a machine with no
+/// authenticated account. It records every invocation, so a test can prove a
+/// path resolved no credential at all.
+fn write_gh_stub(directory: &Path, token: Option<&str>, calls: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::create_dir_all(directory).expect("the stub gh directory");
+    let status = if token.is_some() {
+        r#"{"hosts":{"github.com":[{"login":"octo","active":true,"state":"success","error":""}]}}"#
+    } else {
+        r#"{"hosts":{}}"#
+    };
+    let reply = match token {
+        Some(token) => format!("printf '%s\\n' '{token}'\nexit 0"),
+        None => "exit 1".to_string(),
+    };
+    let api = r#"{"admin":false,"maintain":false,"push":true,"triage":false,"pull":true}"#;
+    let script = r#"#!/bin/sh
+printf '%s\n' "$*" >> '{calls}'
+if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+  printf '%s\n' '{status}'
+  exit 0
+fi
+if [ "$1" = "auth" ] && [ "$2" = "token" ]; then
+  {reply}
+fi
+if [ "$1" = "api" ]; then
+  printf '%s\n' '{api}'
+  exit 0
+fi
+printf 'unexpected gh invocation: %s\n' "$*" >&2
+exit 1
+"#
+    .replace("{calls}", &calls.display().to_string())
+    .replace("{status}", status)
+    .replace("{reply}", &reply)
+    .replace("{api}", api);
+    let path = directory.join("gh");
+    std::fs::write(&path, script).expect("the stub gh script");
+    let mut permissions = std::fs::metadata(&path)
+        .expect("the stub gh metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&path, permissions).expect("an executable stub");
+    path
+}
+
+/// The clone's credential context over the stub `gh` alone: no environment
+/// token is left for the resolution to prefer.
+fn gh_credential_context(directory: &Path) -> devboard::discover_mode::CloneCredentialContext {
+    let mut environment: HashMap<String, String> = std::env::vars().collect();
+    let _ = environment.remove("GH_TOKEN");
+    let _ = environment.remove("GITHUB_TOKEN");
+    environment.insert(
+        "PATH".to_string(),
+        format!(
+            "{}:{}",
+            directory.display(),
+            std::env::var("PATH").unwrap_or_default()
+        ),
+    );
+    devboard::discover_mode::CloneCredentialContext {
+        exec: devboard::forge::default_exec(),
+        environment,
+    }
+}
+
+fn recorded_requests() -> Arc<Mutex<Vec<devboard::discover_mode::CloneRequest>>> {
+    Arc::new(Mutex::new(Vec::new()))
+}
+
+fn presents_credential(request: &devboard::discover_mode::CloneRequest) -> bool {
+    request.env.contains_key("GIT_CONFIG_COUNT")
+}
+
+/// The checkout a private clone produces once its credential is presented, with
+/// the origin a real clone writes: the bare repository URL from argv.
+fn credentialed_checkout(request: &devboard::discover_mode::CloneRequest) {
+    let checkout = request
+        .cwd
+        .join(request.argv.last().cloned().unwrap_or_default());
+    clone_checkout(&checkout);
+    let url = request.argv[request.argv.len() - 2].clone();
+    git(&checkout, &["remote", "add", "origin", &url]);
+}
+
+/// A clone runner for a private target: the anonymous attempt is refused for
+/// want of a credential and the credentialed one produces the checkout.
+fn private_clone_runner(
+    clones: &Arc<Mutex<Vec<devboard::discover_mode::CloneRequest>>>,
+) -> devboard::discover_mode::CloneRunner {
+    let recorded = Arc::clone(clones);
+    Arc::new(move |request| -> devboard::discover_mode::CloneFuture {
+        recorded.lock().unwrap().push(request.clone());
+        let credentialed = presents_credential(&request);
+        Box::pin(async move {
+            if !credentialed {
+                return devboard::discover_mode::CloneResult {
+                        code: 128,
+                        stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+                            .to_string(),
+                        timed_out: false,
+                    };
+            }
+            credentialed_checkout(&request);
+            devboard::discover_mode::CloneResult {
+                code: 0,
+                stderr: String::new(),
+                timed_out: false,
+            }
+        })
+    })
+}
+
+/// A private save clones anonymously first, then once with the identity the
+/// harness's GitHub resolution selects; the token reaches neither argv nor any
+/// file, and the saved target is active.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_private_save_clones_with_the_resolved_gh_identity() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("clone-credential-save");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let calls = scratch.path().join("gh-calls.log");
+    let gh_dir = scratch.path().join("gh-bin");
+    write_gh_stub(&gh_dir, Some(CLONE_TOKEN), &calls);
+    devboard::discover_mode::set_clone_credential_context(Some(gh_credential_context(&gh_dir)));
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let clones = recorded_requests();
+    devboard::discover_mode::set_clone_runner(Some(private_clone_runner(&clones)));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/private".to_string(),
+        },
+    )
+    .await;
+    let saved = frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/private")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    assert!(by_type(&saved, "discoverError").is_empty(), "{saved:?}");
+
+    let requests = clones.lock().unwrap().clone();
+    assert_eq!(
+        requests.len(),
+        2,
+        "one anonymous attempt, then one credential"
+    );
+    let anonymous = &requests[0];
+    let credentialed = &requests[1];
+    assert!(!presents_credential(anonymous), "{anonymous:?}");
+    assert!(presents_credential(credentialed), "{credentialed:?}");
+    assert_eq!(anonymous.argv, credentialed.argv);
+    let url = "https://github.com/acme/private";
+    assert!(
+        credentialed.argv.iter().any(|part| part == url),
+        "argv names the repository URL alone: {credentialed:?}"
+    );
+    for part in &credentialed.argv {
+        assert!(!part.contains(CLONE_TOKEN), "no argv carries the token");
+        assert!(
+            !part.contains("AUTHORIZATION"),
+            "no argv carries the header"
+        );
+    }
+    assert_eq!(
+        credentialed.env.get("GIT_CONFIG_KEY_0").map(String::as_str),
+        Some("http.https://github.com/.extraheader")
+    );
+    assert_eq!(
+        credentialed
+            .env
+            .get("GIT_CONFIG_VALUE_0")
+            .map(String::as_str),
+        Some(CLONE_HEADER)
+    );
+    assert_eq!(
+        credentialed.env.get("GIT_CONFIG_KEY_1").map(String::as_str),
+        Some("credential.helper")
+    );
+    assert_eq!(
+        credentialed
+            .env
+            .get("GIT_CONFIG_VALUE_1")
+            .map(String::as_str),
+        Some("")
+    );
+    let gh_calls = std::fs::read_to_string(&calls).expect("the stub gh was asked");
+    assert!(gh_calls.contains("auth status"), "{gh_calls}");
+    assert!(gh_calls.contains("auth token"), "{gh_calls}");
+
+    let record = std::fs::read_to_string(state.join("discover-remote/acme~private/project.json"))
+        .expect("the saved target record");
+    assert!(record.contains(url), "{record}");
+    let frames = format!("{saved:?}");
+    for artifact in [&record, &frames] {
+        assert!(!artifact.contains(CLONE_TOKEN), "no token in {artifact}");
+        assert!(
+            !artifact.contains("AUTHORIZATION"),
+            "no header in {artifact}"
+        );
+    }
+    let journal = std::fs::read_to_string(devboard::journal::journal_file(&state, &repo))
+        .expect("the journal");
+    assert!(!journal.contains(CLONE_TOKEN), "no token in the journal");
+    assert!(
+        !journal.contains("AUTHORIZATION"),
+        "no header in the journal"
+    );
+
+    app.command(&conn, Command::GetDiscover).await;
+    let after = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&after);
+    assert_eq!(payload["target"]["url"], json!(url));
+    assert_eq!(payload["target"]["kind"], json!("remote"));
+    assert_eq!(payload["retained"].as_array().unwrap().len(), 1);
+    devboard::discover_mode::set_clone_credential_context(None);
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// A run on the saved private target clones with the same resolved identity,
+/// so every mode starts instead of failing at the clone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_private_run_clones_with_the_resolved_gh_identity() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("clone-credential-run");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    provider(&state);
+    std::env::set_var("DEVBOARD_OPENCODE_GO_USAGE_BASE_URL", "http://127.0.0.1:1");
+    let calls = scratch.path().join("gh-calls.log");
+    let gh_dir = scratch.path().join("gh-bin");
+    write_gh_stub(&gh_dir, Some(CLONE_TOKEN), &calls);
+    devboard::discover_mode::set_clone_credential_context(Some(gh_credential_context(&gh_dir)));
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let clones = recorded_requests();
+    devboard::discover_mode::set_clone_runner(Some(private_clone_runner(&clones)));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/private".to_string(),
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/private")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: Some(json!("discover-pr-style")),
+            count: None,
+        },
+    )
+    .await;
+    let frames = frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        Duration::from_secs(120),
+    )
+    .await;
+    assert!(by_type(&frames, "discoverError").is_empty(), "{frames:?}");
+    assert_eq!(
+        by_type(&frames, "discoverStopped")[0]["completed"],
+        json!(true)
+    );
+    assert_eq!(by_type(&frames, "discoverStarted").len(), 1);
+
+    let requests = clones.lock().unwrap().clone();
+    assert_eq!(
+        requests.len(),
+        4,
+        "the save and the run each try anonymously, then with the credential"
+    );
+    let order: Vec<bool> = requests.iter().map(presents_credential).collect();
+    assert_eq!(order, vec![false, true, false, true], "{order:?}");
+    assert_eq!(requests[0].argv, requests[1].argv);
+    assert_eq!(requests[2].argv, requests[3].argv);
+    assert_eq!(
+        requests[3]
+            .env
+            .get("GIT_CONFIG_VALUE_0")
+            .map(String::as_str),
+        Some(CLONE_HEADER)
+    );
+
+    let target = state.join("discover-remote/acme~private");
+    assert!(
+        target.join(".omp/discover/pr-style.json").is_file(),
+        "the run reached its publication"
+    );
+    app.command(&conn, Command::GetDiscover).await;
+    let read = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&read);
+    assert_eq!(
+        payload["target"]["url"],
+        json!("https://github.com/acme/private")
+    );
+    assert!(payload["prStyle"].is_object(), "{payload:?}");
+    devboard::discover_mode::set_clone_credential_context(None);
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// A public target and a refused URL resolve nothing: the successful anonymous
+/// clone is the whole attempt, and `gh` is never run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_public_save_stays_anonymous_and_a_refused_url_resolves_nothing() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("clone-anonymous");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let calls = scratch.path().join("gh-calls.log");
+    let gh_dir = scratch.path().join("gh-bin");
+    write_gh_stub(&gh_dir, Some(CLONE_TOKEN), &calls);
+    devboard::discover_mode::set_clone_credential_context(Some(gh_credential_context(&gh_dir)));
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let clones = recorded_requests();
+    let recorded = Arc::clone(&clones);
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        move |request| -> devboard::discover_mode::CloneFuture {
+            recorded.lock().unwrap().push(request.clone());
+            Box::pin(async move {
+                credentialed_checkout(&request);
+                devboard::discover_mode::CloneResult {
+                    code: 0,
+                    stderr: String::new(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://gitlab.com/acme/repo".to_string(),
+        },
+    )
+    .await;
+    let refused = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    assert_eq!(refused["type"], json!("discoverError"));
+    assert_eq!(
+        clones.lock().unwrap().len(),
+        0,
+        "a refused URL never clones"
+    );
+    assert!(
+        !calls.exists(),
+        "a refused URL resolves no credential: {:?}",
+        std::fs::read_to_string(&calls).ok()
+    );
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/public".to_string(),
+        },
+    )
+    .await;
+    let saved = frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/public")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    assert!(by_type(&saved, "discoverError").is_empty(), "{saved:?}");
+    let requests = clones.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1, "the public clone succeeds anonymously");
+    assert!(!presents_credential(&requests[0]), "{:?}", requests[0]);
+    assert!(
+        !calls.exists(),
+        "an anonymous success resolves no credential: {:?}",
+        std::fs::read_to_string(&calls).ok()
+    );
+    devboard::discover_mode::set_clone_credential_context(None);
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// With no account the resolution can use, a public target still clones and a
+/// private one fails once, with the existing concrete line, leaving the scope
+/// and the saved list untouched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_private_clone_without_an_identity_fails_once_and_keeps_the_scope() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("clone-no-identity");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let calls = scratch.path().join("gh-calls.log");
+    let gh_dir = scratch.path().join("gh-bin");
+    write_gh_stub(&gh_dir, None, &calls);
+    devboard::discover_mode::set_clone_credential_context(Some(gh_credential_context(&gh_dir)));
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&attempts);
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        move |request| -> devboard::discover_mode::CloneFuture {
+            recorded.lock().unwrap().push(request.clone());
+            let public = request.argv.iter().any(|part| part.ends_with("/public"));
+            Box::pin(async move {
+                if public {
+                    credentialed_checkout(&request);
+                    return devboard::discover_mode::CloneResult {
+                        code: 0,
+                        stderr: String::new(),
+                        timed_out: false,
+                    };
+                }
+                devboard::discover_mode::CloneResult {
+                    code: 128,
+                    stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+                        .to_string(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/public".to_string(),
+        },
+    )
+    .await;
+    let saved = frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/public")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    assert!(by_type(&saved, "discoverError").is_empty(), "{saved:?}");
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/private".to_string(),
+        },
+    )
+    .await;
+    let failed = frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverError")
+                && frame["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("The repository clone failed")
+        },
+        Duration::from_secs(30),
+    )
+    .await;
+    let errors = by_type(&failed, "discoverError");
+    assert_eq!(errors.len(), 1, "{failed:?}");
+    let message = errors[0]["message"].as_str().unwrap_or("");
+    assert!(message.contains("could not read Username"), "{errors:?}");
+    assert!(message.contains("git exited with status 128"), "{errors:?}");
+    assert_eq!(
+        attempts.lock().unwrap().len(),
+        2,
+        "the public target clones once and the private one fails once"
+    );
+
+    app.command(&conn, Command::GetDiscover).await;
+    let after = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&after);
+    assert_eq!(
+        payload["target"]["url"],
+        json!("https://github.com/acme/public"),
+        "a failed save leaves the previous scope active"
+    );
+    assert_eq!(payload["retained"].as_array().unwrap().len(), 1);
+    devboard::discover_mode::set_clone_credential_context(None);
+    devboard::discover_mode::set_clone_runner(None);
+}
+
+/// The credentialed attempt is the last one: a private clone that fails with a
+/// credential reports that failure once and never retries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_credentialed_clone_is_not_retried() {
+    let _clone_guard = CLONE_LOCK.lock().await;
+    let scratch = Scratch::new("clone-credential-failed");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    let calls = scratch.path().join("gh-calls.log");
+    let gh_dir = scratch.path().join("gh-bin");
+    write_gh_stub(&gh_dir, Some(CLONE_TOKEN), &calls);
+    devboard::discover_mode::set_clone_credential_context(Some(gh_credential_context(&gh_dir)));
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&attempts);
+    devboard::discover_mode::set_clone_runner(Some(Arc::new(
+        move |request| -> devboard::discover_mode::CloneFuture {
+            recorded.lock().unwrap().push(request.clone());
+            Box::pin(async move {
+                devboard::discover_mode::CloneResult {
+                    code: 128,
+                    stderr: "fatal: Authentication failed for 'https://github.com/acme/private/'"
+                        .to_string(),
+                    timed_out: false,
+                }
+            })
+        },
+    )));
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/private".to_string(),
+        },
+    )
+    .await;
+    let failed = frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverError")
+                && frame["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("The repository clone failed")
+        },
+        Duration::from_secs(30),
+    )
+    .await;
+    let errors = by_type(&failed, "discoverError");
+    assert_eq!(errors.len(), 1, "{failed:?}");
+    assert!(
+        errors[0]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("git exited with status 128"),
+        "{errors:?}"
+    );
+    let requests = attempts.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2, "exactly one credentialed attempt");
+    assert!(!presents_credential(&requests[0]));
+    assert!(presents_credential(&requests[1]));
+    for request in &requests {
+        assert!(!request.argv.iter().any(|part| part.contains(CLONE_TOKEN)));
+    }
+    devboard::discover_mode::set_clone_credential_context(None);
     devboard::discover_mode::set_clone_runner(None);
 }
 

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -2914,6 +2915,31 @@ fn clone_runner() -> CloneRunner {
     Arc::clone(&DEFAULT)
 }
 
+/// The command seam and base environment the clone's credential resolution
+/// reads; a test supplies both so no real `gh` and no real account is needed.
+#[derive(Clone)]
+pub struct CloneCredentialContext {
+    pub exec: crate::forge::Exec,
+    pub environment: crate::forge::Environment,
+}
+
+static CLONE_CREDENTIAL_CONTEXT: Mutex<Option<CloneCredentialContext>> = Mutex::new(None);
+
+/// Replaces the clone credential context process-wide; tests inject one here.
+pub fn set_clone_credential_context(context: Option<CloneCredentialContext>) {
+    *lock(&CLONE_CREDENTIAL_CONTEXT) = context;
+}
+
+fn clone_credential_context() -> CloneCredentialContext {
+    if let Some(context) = lock(&CLONE_CREDENTIAL_CONTEXT).clone() {
+        return context;
+    }
+    CloneCredentialContext {
+        exec: crate::forge::default_exec(),
+        environment: crate::forge::process_environment(),
+    }
+}
+
 fn spawn_clone(request: CloneRequest) -> CloneFuture {
     Box::pin(async move {
         let mut command = tokio::process::Command::new(&request.argv[0]);
@@ -3323,23 +3349,168 @@ fn clone_environment() -> HashMap<String, String> {
     env
 }
 
+/// The staging directory one clone attempt writes before it is committed.
+pub fn remote_staging_directory(scratch_root: &Path, run_id: &str) -> PathBuf {
+    scratch_root.join(format!(".staging-{run_id}"))
+}
+
+fn clone_argv(url: &str, run_id: &str) -> Vec<String> {
+    vec![
+        "git".to_string(),
+        "clone".to_string(),
+        "--depth".to_string(),
+        "1".to_string(),
+        "--single-branch".to_string(),
+        "--no-tags".to_string(),
+        "--".to_string(),
+        url.to_string(),
+        format!(".staging-{run_id}"),
+    ]
+}
+
 pub fn remote_clone_request(url: &str, scratch_root: &Path, run_id: &str) -> CloneRequest {
     CloneRequest {
-        argv: vec![
-            "git".to_string(),
-            "clone".to_string(),
-            "--depth".to_string(),
-            "1".to_string(),
-            "--single-branch".to_string(),
-            "--no-tags".to_string(),
-            "--".to_string(),
-            url.to_string(),
-            format!(".staging-{run_id}"),
-        ],
+        argv: clone_argv(url, run_id),
         cwd: scratch_root.to_path_buf(),
         env: clone_environment(),
         timeout_ms: REMOTE_CLONE_TIMEOUT_MS,
     }
+}
+
+/// The header git presents for one resolved GitHub credential. The token
+/// reaches neither argv nor the remote URL, and git keeps the header out of
+/// every file it writes.
+fn github_credential_header(token: &str) -> String {
+    let basic = base64::engine::general_purpose::STANDARD
+        .encode(format!("x-access-token:{token}").as_bytes());
+    format!("AUTHORIZATION: basic {basic}")
+}
+
+/// The anonymous environment plus the resolved credential, handed to git as
+/// command-line config: argv stays clean, no file holds the header, and the
+/// emptier helper list keeps an ambient helper from presenting another token.
+fn credentialed_environment(
+    mut env: HashMap<String, String>,
+    token: &str,
+) -> HashMap<String, String> {
+    let start = env
+        .get("GIT_CONFIG_COUNT")
+        .and_then(|count| count.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    let entries = [
+        (
+            "http.https://github.com/.extraheader".to_string(),
+            github_credential_header(token),
+        ),
+        ("credential.helper".to_string(), String::new()),
+    ];
+    for (offset, (key, value)) in entries.into_iter().enumerate() {
+        env.insert(format!("GIT_CONFIG_KEY_{}", start + offset), key);
+        env.insert(format!("GIT_CONFIG_VALUE_{}", start + offset), value);
+    }
+    env.insert("GIT_CONFIG_COUNT".to_string(), (start + 2).to_string());
+    env
+}
+
+/// The one clone attempt a resolved credential makes for a target that
+/// refused the anonymous attempt.
+pub fn remote_credential_request(
+    url: &str,
+    scratch_root: &Path,
+    run_id: &str,
+    token: &str,
+) -> CloneRequest {
+    CloneRequest {
+        argv: clone_argv(url, run_id),
+        cwd: scratch_root.to_path_buf(),
+        env: credentialed_environment(clone_environment(), token),
+        timeout_ms: REMOTE_CLONE_TIMEOUT_MS,
+    }
+}
+
+/// Whether git's diagnostic names a credential the remote would accept, the
+/// one cause a resolved identity can answer. A plain network failure, a missing
+/// repository, and a timeout are never answered with a token.
+fn clone_authentication_refused(stderr: &str) -> bool {
+    const SIGNATURES: [&str; 8] = [
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "terminal prompts disabled",
+        "permission denied",
+        "invalid username or password",
+        "http 401",
+        "http 403",
+    ];
+    let lower = stderr.to_ascii_lowercase();
+    SIGNATURES.iter().any(|signature| lower.contains(signature))
+}
+
+fn clone_timeout_seconds(request: &CloneRequest) -> i64 {
+    request.timeout_ms.div_ceil(1000) as i64
+}
+
+/// One target's clone, in the order the remote decides: an anonymous attempt
+/// first, then exactly one attempt with the harness's resolved GitHub identity
+/// when the anonymous one was refused for want of a credential.
+enum CloneOutcome {
+    Cloned,
+    TimedOut(i64),
+    Failed { reason: String, code: i32 },
+}
+
+async fn clone_credential(repo_dir: &Path, project: &str) -> Option<String> {
+    let context = clone_credential_context();
+    crate::forge::github_repository_token(&context.exec, &context.environment, repo_dir, project)
+        .await
+}
+
+async fn clone_target(
+    target: &RemoteRepository,
+    repo_dir: &Path,
+    remote_root: &Path,
+    run_id: &str,
+) -> CloneOutcome {
+    let runner = clone_runner();
+    let anonymous = remote_clone_request(&target.url, remote_root, run_id);
+    let result = runner(anonymous.clone()).await;
+    if result.timed_out {
+        return CloneOutcome::TimedOut(clone_timeout_seconds(&anonymous));
+    }
+    if result.code == 0 {
+        return CloneOutcome::Cloned;
+    }
+    let refused = CloneOutcome::Failed {
+        reason: clone_failure_reason(&result.stderr),
+        code: result.code,
+    };
+    if !clone_authentication_refused(&result.stderr) {
+        return refused;
+    }
+    let project = format!("{}/{}", target.owner, target.repo);
+    let Some(token) = clone_credential(repo_dir, &project).await else {
+        return refused;
+    };
+    // A refused attempt can leave a partial staging tree, and git never clones
+    // into a directory that already exists.
+    let staging = remote_staging_directory(remote_root, run_id);
+    if let Err(error) = fs::remove_dir_all(&staging) {
+        if error.kind() != io::ErrorKind::NotFound {
+            return refused;
+        }
+    }
+    let credentialed = remote_credential_request(&target.url, remote_root, run_id, &token);
+    let result = runner(credentialed.clone()).await;
+    if result.timed_out {
+        return CloneOutcome::TimedOut(clone_timeout_seconds(&credentialed));
+    }
+    if result.code != 0 {
+        return CloneOutcome::Failed {
+            reason: clone_failure_reason(&result.stderr),
+            code: result.code,
+        };
+    }
+    CloneOutcome::Cloned
 }
 
 /// Startup hygiene: a run's checkout and staging never survive a restart.
@@ -8054,7 +8225,7 @@ async fn clone_remote_project(
 ) -> bool {
     let run_id = new_run_id();
     let remote_root = lock(&mode.state).remote_root.clone();
-    let staging = remote_root.join(format!(".staging-{run_id}"));
+    let staging = remote_staging_directory(&remote_root, &run_id);
     let staging_name = staging
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -8101,10 +8272,6 @@ async fn clone_remote_project(
         .write("lifecycle", "discover-remote-clone", None);
     push_state(app, mode);
 
-    let request = remote_clone_request(&target.url, &remote_root, &run_id);
-    let runner = clone_runner();
-    let result = runner(request.clone()).await;
-
     let clone_failed = |message: String| -> bool {
         fail_clone(
             app,
@@ -8116,18 +8283,19 @@ async fn clone_remote_project(
             message,
         )
     };
-    if result.timed_out {
-        let seconds = request.timeout_ms.div_ceil(1000) as i64;
-        return clone_failed(format!(
-            "The repository clone timed out after {seconds} seconds."
-        ));
-    }
-    if result.code != 0 {
-        return clone_failed(format!(
-            "The repository clone failed: {} (git exited with status {}).",
-            clone_failure_reason(&result.stderr),
-            result.code
-        ));
+    let repo_dir = app.config().repo_dir.clone();
+    match clone_target(target, &repo_dir, &remote_root, &run_id).await {
+        CloneOutcome::Cloned => {}
+        CloneOutcome::TimedOut(seconds) => {
+            return clone_failed(format!(
+                "The repository clone timed out after {seconds} seconds."
+            ));
+        }
+        CloneOutcome::Failed { reason, code } => {
+            return clone_failed(format!(
+                "The repository clone failed: {reason} (git exited with status {code})."
+            ));
+        }
     }
     if !staging.is_dir() {
         return clone_failed("The repository clone produced no readable directory.".to_string());
@@ -8560,7 +8728,7 @@ async fn save_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url
         return;
     }
     let run_id = new_run_id();
-    let staging = remote_root.join(format!(".staging-{run_id}"));
+    let staging = remote_staging_directory(&remote_root, &run_id);
     let staging_name = staging
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -8600,36 +8768,32 @@ async fn save_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url
         .write("lifecycle", "discover-remote-save", None);
     push_state(app, mode);
 
-    let request = remote_clone_request(&parsed.url, &remote_root, &run_id);
-    let result = clone_runner()(request.clone()).await;
-    if result.timed_out {
-        let seconds = request.timeout_ms.div_ceil(1000) as i64;
-        fail_clone(
-            app,
-            mode,
-            Some(conn),
-            &remote_root,
-            &staging,
-            &staging_name,
-            format!("The repository clone timed out after {seconds} seconds."),
-        );
-        return;
-    }
-    if result.code != 0 {
-        fail_clone(
-            app,
-            mode,
-            Some(conn),
-            &remote_root,
-            &staging,
-            &staging_name,
-            format!(
-                "The repository clone failed: {} (git exited with status {}).",
-                clone_failure_reason(&result.stderr),
-                result.code
-            ),
-        );
-        return;
+    match clone_target(&parsed, &repo_dir, &remote_root, &run_id).await {
+        CloneOutcome::Cloned => {}
+        CloneOutcome::TimedOut(seconds) => {
+            fail_clone(
+                app,
+                mode,
+                Some(conn),
+                &remote_root,
+                &staging,
+                &staging_name,
+                format!("The repository clone timed out after {seconds} seconds."),
+            );
+            return;
+        }
+        CloneOutcome::Failed { reason, code } => {
+            fail_clone(
+                app,
+                mode,
+                Some(conn),
+                &remote_root,
+                &staging,
+                &staging_name,
+                format!("The repository clone failed: {reason} (git exited with status {code})."),
+            );
+            return;
+        }
     }
     if !staging.is_dir() {
         fail_clone(
