@@ -387,8 +387,12 @@ fn contains_absolute_host_path(text: &str) -> bool {
         Regex::new(r#"(?:^|[\s"'(=:])/(?:home|Users|etc|var|tmp|opt|usr|root|private)/[^\s]*"#)
             .expect("a host path")
     });
-    static DRIVE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"[A-Za-z]:[\\/]").expect("a drive path"));
+    // A drive path starts a token: `C:\` after prose or punctuation. A letter
+    // that continues a word is a URL scheme, and `https://` carries the same
+    // `s:/` this pattern would otherwise read as `C:/`.
+    static DRIVE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?:^|[^A-Za-z0-9+./-])[A-Za-z]:[\\/]").expect("a drive path")
+    });
     static UNC: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?:^|[\s"'(=:])\\\\[^\s]+"#).expect("a UNC path"));
     let host = &*HOST_PATH;
@@ -7876,6 +7880,23 @@ async fn run_agent(
     // The peer's MCP server judges a staged skill against this agent's owned
     // set, so it needs the identity before its first tool call.
     environment.insert(DISCOVER_AGENT_ENV.to_string(), descriptor.id.to_string());
+    // A remote run stages inside its clone, so every staging tool must resolve
+    // its root there while the harness and its binary stay the dashboard's.
+    environment.insert(
+        "REPO_DIR".to_string(),
+        target.root.to_string_lossy().into_owned(),
+    );
+    let harness = crate::version::running_harness_dir();
+    environment.insert(
+        "DEVBOARD_HARNESS_DIR".to_string(),
+        harness.to_string_lossy().into_owned(),
+    );
+    environment.insert(
+        "DEVBOARD_BIN".to_string(),
+        crate::relaunch::own_program()
+            .to_string_lossy()
+            .into_owned(),
+    );
     if !still_current(mode, &run_id, request) {
         return false;
     }
@@ -9768,6 +9789,76 @@ mod skill_frontmatter_read_tests {
             Some(format!(
                 "{NAME}: must start with YAML frontmatter, so Discover will not replace it"
             ))
+        );
+    }
+}
+
+#[cfg(test)]
+mod host_path_guard_tests {
+    use super::*;
+
+    /// Forge links are ordinary Markdown: no URL scheme is a drive path, even
+    /// though `https://` carries an `s:/` on its way to the host name.
+    #[test]
+    fn urls_are_not_absolute_host_paths() {
+        for text in [
+            "See https://github.com/acme/repo/pull/12 for the change.",
+            "| [#12](https://github.com/acme/repo/pull/12) | feat: one behavior |",
+            "Link form: [AB#7](http://dev.azure.com/acme/_workitems/edit/7)",
+            "Read https://gitlab.example.test/group/repo/-/merge_requests/3.",
+        ] {
+            assert!(
+                !contains_absolute_host_path(text),
+                "{text} carries a URL, not a host path"
+            );
+        }
+    }
+
+    #[test]
+    fn absolute_host_paths_are_still_refused() {
+        for text in [
+            "Copied from C:\\Users\\me\\repo",
+            "Open C:/Users/me/repo",
+            "The checkout is /home/me/repo",
+            "See \\\\server\\share\\repo",
+        ] {
+            assert!(contains_absolute_host_path(text), "{text} is a host path");
+        }
+    }
+
+    /// The analyzer's body quotes merged pull requests as Markdown links in
+    /// authored prose, so the prose skill guard must accept it unchanged.
+    #[test]
+    fn a_prose_skill_carries_urls_but_no_host_paths() {
+        let description = "Author or review a pull request in acme/repo.";
+        let accepted = discover_skill_text(
+            "pr-style-profile",
+            description,
+            "# Pull request style profile\n\n\
+             | [#12](https://github.com/acme/repo/pull/12) | feat: one behavior |\n\n\
+             ## Sample\n\nThe forge is https://github.com/acme/repo.\n",
+        );
+        validate_prose_skill_text(
+            "pr-style-profile",
+            &accepted,
+            "skills/pr-style-profile/SKILL.md",
+        )
+        .expect("a forge URL is not an absolute host path");
+
+        let refused = discover_skill_text(
+            "pr-style-profile",
+            description,
+            "# Pull request style profile\n\nCopied from C:\\Users\\me\\repo.\n",
+        );
+        assert_eq!(
+            validate_prose_skill_text(
+                "pr-style-profile",
+                &refused,
+                "skills/pr-style-profile/SKILL.md",
+            )
+            .map(|_| ())
+            .expect_err("a drive path is a host path"),
+            "skills/pr-style-profile/SKILL.md: must not carry an absolute host path"
         );
     }
 }

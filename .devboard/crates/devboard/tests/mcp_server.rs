@@ -2017,3 +2017,73 @@ async fn a_recorded_checkpoint_writes_its_file_count_as_an_integer() {
         assert!(text.contains("files"), "id {id} names the field: {text}");
     }
 }
+
+/// The PR Style tool stages the analyzer's own body. Forge links in its
+/// authored tables and provenance line are Markdown, not host paths, and the
+/// staging root follows the checkout the run serves.
+#[tokio::test]
+async fn a_pr_style_profile_with_forge_links_stages_under_its_checkout() {
+    let mut context = fixture("pr-style-links");
+    context.environment.insert(
+        devboard::discover_mode::DISCOVER_AGENT_ENV.to_string(),
+        "discover-pr-style".to_string(),
+    );
+    let staging = context
+        .repo_dir
+        .join(".omp")
+        .join("discover")
+        .join("staging")
+        .join("run-1");
+    std::fs::create_dir_all(&staging).expect("the staging directory");
+    let body = "# Pull request style profile\n\n\
+                | [#12](https://github.com/acme/repo/pull/12) | feat: one behavior |\n\
+                | [#11](https://gitlab.example.test/acme/repo/-/merge_requests/11) | fix: two |\n\n\
+                ## Sample\n\nThe forge is https://github.com/acme/repo.\n";
+    let profile = json!({
+        "description": "Author or review a pull request in acme/repo.",
+        "body": body,
+        "facts": {"sample": {}, "window": Value::Null, "size": {}, "title": {},
+                  "description": {}, "branch": {}, "exemplars": []},
+    });
+    let stage = |id: i64, profile: &Value| {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": {
+                "name": "discover_pr_style_stage",
+                "arguments": {"stagingDir": "run-1", "profile": profile},
+            }
+        })
+    };
+    let frames = drive(&context, &[stage(120, &profile)]).await;
+    let staged = tool_result(&frames, 120);
+    assert_eq!(staged["name"], "pr-style-profile");
+    let document: Value = serde_json::from_str(
+        &std::fs::read_to_string(staging.join("pr-style.json")).expect("the staged document"),
+    )
+    .expect("the staged document is JSON");
+    assert_eq!(document["body"], json!(body.trim()));
+    let skill = std::fs::read_to_string(staging.join("skills/pr-style-profile/SKILL.md"))
+        .expect("the staged skill");
+    assert!(
+        skill.contains("https://github.com/acme/repo/pull/12"),
+        "the analyzer body stages verbatim: {skill}"
+    );
+
+    let refused_profile = json!({
+        "description": "Author or review a pull request in acme/repo.",
+        "body": "# Pull request style profile\n\nCopied from C:\\Users\\me\\repo.\n",
+        "facts": {},
+    });
+    let frames = drive(&context, &[stage(121, &refused_profile)]).await;
+    let refused = reply(&frames, 121);
+    assert_eq!(refused["result"]["isError"], true);
+    let message = refused["result"]["content"][0]["text"]
+        .as_str()
+        .expect("tool text");
+    assert!(
+        message.contains("must not carry an absolute host path"),
+        "{message}"
+    );
+}
