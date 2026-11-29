@@ -406,9 +406,11 @@ truncates lines a streamed delta already applied.
 Each existing control moved into `data-testid="agent-activity-control"` keeps its test id, command,
 label, disabled conditions, title, and effect, and the page no longer renders a second copy:
 `agent-start`/`agent-stop` for background agents, `discover-start` and `discover-stop` on the
-Discover Overview, `discover-agent-start`/`discover-agent-stop` for a Discover agent card and for
-the Glossary and skill pages, which start and stop the agent that owns them, the Goal record
-`start`, and `start-flow-implementation`/`stop-flow-implementation` for the Flow overview. The
+Discover Overview, and `discover-agent-start`/`discover-agent-stop` for a Discover agent card and
+for the Glossary page, which start and stop the agent that owns them, the Goal record `start`, and
+`start-flow-implementation`/`stop-flow-implementation` for the Flow overview. A Discover skill page
+is a published artifact: it carries no start or re-run control, only `discover-agent-stop` while
+the agent that authors it runs, so re-running that agent stays on its own Discovery page. The
 Discover warnings page follows the seven-agent suite and carries no control. The Goal lane, the
 Issues focus tab, and a Flow conversation show no bar control. `create-flow-goal` remains a page
 action. Moving a control never adds a backend command or a per-agent Stop.
@@ -1753,14 +1755,15 @@ work is active, and the title names the reason. A start never happens on page lo
 switch, or page switch. A start requires no `GOAL.md`, no prepared skill, a clean tree, or a forge
 account; it is accepted on a host with a dirty tree and no goal document.
 
-The Glossary page and every skill page carry the same bar for the one agent that produced them:
-the Glossary Agent on the Glossary page, and the agent that owns the skill on its skill page. Their
-bar shows only that agent's run state, activity, and pending question, and its control starts or
-stops that one agent — never the seven-agent Run all. The warnings page follows the seven-agent
-suite and carries no start or stop control.
+The Glossary page carries the same bar for the Glossary Agent, and every skill page carries the bar
+for the agent that authored it. Their bar shows only that agent's run state, activity, and pending
+question. The Glossary page's control starts or stops that one agent, never the seven-agent Run
+all. A skill page is a published artifact, so it offers no start or re-run control; it carries only
+the stop for a live run of its agent, and re-running that agent stays on its own Discovery page.
+The warnings page follows the seven-agent suite and carries no start or stop control.
 
-**One at a time.** A card's Start, the Glossary page's control, and a skill page's control each
-send `discoverAgent { agent }`. The server starts exactly one ACP peer whose working directory is
+**One at a time.** A card's Start and the Glossary page's control each send
+`discoverAgent { agent }`. The server starts exactly one ACP peer whose working directory is
 the active target root, whose prompt is exactly `<that agent's command> <staging-dir>`, and whose
 staging directory is `<target>/.omp/discover/staging/<run-id>/`. No other agent starts. While any
 discovery agent or Run all is active, every other Start control is disabled with a title naming the

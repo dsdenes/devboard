@@ -264,7 +264,7 @@ test("the Run all suite paints the Overview bar running with its start time", as
   );
 });
 
-test("a PR Style skill page starts the PR Style agent only", async () => {
+test("a skill page is an artifact and offers no start or re-run", async () => {
   await show(
     {
       id: "pr-style-profile",
@@ -272,11 +272,14 @@ test("a PR Style skill page starts the PR Style agent only", async () => {
       resourceId: "pr-style-profile",
       title: "PR Style",
     },
-    payload(),
+    payload({ states: { "discover-pr-style": "succeeded" } }),
   );
   expect(bar().getAttribute("aria-label")).toBe("PR Style activity");
-  expect(controlTestId()).toBe("discover-agent-start");
-  expect(controlCommand()).toBe("discover.agent.start.discover-pr-style");
+  // The owning agent runs from its own Discovery page, not from its artifact.
+  expect(controlTestId()).toBe("none");
+  expect(
+    bar().querySelector('[data-command="discover.agent.start.discover-pr-style"]'),
+  ).toBeNull();
 });
 
 test("a skill page stops only its own running agent", async () => {
@@ -461,8 +464,7 @@ test("another agent's live run never marks the PR Style skill page", async () =>
   expect(bar().querySelector('[data-testid="agent-activity-last"]')?.textContent?.trim()).toBe(
     "No activity yet.",
   );
-  expect(controlTestId()).toBe("discover-agent-start");
-  expect(controlCommand()).toBe("discover.agent.start.discover-pr-style");
+  expect(controlTestId()).toBe("none");
 });
 
 test("an agent card keeps its own start control", async () => {

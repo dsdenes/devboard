@@ -523,65 +523,72 @@
     >
       {#snippet control()}
         {#if ownerAgent !== null}
-          <div class="discover-agent-controls">
-            {#if ownerAgent === "discover-pr-knowledge" && !agentRunActive}
-              <label class="discover-pr-count">
-                <span class="discover-pr-count__label">Pull requests</span>
-                <input
-                  class="discover-pr-count__input"
-                  type="text"
-                  inputmode="numeric"
-                  value={discover.prKnowledgeCount}
-                  aria-label="Pull requests to read; 0 reads all history"
-                  data-testid="discover-pr-knowledge-count"
-                  oninput={(event) => discover.setPrKnowledgeCount(event.currentTarget.value)}
-                />
-              </label>
-            {/if}
-            {#if agentRunActive}
-              <CommandButton
-                bare
-                type="button"
-                class="discover-run__stop"
-                label="Stop"
-                evidence={() => discover.active}
-                command={() => discover.stop()}
-                data-testid={agentStopTestId}
-                data-command="discover.stop"
-                title={agentStopTitle}
-              >
-                Stop
-              </CommandButton>
-            {:else}
-              <CommandButton
-                variant="default"
-                label={(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
-                busyLabel={(agentCard?.state ?? "idle") === "idle"
-                  ? "Starting…"
-                  : "Re-running…"}
-                evidence={() => discover.agent(ownerAgent)?.state}
-                scope={() => ownerAgent}
-                command={() => discover.startAgent(ownerAgent)}
-                data-command={`discover.agent.start.${ownerAgent}`}
-                data-testid="discover-agent-start"
-                disabled={discover.agentStartDisabled(ownerAgent)}
-                title={discover.agentStartTitle(ownerAgent)}
-              >
-                {(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
-              </CommandButton>
-            {/if}
-            {#if ownerAgent === "discover-pr-knowledge" &&
-              !agentRunActive &&
-              discover.prKnowledgeCountError !== null}
-              <span
-                class="discover-pr-count__error"
-                role="alert"
-                data-testid="discover-pr-knowledge-count-error"
-              >
-                {discover.prKnowledgeCountError}
-              </span>
-            {/if}
-          </div>
+          <!--
+            A skill page is a published artifact, not a place to run its agent:
+            the agent that owns it starts from its own Discovery page. Only a
+            live run keeps a control here, so the operator can still stop it.
+          -->
+          {#if agentRunActive || tab.kind !== "skill"}
+            <div class="discover-agent-controls">
+              {#if ownerAgent === "discover-pr-knowledge" && !agentRunActive}
+                <label class="discover-pr-count">
+                  <span class="discover-pr-count__label">Pull requests</span>
+                  <input
+                    class="discover-pr-count__input"
+                    type="text"
+                    inputmode="numeric"
+                    value={discover.prKnowledgeCount}
+                    aria-label="Pull requests to read; 0 reads all history"
+                    data-testid="discover-pr-knowledge-count"
+                    oninput={(event) => discover.setPrKnowledgeCount(event.currentTarget.value)}
+                  />
+                </label>
+              {/if}
+              {#if agentRunActive}
+                <CommandButton
+                  bare
+                  type="button"
+                  class="discover-run__stop"
+                  label="Stop"
+                  evidence={() => discover.active}
+                  command={() => discover.stop()}
+                  data-testid={agentStopTestId}
+                  data-command="discover.stop"
+                  title={agentStopTitle}
+                >
+                  Stop
+                </CommandButton>
+              {:else if tab.kind !== "skill"}
+                <CommandButton
+                  variant="default"
+                  label={(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
+                  busyLabel={(agentCard?.state ?? "idle") === "idle"
+                    ? "Starting…"
+                    : "Re-running…"}
+                  evidence={() => discover.agent(ownerAgent)?.state}
+                  scope={() => ownerAgent}
+                  command={() => discover.startAgent(ownerAgent)}
+                  data-command={`discover.agent.start.${ownerAgent}`}
+                  data-testid="discover-agent-start"
+                  disabled={discover.agentStartDisabled(ownerAgent)}
+                  title={discover.agentStartTitle(ownerAgent)}
+                >
+                  {(agentCard?.state ?? "idle") === "idle" ? "Start" : "Re-run"}
+                </CommandButton>
+              {/if}
+              {#if ownerAgent === "discover-pr-knowledge" &&
+                !agentRunActive &&
+                discover.prKnowledgeCountError !== null}
+                <span
+                  class="discover-pr-count__error"
+                  role="alert"
+                  data-testid="discover-pr-knowledge-count-error"
+                >
+                  {discover.prKnowledgeCountError}
+                </span>
+              {/if}
+            </div>
+          {/if}
         {:else if tab.kind === "overview"}
           {#if discover.runningAll}
             <CommandButton
