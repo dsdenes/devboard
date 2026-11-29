@@ -201,3 +201,64 @@
   OpenUI catalog, and Storybook stories are untouched; `designmd` research was not required because
   no design-system artifact was mutated.
 - Verdict: pass.
+
+## PR Style page revision (issue #2225)
+
+- Element: `#workspace-discover > div.mode-body.discover-body > div.scroll-column.discover-page` on
+  the PR Style page (`data-testid="discover-panel"`, `data-tab="pr-style"`). Information and
+  structure decisions: `pr-style-revision.md`.
+- Branch: `issue-2225`, cut from `origin/main` at `1d9c2af4`.
+- Environment limit: the `verification_run` MCP tool answered
+  `Error: {"error": "No such file or directory (os error 2)"}` for
+  `{"check": "typecheck", "worktree": "issue-2225"}` — the dashboard process has no `bun` on its
+  `PATH`. Every check ran with the repository's own binary, `.devboard/.tmp/bun/bin/bun`, from
+  `.devboard` in the worktree.
+- Commands run (each its own invocation, from `.devboard` in the worktree):
+  - `bun install --frozen-lockfile` — 206 packages;
+  - `bun run check` — `0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS`;
+  - `bun run build` — client bundle rebuilt and embedded into `crates/devboard/assets`;
+  - `bun run test:client` — 876 pass, 0 fail, 117 files;
+  - `bun test client/lib/components/DiscoverPrStyle.test.ts` — 3 pass, 0 fail.
+- Validation dashboard: the released binary (1.66.1) served the worktree `dist` on port 8137 with
+  `REPO_DIR`, `ADRS_DIR`, `GOAL_FILE`, and `STATE_DIR` pointing at a fixture host under
+  `.devboard/.tmp/validation/host-2225/`. The fixture carried a 100-request profile shaped like the
+  captured one (88 primary, 12 automation, 640-line p90 ceiling, `fix` dominant, three exemplars),
+  a manifest naming `prStyle`, a `GOAL.md`, and an initialized git repository.
+- Measurements, 2101×1017 (1× device scale):
+  - shipped: six 1704px panels stacked with 0px between them, page scroll 1451px for a 933px
+    client, each distribution one 11.5px mono sentence in a 104px label + 1500px value grid;
+  - redesigned: sheet capped at 1440px (420px rail, 24px gap, 996px content), 12px between cards,
+    distribution track 978px, size and type bars at 136px label / 96px value tracks, page scroll
+    1468px for an 860px client;
+  - before 2101×1017 dark — `before-2225-pr-style-2101-dark.png`;
+  - after 2101×1017 dark — `after-2225-pr-style-2101-dark.png`;
+  - after 2101×1017 light — `after-2225-pr-style-2101-light.png`;
+  - after scrolled to the exemplars — `after-2225-pr-style-bottom-2101-light.png`;
+  - after 1024×720 dark, single column — `after-2225-pr-style-1024-dark.png`;
+  - after unpublished state — `after-2225-pr-style-empty.png`;
+  - after degraded state — `after-2225-pr-style-degraded.png`.
+- Distribution scale: the first browser run scaled the track to `max`, which compressed a
+  18–260 p25–p75 band into 13% of a 978px track because max measured 1840. The track now scales to
+  p90 (640), so the same band occupies 38% and the median tick is legible; `max 1,840` remains in
+  the scale line. The base-revision screenshot records the shipped page, not this intermediate.
+- Spacing: `.discover-subblock:first-of-type` zeroed the margin before the Title panel's `Types`
+  block because the preceding facts list is a `dl`, not a `div`; the page scopes the subblock
+  margin to 12px and keeps 0 only for a true first child.
+- Measurements, 1024×720: page 631px wide, 1829px scroll for a 563px client, distribution track
+  609px, no horizontal overflow and no document overflow (`1024/1024`); the sheet stacks in DOM
+  order Sample, Branch, Size, Title, Description, Exemplars.
+- States exercised in the browser: published dark and light, 1024×720 single column, unpublished
+  (manifest without `prStyle`), degraded (forge token unavailable), and scrolled bottom. The
+  notification region's 56px clearance leaves the last exemplar 30px above its top edge.
+- Accessibility: the page keeps one `h1`, one `h2` per card, and one `h3` per subblock; every
+  `dl`/`dt`/`dd` fact pair is intact; the distribution and bar tracks are `aria-hidden` and the
+  visible mono numbers state every value; the branch meter keeps its text value. No new color
+  pairs were introduced; the bars and bands use the shipped `accent`, `accent-surface`, and
+  `border-subtle` tokens in both themes.
+- Console and network: no page error, no console error or warning, and no HTTP response ≥400 during
+  the final published, empty, and degraded loads.
+- Not run: a live analyzer run against a forge (the fixture carries a published profile), and no
+  token, color, type, spacing, or radius value changed, so `design/tokens.json`, the OpenUI
+  catalog, and Storybook stories are untouched; `designmd` research was not required because no
+  design-system artifact was mutated.
+- Verdict: pass.

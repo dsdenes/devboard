@@ -1882,6 +1882,208 @@ kbd {
   white-space: pre-wrap;
 }
 
+/* PR Style: the measured distributions read as tracks and ranked bands, so
+   the sample's size and title norms compare vertically instead of running
+   together as one unbroken string per row. */
+.discover-pr-style {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.discover-pr-style > * {
+  flex: 0 0 auto;
+}
+
+/* Inside these panels a subblock follows a fact list, which is not a div, so
+   the shared first-of-type rule would pull it against the list above. */
+.discover-pr-style .discover-subblock {
+  margin-top: 12px;
+}
+
+.discover-pr-style .panel__body > .discover-subblock:first-child {
+  margin-top: 0;
+}
+
+.discover-pr-style__sheet,
+.discover-pr-style__exemplars {
+  max-width: 1440px;
+  width: 100%;
+}
+
+.discover-distributions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.discover-dist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.discover-dist__head {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.discover-dist__label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.discover-dist__median {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.discover-dist__median .muted {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.discover-dist__track {
+  background: var(--background);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  height: 8px;
+  overflow: hidden;
+  position: relative;
+}
+
+.discover-dist__track--empty {
+  opacity: 0.45;
+}
+
+.discover-dist__band {
+  background: var(--accent-surface);
+  border-left: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+  bottom: 0;
+  position: absolute;
+  top: 0;
+}
+
+.discover-dist__tick {
+  background: var(--foreground);
+  bottom: 0;
+  position: absolute;
+  top: 0;
+  width: 2px;
+}
+
+.discover-dist__scale {
+  color: var(--muted-foreground);
+  display: flex;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  gap: 4px 10px;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.discover-band {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 136px minmax(0, 1fr) 96px;
+  min-width: 0;
+}
+
+.discover-band + .discover-band {
+  margin-top: 4px;
+}
+
+.discover-band__label {
+  min-width: 0;
+}
+
+.discover-band__label .code-chip {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.discover-band__track {
+  background: var(--background);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  height: 6px;
+  overflow: hidden;
+}
+
+.discover-band__fill {
+  background: var(--accent);
+  display: block;
+  height: 100%;
+}
+
+.discover-band__value {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.discover-pr-style__pairs {
+  display: grid;
+  gap: 12px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.discover-count-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.discover-count-list li {
+  align-items: baseline;
+  display: flex;
+  font-size: 12px;
+  gap: 10px;
+  justify-content: space-between;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.discover-count-list li > span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.discover-count-list__value {
+  color: var(--muted-foreground);
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.discover-exemplar__number {
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  margin-right: 6px;
+}
+
 /* Queued question. */
 .discover-question__message {
   font-size: 13px;
