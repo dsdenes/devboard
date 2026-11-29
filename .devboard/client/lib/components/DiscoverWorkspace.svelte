@@ -10,7 +10,7 @@
   import { layout } from "../layout.svelte";
   import type { WorkspaceTab } from "../layout.svelte";
   import type { Glossary } from "../types";
-  import { discoverSuiteRunState } from "../run-state";
+  import { discoverRunSummary, discoverSuiteRunState } from "../run-state";
   import AgentActivityBar from "./AgentActivityBar.svelte";
   import DiscoverAgentCard from "./DiscoverAgentCard.svelte";
   import DataTable from "./DataTable.svelte";
@@ -191,6 +191,19 @@
       : discover.runningAll
         ? discover.question
         : null,
+  );
+  /**
+   * The one last-run line an individual page shows: the same reading as its
+   * sidebar entry. The Overview and the warnings page report the suite, not a
+   * single agent, so they render none.
+   */
+  const lastRunLine = $derived(
+    ownerAgent === null
+      ? null
+      : discoverRunSummary(
+          agentCard,
+          discover.agentQuestionOf(ownerAgent) !== null,
+        ),
   );
 
   function clearGlossaryFilters(): void {
@@ -623,6 +636,16 @@
     </AgentActivityBar>
   {/if}
   {@render notices()}
+  {#if lastRunLine !== null}
+    <p
+      class="discover-last-run"
+      data-result={lastRunLine.outcome}
+      data-testid="discover-last-run-line"
+      title={lastRunLine.title}
+    >
+      {lastRunLine.text}.
+    </p>
+  {/if}
   <DiscoverScopeStrip editable={tab !== null && tab.kind === "overview"} />
 
   {#if tab === null}

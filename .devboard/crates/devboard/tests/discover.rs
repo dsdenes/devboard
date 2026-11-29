@@ -425,6 +425,15 @@ async fn discover_project_publishes_every_slice_and_replays() {
         payload["glossarySignificance"]["orders"]["order-total"]["score"],
         json!(90)
     );
+    for agent in payload["agents"].as_array().expect("the agent cards") {
+        assert_eq!(agent["state"], json!("succeeded"), "{agent:?}");
+        assert!(
+            agent["endedAt"]
+                .as_str()
+                .is_some_and(|at| at.ends_with('Z')),
+            "the success names when it finished: {agent:?}"
+        );
+    }
 
     // A reconnect replays the published state without starting a run.
     let (second, mut replay) = connect(&app);
@@ -1741,6 +1750,149 @@ async fn a_restart_restores_a_saved_target_without_published_results() {
     for agent in payload["agents"].as_array().expect("the agent cards") {
         assert_eq!(agent["state"], json!("idle"), "{agent:?}");
     }
+}
+
+/// Every agent's last result and time survive a dashboard restart, and a run
+/// that was live when the process ended is restored as a failure instead of a
+/// run no peer owns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_restores_each_agents_last_run() {
+    let scratch = Scratch::new("last-run-restore");
+    let repo = fixture_repo(&scratch, "repo", false);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    provider(&state);
+    let command = format!("{} --discover", stub_agent());
+    std::env::set_var("DEVBOARD_OPENCODE_GO_USAGE_BASE_URL", "http://127.0.0.1:1");
+    let app = App::new(
+        config(&repo, &state, command.clone()),
+        Journal::open(&state, &repo, 0),
+    );
+
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: Some(json!("sheet")),
+            count: None,
+        },
+    )
+    .await;
+    let frames = frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        Duration::from_secs(120),
+    )
+    .await;
+    assert!(by_type(&frames, "discoverError").is_empty(), "{frames:?}");
+
+    let path = devboard::state::state_file(&state, &repo);
+    let mut saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(&path).expect("the dashboard state was written"),
+    )
+    .expect("the dashboard state is JSON");
+    let sheet = saved["state"]["discoverStatuses"]["host"]["sheet"].clone();
+    assert_eq!(sheet["state"], json!("succeeded"), "{saved:?}");
+    let ended_at = sheet["endedAt"]
+        .as_str()
+        .expect("the sheet's finish time")
+        .to_string();
+    // A run that was live when the process died has no peer in the new
+    // process, so it restores as a failure dated at its start.
+    saved["state"]["discoverStatuses"]["host"]["discover-pr-style"] = json!({
+        "state": "running",
+        "startedAt": "2026-01-01T00:00:00.000Z",
+        "endedAt": null,
+        "error": null,
+    });
+    devboard::state::write_state_file(&path, &devboard::state::state_envelope(&saved["state"]))
+        .expect("the state carries the interrupted status");
+
+    let restarted = App::new(
+        config(&repo, &state, command),
+        Journal::open(&state, &repo, 0),
+    );
+    let (conn, mut inbox) = connect(&restarted);
+    restarted.register(conn.clone()).await;
+    restarted.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+    restarted.command(&conn, Command::GetDiscover).await;
+    let frame = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&frame);
+    let agent = |id: &str| {
+        payload["agents"]
+            .as_array()
+            .expect("the agent cards")
+            .iter()
+            .find(|agent| agent["id"] == json!(id))
+            .cloned()
+            .expect("the agent card")
+    };
+    let sheet = agent("sheet");
+    assert_eq!(sheet["state"], json!("succeeded"), "{sheet:?}");
+    assert_eq!(sheet["endedAt"], json!(ended_at), "{sheet:?}");
+    let pr_style = agent("discover-pr-style");
+    assert_eq!(pr_style["state"], json!("failed"), "{pr_style:?}");
+    assert_eq!(
+        pr_style["error"],
+        json!("The dashboard restarted during this run."),
+        "{pr_style:?}"
+    );
+}
+
+/// Published artifacts date a success even when no run record exists, so a
+/// project discovered before the record existed never reads as never run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn published_artifacts_date_a_success_without_a_run_record() {
+    let scratch = Scratch::new("artifact-fallback");
+    let repo = fixture_repo(&scratch, "repo", false);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    provider(&state);
+    write(&repo.join(".omp/discover/sheet.json"), "{}\n");
+    write(
+        &repo.join(".omp/discover/skills/discover-testing-strategy/SKILL.md"),
+        "# A published testing strategy\n",
+    );
+    std::env::set_var("DEVBOARD_OPENCODE_GO_USAGE_BASE_URL", "http://127.0.0.1:1");
+    let app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+    let (conn, mut inbox) = connect(&app);
+    app.register(conn.clone()).await;
+    app.open(&conn).await;
+    let _ = drain(&mut inbox).await;
+
+    app.command(&conn, Command::GetDiscover).await;
+    let frame = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    let payload = state_of(&frame);
+    for id in ["sheet", "discover-testing-strategy"] {
+        let agent = payload["agents"]
+            .as_array()
+            .expect("the agent cards")
+            .iter()
+            .find(|agent| agent["id"] == json!(id))
+            .expect("the agent card");
+        assert_eq!(agent["state"], json!("succeeded"), "{agent:?}");
+        assert!(
+            agent["endedAt"]
+                .as_str()
+                .is_some_and(|at| at.ends_with('Z')),
+            "the artifact names when it was written: {agent:?}"
+        );
+    }
+    let never = payload["agents"]
+        .as_array()
+        .expect("the agent cards")
+        .iter()
+        .find(|agent| agent["id"] == json!("discover-pr-style"))
+        .expect("the PR Style card");
+    assert_eq!(never["state"], json!("idle"), "{never:?}");
 }
 
 /// Saving, switching, and clearing are refused while a clone is live, and the

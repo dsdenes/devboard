@@ -404,6 +404,45 @@ kbd {
   white-space: nowrap;
 }
 
+/* A Discover entry stacks its name over its last-run line; the meta slot on
+   the right stays for a term count or a skill's own state. */
+.sidebar-item__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sidebar-item__text > .sidebar-item__label {
+  flex: none;
+}
+
+.sidebar-item__last-run {
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-item__last-run[data-result="succeeded"] {
+  color: var(--success);
+}
+
+.sidebar-item__last-run[data-result="failed"] {
+  color: var(--error);
+}
+
+.sidebar-item__last-run[data-result="running"] {
+  color: var(--accent);
+}
+
+.sidebar-item__last-run[data-result="answer"] {
+  color: var(--warning);
+}
+
 .sidebar-item__meta {
   color: var(--muted-foreground);
   flex: 0 0 auto;
@@ -1775,6 +1814,30 @@ kbd {
 /* Discover body and notices: one notice stack above every page. */
 .discover-body {
   gap: 8px;
+}
+
+/* The opened individual page's last-run line, the same reading as its
+   sidebar entry. */
+.discover-last-run {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin: 0;
+}
+
+.discover-last-run[data-result="succeeded"] {
+  color: var(--success);
+}
+
+.discover-last-run[data-result="failed"] {
+  color: var(--error);
+}
+
+.discover-last-run[data-result="running"] {
+  color: var(--accent);
+}
+
+.discover-last-run[data-result="answer"] {
+  color: var(--warning);
 }
 
 .discover-notices {

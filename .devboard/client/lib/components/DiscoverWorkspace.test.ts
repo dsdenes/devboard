@@ -31,16 +31,20 @@ const { connection } = await import("../connection.svelte");
 const { DISCOVER_AGENTS } = await import("../../../lib/agent-registry.ts");
 
 function agentStates(states: Record<string, string> = {}): DiscoverAgentState[] {
-  return DISCOVER_AGENTS.map((descriptor) => ({
-    id: descriptor.id,
-    label: descriptor.label,
-    command: descriptor.command,
-    state: (states[descriptor.id] ?? "idle") as DiscoverAgentState["state"],
-    startedAt: states[descriptor.id] === "running" ? "2026-11-02T15:20:23.238Z" : null,
-    endedAt: null,
-    error: null,
-    prompt: null,
-  }));
+  return DISCOVER_AGENTS.map((descriptor) => {
+    const state = states[descriptor.id] ?? "idle";
+    const finished = state === "succeeded" || state === "failed";
+    return {
+      id: descriptor.id,
+      label: descriptor.label,
+      command: descriptor.command,
+      state: state as DiscoverAgentState["state"],
+      startedAt: state === "idle" ? null : "2026-11-02T15:20:23.238Z",
+      endedAt: finished ? "2026-11-02T15:21:23.238Z" : null,
+      error: state === "failed" ? "The analyzer could not read the forge." : null,
+      prompt: null,
+    };
+  });
 }
 
 function payload(
@@ -198,6 +202,53 @@ test("the Overview page owns the eight-agent Run all control", async () => {
   expect(bar().getAttribute("aria-label")).toBe("Discover activity");
   expect(controlTestId()).toBe("discover-start");
   expect(controlCommand()).toBe("discover.start");
+});
+
+test("an individual page names the last run, its result, and its time", async () => {
+  await show(
+    { id: "pr-style", kind: "pr-style", resourceId: "pr-style", title: "PR Style" },
+    payload({ states: { "discover-pr-style": "succeeded" } }),
+  );
+  const line = document.querySelector('[data-testid="discover-last-run-line"]');
+  expect(line?.getAttribute("data-result")).toBe("succeeded");
+  expect(line?.textContent?.trim()).toMatch(/^Last run succeeded /);
+  expect(line?.getAttribute("title")).toBe("Succeeded 2026-11-02T15:21:23.238Z");
+});
+
+test("an individual page names a failed run and keeps its error in the tooltip", async () => {
+  await show(
+    { id: "pr-style", kind: "pr-style", resourceId: "pr-style", title: "PR Style" },
+    payload({ states: { "discover-pr-style": "failed" } }),
+  );
+  const line = document.querySelector('[data-testid="discover-last-run-line"]');
+  expect(line?.getAttribute("data-result")).toBe("failed");
+  expect(line?.textContent?.trim()).toMatch(/^Last run failed /);
+  expect(line?.getAttribute("title")).toBe(
+    "Failed 2026-11-02T15:21:23.238Z: The analyzer could not read the forge.",
+  );
+});
+
+test("an individual page that never ran says so", async () => {
+  await show(
+    {
+      id: "pr-comment-knowledge",
+      kind: "pr-comment-knowledge",
+      resourceId: "pr-comment-knowledge",
+      title: "PR Comment Knowledge",
+    },
+    payload(),
+  );
+  const line = document.querySelector('[data-testid="discover-last-run-line"]');
+  expect(line?.getAttribute("data-result")).toBe("never");
+  expect(line?.textContent?.trim()).toBe("Never run.");
+});
+
+test("the Overview page renders no individual last-run line", async () => {
+  await show(
+    { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
+    payload({ states: { "discover-pr-style": "succeeded" } }),
+  );
+  expect(document.querySelector('[data-testid="discover-last-run-line"]')).toBeNull();
 });
 
 test("the running Overview run stops through the quiet destructive control", async () => {

@@ -71,16 +71,20 @@ function discoverPayload(options: {
     activeAgent: options.activeAgent ?? null,
     runningAll: options.runningAll ?? false,
     allFailed: options.allFailed ?? null,
-    agents: AGENT_IDS.map((id) => ({
-      id,
-      label: id,
-      command: `/${id}`,
-      state: (states[id] ?? "idle") as "idle" | "running" | "succeeded" | "failed",
-      startedAt: null,
-      endedAt: null,
-      error: null,
-      prompt: null,
-    })),
+    agents: AGENT_IDS.map((id) => {
+      const state = states[id] ?? "idle";
+      const finished = state === "succeeded" || state === "failed";
+      return {
+        id,
+        label: id,
+        command: `/${id}`,
+        state: state as "idle" | "running" | "succeeded" | "failed",
+        startedAt: state === "idle" ? null : "2026-11-02T15:20:23.238Z",
+        endedAt: finished ? "2026-11-02T15:21:23.238Z" : null,
+        error: state === "failed" ? "The agent stopped." : null,
+        prompt: null,
+      };
+    }),
     interrupted: false,
     stale: false,
     warnings: [],
@@ -288,6 +292,72 @@ test("a sheet-only run marks only the Data Sheet entry", async () => {
   expect(discoverRunStates().tabs.overview).toBe("idle");
 });
 
+test("each Discover entry names its last run, its result, and when it ran", async () => {
+  await showDiscover(
+    discoverPayload({
+      states: {
+        "discover-pr-style": "succeeded",
+        "discover-glossary": "failed",
+        sheet: "running",
+      },
+      activeAgent: "sheet",
+    }),
+  );
+  const lastRun = (selector: string) =>
+    document.querySelector(`${selector} [data-testid="discover-last-run"]`);
+
+  const style = lastRun('[data-testid="discover-agent-tab"][data-agent="discover-pr-style"]');
+  expect(style?.getAttribute("data-result")).toBe("succeeded");
+  expect(style?.textContent?.trim()).toMatch(/^Last run succeeded /);
+  expect(style?.getAttribute("title")).toBe("Succeeded 2026-11-02T15:21:23.238Z");
+
+  const glossary = lastRun('[data-testid="discover-agent-tab"][data-agent="discover-glossary"]');
+  expect(glossary?.getAttribute("data-result")).toBe("failed");
+  expect(glossary?.textContent?.trim()).toMatch(/^Last run failed /);
+  expect(glossary?.getAttribute("title")).toBe(
+    "Failed 2026-11-02T15:21:23.238Z: The agent stopped.",
+  );
+
+  const sheet = lastRun('[data-testid="discover-agent-tab"][data-agent="sheet"]');
+  expect(sheet?.getAttribute("data-result")).toBe("running");
+  expect(sheet?.textContent?.trim()).toMatch(/^Running · started /);
+  expect(sheet?.getAttribute("title")).toBe("Started 2026-11-02T15:20:23.238Z");
+
+  const never = lastRun(
+    '[data-testid="discover-agent-tab"][data-agent="discover-pr-knowledge"]',
+  );
+  expect(never?.getAttribute("data-result")).toBe("never");
+  expect(never?.textContent?.trim()).toBe("Never run");
+
+  const section = lastRun('[data-testid="discover-tab"][data-tab="pr-style"]');
+  expect(section?.getAttribute("data-result")).toBe("succeeded");
+  const skill = lastRun('[data-testid="discover-tab"][data-tab="pr-style-profile"]');
+  expect(skill?.getAttribute("data-result")).toBe("succeeded");
+  expect(lastRun('[data-testid="discover-tab"][data-tab="overview"]')).toBeNull();
+});
+
+test("a waiting agent names the question in its last-run line", async () => {
+  await showDiscover(
+    discoverPayload({
+      states: { "discover-pr-style": "running" },
+      activeAgent: "discover-pr-style",
+    }),
+  );
+  discover.handleEvent({
+    type: "discoverQuestion",
+    agent: "discover-pr-style",
+    id: "q-3",
+    message: "Which branch?",
+    options: [{ id: "one", label: "One" }],
+  });
+  await tick();
+  const line = document.querySelector(
+    '[data-testid="discover-agent-tab"][data-agent="discover-pr-style"] [data-testid="discover-last-run"]',
+  );
+  expect(line?.getAttribute("data-result")).toBe("answer");
+  expect(line?.textContent?.trim()).toMatch(/^Waiting for an answer · started /);
+});
+
 test("the Run all suite marks the Overview and its current step while it runs", async () => {
   await showDiscover(
     discoverPayload({
@@ -417,12 +487,18 @@ function glossaryMeta(): string | null {
   return meta?.textContent?.trim() ?? null;
 }
 
+/** The Glossary entry's last-run line. */
+function glossaryLastRun(): Element | null {
+  return document.querySelector('[data-tab="glossary"] [data-testid="discover-last-run"]');
+}
+
 test("the Glossary entry omits its zero count while its run is live", async () => {
   await showDiscover(
     discoverPayload({ states: { "discover-glossary": "running" }, activeAgent: "discover-glossary" }),
   );
   expect(glossaryMeta()).toBeNull();
-  expect(badgeText(document.querySelector('[data-tab="glossary"]'))).toBe("running");
+  expect(glossaryLastRun()?.getAttribute("data-result")).toBe("running");
+  expect(glossaryLastRun()?.textContent?.trim()).toMatch(/^Running · started /);
 });
 
 test("the Glossary entry keeps a published count while its run is live", async () => {
@@ -448,7 +524,8 @@ test("a waiting Glossary question does not restore the zero count", async () => 
     options: [{ id: "one", label: "One" }],
   });
   await tick();
-  expect(badgeText(document.querySelector('[data-tab="glossary"]'))).toBe("answer");
+  expect(glossaryLastRun()?.getAttribute("data-result")).toBe("answer");
+  expect(glossaryLastRun()?.textContent?.trim()).toMatch(/^Waiting for an answer · started /);
   expect(glossaryMeta()).toBeNull();
 });
 

@@ -6,10 +6,12 @@
   import {
     agentLifecycleRunState,
     discoverAgentRunState,
+    discoverRunSummary,
     discoverSuiteRunState,
     flowRunState,
     issuesRunState,
     runStateTone,
+    type DiscoverRunSummary,
     type RunState,
   } from "../run-state";
   import { DEVBOARD_SIDEBAR } from "../devboard.svelte";
@@ -105,6 +107,33 @@
   }
 
   /**
+   * The agent page a Discover section or skill entry belongs to: the Overview
+   * reports the suite and names no single agent, and every other entry reads
+   * the agent that publishes its document or skill.
+   */
+  function tabAgentId(tab: DiscoverTab): string | null {
+    if (tab.id === "overview") return null;
+    if (tab.id === "glossary") return "discover-glossary";
+    if (tab.id === "pr-style") return "discover-pr-style";
+    if (tab.id === "pr-comment-knowledge") return "discover-pr-knowledge";
+    return DISCOVER_AGENTS.find((agent) => agent.skill === tab.skill)?.id ?? null;
+  }
+
+  /** One Discover agent's last-run line, question included. */
+  function agentLastRun(id: string): DiscoverRunSummary {
+    return discoverRunSummary(
+      discover.agent(id),
+      discover.agentQuestionOf(id) !== null,
+    );
+  }
+
+  /** The last-run line one section or skill entry shows, or null for the suite. */
+  function tabLastRun(tab: DiscoverTab): DiscoverRunSummary | null {
+    const id = tabAgentId(tab);
+    return id === null ? null : agentLastRun(id);
+  }
+
+  /**
    * A Discover section or skill entry reads only the source its page belongs
    * to: the Overview reads the eight-agent suite, the section entries read
    * their own agent, and every skill entry reads the agent that owns it.
@@ -117,11 +146,8 @@
         discover.question !== null,
       );
     }
-    if (tab.id === "glossary") return agentRun("discover-glossary");
-    if (tab.id === "pr-style") return agentRun("discover-pr-style");
-    if (tab.id === "pr-comment-knowledge") return agentRun("discover-pr-knowledge");
-    const owner = DISCOVER_AGENTS.find((agent) => agent.skill === tab.skill);
-    return owner === undefined ? "idle" : agentRun(owner.id);
+    const owner = tabAgentId(tab);
+    return owner === null ? "idle" : agentRun(owner);
   }
 
   /**
@@ -217,6 +243,22 @@
     focusLane(nextLane);
   }
 </script>
+
+{#snippet entryLabel(label: string, last: DiscoverRunSummary | null)}
+  <span class="sidebar-item__text">
+    <span class="sidebar-item__label">{label}</span>
+    {#if last !== null}
+      <span
+        class="sidebar-item__last-run"
+        data-result={last.outcome}
+        data-testid="discover-last-run"
+        title={last.title}
+      >
+        {last.text}
+      </span>
+    {/if}
+  </span>
+{/snippet}
 
 <aside class="sidebar" data-testid="sidebar" aria-label={`${modeLabel} sidebar`}>
   <div class="sidebar__body">
@@ -649,6 +691,7 @@
       <section class="sidebar-group" aria-label="Discover sections">
         {#each SECTION_TABS as tab (tab.id)}
           {@const runState = tabRun(tab)}
+          {@const lastRun = tabLastRun(tab)}
           <Button
             bare
             class="sidebar-item"
@@ -659,12 +702,12 @@
             data-command={`discover.tab.${tab.id}`}
             onclick={() => open("discover", tab.id, tab.id, tab.id, tab.label)}
           >
-            <span class="sidebar-item__label">{tab.label}</span>
-            {#if runState !== "idle"}
+            {@render entryLabel(tab.label, lastRun)}
+            {#if tab.id === "overview" && runState !== "idle"}
               <span
                 class="badge"
                 data-tone={runStateTone(runState)}
-                data-testid={tab.id === "overview" ? "discover-running" : "run-state-badge"}
+                data-testid="discover-running"
               >
                 {runState}
               </span>
@@ -689,6 +732,7 @@
         {#each DISCOVER_AGENTS as agent (agent.id)}
           {@const status = discover.agent(agent.id)?.state ?? "idle"}
           {@const runState = agentRun(agent.id)}
+          {@const lastRun = agentLastRun(agent.id)}
           <Button
             bare
             class="sidebar-item"
@@ -698,19 +742,10 @@
             data-state={status}
             data-run-state={runState}
             data-command={`discover.agent.${agent.id}`}
-            title={`${agent.command} — ${status}`}
+            title={agent.command}
             onclick={() => open("discover", agent.id, "agent", agent.id, agent.label)}
           >
-            <span class="sidebar-item__label">{agent.label}</span>
-            {#if runState !== "idle"}
-              <span
-                class="badge"
-                data-tone={runStateTone(runState)}
-                data-testid={runState === "running" ? "discover-agent-running" : "run-state-badge"}
-              >
-                {runState}
-              </span>
-            {/if}
+            {@render entryLabel(agent.label, lastRun)}
           </Button>
         {/each}
       </section>
@@ -735,18 +770,13 @@
             data-command={`discover.tab.${tab.id}`}
             onclick={() => open("discover", tab.id, "skill", tab.skill ?? tab.id, tab.label)}
           >
-            <span class="sidebar-item__label">{tab.label}</span>
+            {@render entryLabel(tab.label, tabLastRun(tab))}
             {#if state !== "generated"}
               <span
                 class="sidebar-item__meta"
                 data-tone={state === "missing" ? "error" : state === "edited" ? "warning" : undefined}
               >
                 {state === "pending" ? "Not generated yet" : state}
-              </span>
-            {/if}
-            {#if runState !== "idle"}
-              <span class="badge" data-tone={runStateTone(runState)} data-testid="run-state-badge">
-                {runState}
               </span>
             {/if}
           </Button>

@@ -6428,6 +6428,159 @@ impl AgentStatus {
             error: None,
         }
     }
+
+    /// The durable form of one agent's last run. Every field is needed to tell
+    /// "never run" from a success and to date a failure after a restart.
+    fn to_json(&self) -> Value {
+        json!({
+            "state": self.state,
+            "startedAt": self.started_at,
+            "endedAt": self.ended_at,
+            "error": self.error,
+        })
+    }
+
+    /// Reads one saved status. An unknown word or a non-object is refused, so a
+    /// damaged entry leaves that agent at its idle default instead of inventing
+    /// a result.
+    fn from_json(value: &Value) -> Option<Self> {
+        let record = value.as_object()?;
+        let state = status_word(record.get("state")?.as_str()?)?;
+        Some(Self {
+            state,
+            started_at: record
+                .get("startedAt")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            ended_at: record
+                .get("endedAt")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            error: record
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        })
+    }
+
+    /// A saved status after a restart. A run that was live when the process
+    /// ended did not finish, so it is restored as a failure rather than as a
+    /// live run no peer owns.
+    fn restored(value: &Value) -> Option<Self> {
+        let mut status = Self::from_json(value)?;
+        if status.state == "running" {
+            status.state = "failed";
+            status.ended_at = None;
+            status.error = Some("The dashboard restarted during this run.".to_string());
+        }
+        Some(status)
+    }
+}
+
+fn status_word(value: &str) -> Option<&'static str> {
+    match value {
+        "idle" => Some("idle"),
+        "running" => Some("running"),
+        "succeeded" => Some("succeeded"),
+        "failed" => Some("failed"),
+        _ => None,
+    }
+}
+
+/// The ISO time a published artifact was written. It answers "when did this
+/// agent last succeed" for artifacts that predate the run record, and for a
+/// checkout whose dashboard state was never saved.
+fn iso_system_time(value: SystemTime) -> String {
+    iso_time(OffsetDateTime::from(value))
+}
+
+fn file_modified_iso(path: &Path) -> Option<String> {
+    fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .map(iso_system_time)
+}
+
+/// The newest glossary file's write time, the glossary agent's publication.
+fn glossary_modified_iso(root: &Path) -> Option<String> {
+    let directory = discover_root(root).join("glossary");
+    let entries = fs::read_dir(directory).ok()?;
+    let mut newest: Option<SystemTime> = None;
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".glossary.yaml")
+        {
+            continue;
+        }
+        let Ok(modified) = entry.metadata().and_then(|metadata| metadata.modified()) else {
+            continue;
+        };
+        if newest.is_none_or(|current| modified > current) {
+            newest = Some(modified);
+        }
+    }
+    newest.map(iso_system_time)
+}
+
+/// The artifact one agent publishes, as evidence of its last success. The
+/// sheet and PR documents carry their own time, the glossary files are the
+/// agent's own writes, and every skill agent owns one baseline file.
+fn artifact_modified_iso(root: &Path, descriptor: &AgentDescriptor) -> Option<String> {
+    match descriptor.id {
+        "sheet" => file_modified_iso(&discover_root(root).join("sheet.json")),
+        "discover-glossary" => glossary_modified_iso(root),
+        "discover-pr-style" => file_modified_iso(&discover_root(root).join("pr-style.json")),
+        "discover-pr-knowledge" => {
+            file_modified_iso(&discover_root(root).join("pr-comment-knowledge.json"))
+        }
+        _ => descriptor
+            .skill
+            .and_then(|skill| file_modified_iso(&baseline_path(root, skill))),
+    }
+}
+
+/// One agent's last-run record as the page reads it. A status the process
+/// recorded wins; an idle status falls back to the artifact the agent last
+/// published, so a project discovered before this record existed does not read
+/// as never run.
+fn last_run_status(root: &Path, descriptor: &AgentDescriptor, status: AgentStatus) -> AgentStatus {
+    if status.state != "idle" {
+        return status;
+    }
+    match artifact_modified_iso(root, descriptor) {
+        Some(at) => AgentStatus {
+            state: "succeeded",
+            started_at: None,
+            ended_at: Some(at),
+            error: None,
+        },
+        None => status,
+    }
+}
+
+/// The saved statuses of one scope, keyed by agent id so a descriptor reorder
+/// never moves a result onto the wrong agent.
+fn scope_statuses_json(scope: &ScopeStatus) -> Value {
+    let mut agents = Map::new();
+    for (index, descriptor) in DISCOVER_AGENTS.iter().enumerate() {
+        if let Some(status) = scope.statuses.get(index) {
+            agents.insert(descriptor.id.to_string(), status.to_json());
+        }
+    }
+    Value::Object(agents)
+}
+
+fn restore_scope_statuses(scope: &mut ScopeStatus, value: &Value) {
+    let Some(agents) = value.as_object() else {
+        return;
+    };
+    for (index, descriptor) in DISCOVER_AGENTS.iter().enumerate() {
+        if let Some(status) = agents.get(descriptor.id).and_then(AgentStatus::restored) {
+            scope.statuses[index] = status;
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -6558,8 +6711,11 @@ impl ModeState {
     }
 
     /// Claims the mode for one Run all sequence and returns its generation.
+    /// The previous run states stay readable: each agent's own result is
+    /// replaced when its turn starts, so a new suite never erases the last
+    /// result of an agent it has not reached yet.
     fn claim_all_sequence(&mut self) -> u64 {
-        self.reset_statuses();
+        self.set_all_failed(None);
         self.all_active = true;
         self.all_generation += 1;
         self.all_generation
@@ -6610,10 +6766,6 @@ impl ModeState {
         {
             self.active_status_mut().statuses[index] = status;
         }
-    }
-
-    fn reset_statuses(&mut self) {
-        self.active_status_mut().reset();
     }
 
     fn all_failed(&self) -> Option<&String> {
@@ -6939,7 +7091,7 @@ fn discover_state_payload(app: &Arc<App>, state: &ModeState, busy: Option<String
     let agents: Vec<Value> = DISCOVER_AGENTS
         .iter()
         .map(|descriptor| {
-            let status = state.status(descriptor.id);
+            let status = last_run_status(&root, descriptor, state.status(descriptor.id));
             json!({
                 "id": descriptor.id,
                 "label": descriptor.label,
@@ -7225,6 +7377,7 @@ enum SectionPart {
     Run,
     Interrupted,
     Target,
+    Statuses,
 }
 
 struct ModeSection {
@@ -7251,6 +7404,17 @@ impl StateSection for ModeSection {
                     .map(remote_target_json)
                     .unwrap_or(Value::Null),
             ),
+            SectionPart::Statuses => Some(json!({
+                "host": scope_statuses_json(&state.host_status),
+                "remote": state
+                    .target
+                    .as_ref()
+                    .map(|target| json!({
+                        "url": target.url,
+                        "agents": scope_statuses_json(&state.remote_status),
+                    }))
+                    .unwrap_or(Value::Null),
+            })),
         }
     }
 
@@ -7332,6 +7496,25 @@ impl StateSection for ModeSection {
                 if let Some(restored) = restored {
                     if let Ok(handle) = tokio::runtime::Handle::try_current() {
                         handle.spawn(resume_discover_run(app, self.mode.clone(), restored));
+                    }
+                }
+            }
+            SectionPart::Statuses => {
+                let mut state = lock(&self.mode.state);
+                if let Some(host) = value.get("host") {
+                    restore_scope_statuses(&mut state.host_status, host);
+                }
+                let matching_remote = match (&state.target, value.get("remote")) {
+                    (Some(target), Some(remote)) => {
+                        remote.get("url").and_then(Value::as_str) == Some(target.url.as_str())
+                    }
+                    _ => false,
+                };
+                if matching_remote {
+                    if let Some(agents) =
+                        value.get("remote").and_then(|remote| remote.get("agents"))
+                    {
+                        restore_scope_statuses(&mut state.remote_status, agents);
                     }
                 }
             }
@@ -7469,8 +7652,18 @@ pub fn init(app: &Arc<App>) {
     app.shared.register_section(
         "discoverTarget",
         Arc::new(ModeSection {
-            mode,
+            mode: Arc::clone(&mode),
             part: SectionPart::Target,
+        }),
+    );
+    // Registered after the target: the saved statuses are scoped to the
+    // target the restore selected, so the target must exist before they can be
+    // matched against it.
+    app.shared.register_section(
+        "discoverStatuses",
+        Arc::new(ModeSection {
+            mode,
+            part: SectionPart::Statuses,
         }),
     );
     {

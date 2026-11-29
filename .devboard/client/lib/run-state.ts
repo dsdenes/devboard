@@ -1,4 +1,5 @@
 import type { BadgeTone } from "./record-status";
+import { relativeTime } from "./discover-format";
 
 /**
  * The one run-state vocabulary every sidebar entry that can start, or is
@@ -115,4 +116,85 @@ export function agentLifecycleRunState(lifecycle: string, hasQuestion: boolean):
     default:
       return "idle";
   }
+}
+
+/** What the last run of one discovery function did, or that it never ran. */
+export type DiscoverRunOutcome = "never" | "running" | "answer" | "succeeded" | "failed";
+
+/** One Discover entry's last-run line: its word, its time, and its tooltip. */
+export interface DiscoverRunSummary {
+  outcome: DiscoverRunOutcome;
+  text: string;
+  title: string;
+}
+
+/**
+ * The one last-run reading every Discover section, agent, and skill entry
+ * shows. A live run or a waiting question names its start; a finished run
+ * names its end. "Never run" is a real result, not an idle label: the server
+ * resolves a published artifact to a success, so only a function with neither
+ * a record nor an artifact reaches it.
+ */
+export function discoverRunSummary(
+  agent:
+    | {
+        state?: string | null;
+        startedAt?: string | null;
+        endedAt?: string | null;
+        error?: string | null;
+      }
+    | null
+    | undefined,
+  hasQuestion = false,
+  now: number = Date.now(),
+): DiscoverRunSummary {
+  const state = agent?.state ?? "idle";
+  const error = agent?.error ?? "";
+  const detail = error.length > 0 ? `: ${error}` : "";
+
+  if (state === "running") {
+    const at = agent?.startedAt ?? null;
+    const elapsed = at === null ? "" : relativeTime(at, now);
+    const started = elapsed.length > 0 ? ` · started ${elapsed}` : "";
+    return hasQuestion
+      ? {
+          outcome: "answer",
+          text: `Waiting for an answer${started}`,
+          title: at === null ? "This run is waiting for an answer." : `Started ${at}`,
+        }
+      : {
+          outcome: "running",
+          text: `Running${started}`,
+          title: at === null ? "This run is live." : `Started ${at}`,
+        };
+  }
+
+  const at = agent?.endedAt ?? agent?.startedAt ?? null;
+  const relative = at === null ? "" : relativeTime(at, now);
+  const when = relative.length > 0 ? ` ${relative}` : "";
+  if (state === "succeeded") {
+    return {
+      outcome: "succeeded",
+      text: `Last run succeeded${when}`,
+      title:
+        at === null
+          ? "The last run succeeded; its finish time is unknown."
+          : `Succeeded ${at}`,
+    };
+  }
+  if (state === "failed") {
+    return {
+      outcome: "failed",
+      text: `Last run failed${when}`,
+      title:
+        at === null
+          ? `The last run failed${detail}.`
+          : `Failed ${at}${detail}`,
+    };
+  }
+  return {
+    outcome: "never",
+    text: "Never run",
+    title: "This discovery has not run in this project yet.",
+  };
 }
