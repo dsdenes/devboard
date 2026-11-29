@@ -2867,6 +2867,8 @@ pub const REMOTE_SCRATCH_NAME: &str = "discover-remote";
 pub const REMOTE_URL_MAX_BYTES: usize = 2048;
 pub const REMOTE_CLONE_TIMEOUT_MS: u64 = 300_000;
 pub const REMOTE_RECORD_NAME: &str = "project.json";
+/// The one checkout a saved target keeps between runs, under its directory.
+pub const REMOTE_CHECKOUT_NAME: &str = ".checkout";
 pub const REMOTE_TRANSIENT_PREFIX: &str = ".staging-";
 const RUN_CLAIM_DIRECTORY: &str = ".runs";
 
@@ -3061,6 +3063,20 @@ pub fn remote_project_directory(scratch_root: &Path, owner: &str, repo: &str) ->
     scratch_root.join(remote_clone_name(owner, repo))
 }
 
+/// The checkout a saved target reuses: one clone under the target's own
+/// directory, beside the bytes that directory publishes.
+pub fn remote_checkout_directory(scratch_root: &Path, owner: &str, repo: &str) -> PathBuf {
+    remote_project_directory(scratch_root, owner, repo).join(REMOTE_CHECKOUT_NAME)
+}
+
+/// Whether a saved target already holds a checkout. The directory is named for
+/// one target, so it cannot belong to another; a clone that is not a git
+/// checkout is replaced, and a damaged one fails its reset and is replaced too.
+fn reusable_remote_checkout(scratch_root: &Path, target: &RemoteRepository) -> Option<PathBuf> {
+    let checkout = remote_checkout_directory(scratch_root, &target.owner, &target.repo);
+    checkout.join(".git").is_dir().then_some(checkout)
+}
+
 /// Forgets one saved target's published artifacts. The record that keeps the
 /// target in the saved list and the active selection stays untouched.
 pub fn clear_saved_target_results(directory: &Path) -> Result<(), String> {
@@ -3235,8 +3251,9 @@ pub fn list_retained_projects(scratch_root: &Path) -> Vec<RetainedRemoteProject>
     projects
 }
 
-/// Copies a finished run's published trees out of its checkout and records the
-/// completion time; the previous snapshot survives a failed rename.
+/// Copies a finished run's published trees into the saved target's directory
+/// and records the completion time; the previous publication survives a failed
+/// rename, and the target's persistent checkout is left in place.
 pub fn retain_remote_project(
     scratch_root: &Path,
     checkout_dir: &Path,
@@ -3264,6 +3281,7 @@ pub fn retain_remote_project(
     claim_scratch_entry(scratch_root, &previous_name);
     let outcome = (|| -> Result<(), String> {
         let _ = fs::remove_dir_all(&staging);
+        let _ = fs::remove_dir_all(&previous);
         fs::create_dir_all(staging.join(".omp")).map_err(|error| error.to_string())?;
         copy_directory(&discover_source, &staging.join(".omp").join("discover"))
             .map_err(|error| error.to_string())?;
@@ -3285,23 +3303,34 @@ pub fn retain_remote_project(
             ),
         )
         .map_err(|error| error.to_string())?;
-        let _ = fs::remove_dir_all(&previous);
-        let had_previous = destination.exists();
+        fs::create_dir_all(&destination).map_err(|error| error.to_string())?;
+        let destination_published = destination.join(".omp");
+        let had_previous = destination_published.exists();
         if had_previous {
-            fs::rename(&destination, &previous).map_err(|error| error.to_string())?;
+            fs::create_dir_all(&previous).map_err(|error| error.to_string())?;
+            fs::rename(&destination_published, previous.join(".omp"))
+                .map_err(|error| error.to_string())?;
         }
-        if let Err(error) = fs::rename(&staging, &destination) {
+        if let Err(error) = fs::rename(staging.join(".omp"), &destination_published) {
             if had_previous {
-                let _ = fs::rename(&previous, &destination);
+                let _ = fs::rename(previous.join(".omp"), &destination_published);
+            }
+            return Err(error.to_string());
+        }
+        if let Err(error) = fs::rename(
+            staging.join(REMOTE_RECORD_NAME),
+            destination.join(REMOTE_RECORD_NAME),
+        ) {
+            let _ = fs::remove_dir_all(&destination_published);
+            if had_previous {
+                let _ = fs::rename(previous.join(".omp"), &destination_published);
             }
             return Err(error.to_string());
         }
         let _ = fs::remove_dir_all(&previous);
         Ok(())
     })();
-    if outcome.is_err() {
-        let _ = fs::remove_dir_all(&staging);
-    }
+    let _ = fs::remove_dir_all(&staging);
     release_scratch_entry(scratch_root, &staging_name);
     release_scratch_entry(scratch_root, &previous_name);
     outcome
@@ -6904,7 +6933,7 @@ impl crate::app::ModeGate for DiscoverGate {
             run
         };
         if run.is_some() {
-            clear_remote_checkout(&app, &self.mode);
+            release_remote_checkout(&app, &self.mode);
             if let Some(run) = run {
                 app.shared.broadcast(json!({
                     "type": "discoverStopped",
@@ -7757,24 +7786,14 @@ pub fn replay_resource(app: &Arc<App>, conn: &Conn) {
 }
 // ----------------------------------------------------------- orchestration
 
-fn clear_remote_checkout(app: &Arc<App>, mode: &Arc<Mode>) {
-    let checkout = {
+/// Ends this dashboard's hold on a saved target's checkout. The clone stays
+/// under the target, so the next run reuses it instead of cloning again.
+fn release_remote_checkout(app: &Arc<App>, mode: &Arc<Mode>) {
+    {
         let mut state = lock(&mode.state);
-        let checkout = state.checkout.take();
+        state.checkout = None;
         state.starting = false;
-        checkout
-    };
-    let Some(checkout) = checkout else {
-        return;
-    };
-    let _ = fs::remove_dir_all(&checkout.dir);
-    let remote_root = lock(&mode.state).remote_root.clone();
-    let name = checkout
-        .dir
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    release_scratch_entry(&remote_root, &name);
+    }
     let _ = app;
 }
 
@@ -7788,7 +7807,7 @@ fn release_orphaned_checkout(app: &Arc<App>, mode: &Arc<Mode>) {
             return;
         }
     }
-    clear_remote_checkout(app, mode);
+    release_remote_checkout(app, mode);
     push_state(app, mode);
 }
 
@@ -7899,7 +7918,7 @@ fn fail_discover(app: &Arc<App>, mode: &Arc<Mode>, run: &Run, message: &str) {
             },
         );
     }
-    clear_remote_checkout(app, mode);
+    release_remote_checkout(app, mode);
     app.shared.broadcast(json!({
         "type": "discoverError",
         "message": message,
@@ -7993,7 +8012,7 @@ async fn run_agent(
                 state.all_active = false;
             }
             if target.remote.is_some() {
-                clear_remote_checkout(app, mode);
+                release_remote_checkout(app, mode);
             }
             push_state(app, mode);
             return false;
@@ -8323,7 +8342,7 @@ fn finish_discover_command(
                     },
                 );
                 drop(state);
-                clear_remote_checkout(app, mode);
+                release_remote_checkout(app, mode);
                 app.shared.broadcast(json!({
                     "type": "discoverError",
                     "message": format!("Discover failed: {retained}"),
@@ -8343,7 +8362,7 @@ fn finish_discover_command(
             }
         }
     }
-    clear_remote_checkout(app, mode);
+    release_remote_checkout(app, mode);
     {
         let mut state = lock(&mode.state);
         state.interrupted = false;
@@ -8395,7 +8414,74 @@ fn fail_clone(
     false
 }
 
-async fn clone_remote_project(
+/// Restores a reused checkout to the commit it was cloned at, drops whatever a
+/// stopped or failed run left behind, and applies the saved publication and the
+/// Discover wrappers the peer reads. No network access happens here.
+fn prepare_reused_checkout(
+    scratch_root: &Path,
+    target: &RemoteRepository,
+    checkout: &Path,
+) -> Result<(), String> {
+    git_output(checkout, &["reset", "--hard", "HEAD"])
+        .ok_or_else(|| "the saved checkout could not be reset".to_string())?;
+    git_output(checkout, &["clean", "-fdx"])
+        .ok_or_else(|| "the saved checkout could not be cleaned".to_string())?;
+    let retained = remote_project_directory(scratch_root, &target.owner, &target.repo);
+    for tree in ["discover", "skills"] {
+        let from = retained.join(".omp").join(tree);
+        if !from.exists() {
+            continue;
+        }
+        let destination = checkout.join(".omp").join(tree);
+        copy_directory(&from, &destination).map_err(|error| {
+            format!(
+                "the retained Discover artifacts could not be copied into the checkout: {error}"
+            )
+        })?;
+    }
+    crate::cli_install::install_discover_support(checkout).map_err(|error| {
+        format!("the Discover command wrappers could not be written into the checkout: {error}")
+    })?;
+    Ok(())
+}
+
+/// Moves one finished staging clone into the target's persistent checkout,
+/// keeping the previous checkout until the new one is in place.
+fn promote_remote_checkout(
+    scratch_root: &Path,
+    target: &RemoteRepository,
+    staging: &Path,
+    run_id: &str,
+) -> Result<(), String> {
+    let directory = remote_project_directory(scratch_root, &target.owner, &target.repo);
+    let checkout = directory.join(REMOTE_CHECKOUT_NAME);
+    let previous = scratch_root.join(format!("{REMOTE_TRANSIENT_PREFIX}checkout-{run_id}"));
+    let previous_name = previous
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    claim_scratch_entry(scratch_root, &previous_name);
+    let outcome = (|| -> Result<(), String> {
+        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let _ = fs::remove_dir_all(&previous);
+        let had_previous = checkout.exists();
+        if had_previous {
+            fs::rename(&checkout, &previous).map_err(|error| error.to_string())?;
+        }
+        if let Err(error) = fs::rename(staging, &checkout) {
+            if had_previous {
+                let _ = fs::rename(&previous, &checkout);
+            }
+            return Err(error.to_string());
+        }
+        let _ = fs::remove_dir_all(&previous);
+        Ok(())
+    })();
+    release_scratch_entry(scratch_root, &previous_name);
+    outcome
+}
+
+async fn ensure_remote_checkout(
     app: &Arc<App>,
     mode: &Arc<Mode>,
     conn: Option<&Conn>,
@@ -8403,6 +8489,31 @@ async fn clone_remote_project(
 ) -> bool {
     let run_id = new_run_id();
     let remote_root = lock(&mode.state).remote_root.clone();
+    // A saved target keeps the clone its save produced: a run reuses it instead
+    // of cloning again, and only restores it to the commit the save recorded.
+    if let Some(checkout) = reusable_remote_checkout(&remote_root, target) {
+        match prepare_reused_checkout(&remote_root, target, &checkout) {
+            Ok(()) => {
+                {
+                    let mut state = lock(&mode.state);
+                    state.cloning = None;
+                    state.checkout = Some(Checkout {
+                        run_id,
+                        dir: checkout,
+                        target: target.clone(),
+                    });
+                    state.starting = true;
+                }
+                push_state(app, mode);
+                return true;
+            }
+            Err(_) => {
+                // A checkout that cannot be restored is replaced once, so one
+                // damaged tree never blocks every later run.
+                let _ = fs::remove_dir_all(&checkout);
+            }
+        }
+    }
     let staging = remote_staging_directory(&remote_root, &run_id);
     let staging_name = staging
         .file_name()
@@ -8478,32 +8589,23 @@ async fn clone_remote_project(
     if !staging.is_dir() {
         return clone_failed("The repository clone produced no readable directory.".to_string());
     }
-    let retained = remote_project_directory(&remote_root, &target.owner, &target.repo);
-    for tree in ["discover", "skills"] {
-        let from = retained.join(".omp").join(tree);
-        if !from.exists() {
-            continue;
-        }
-        let destination = staging.join(".omp").join(tree);
-        if let Err(error) = copy_directory(&from, &destination) {
-            return clone_failed(format!(
-                "The retained Discover artifacts could not be copied into the checkout: {error}"
-            ));
-        }
-    }
-    // The clone carries no harness for an arbitrary project, so the peer's slash
-    // command and the prompt it reads would not resolve. Ship both into the checkout.
-    if let Err(error) = crate::cli_install::install_discover_support(&staging) {
+    if let Err(error) = promote_remote_checkout(&remote_root, target, &staging, &run_id) {
         return clone_failed(format!(
-            "The Discover command wrappers could not be written into the checkout: {error}"
+            "The repository clone could not be kept for later runs: {error}"
         ));
+    }
+    release_scratch_entry(&remote_root, &staging_name);
+    let checkout = remote_checkout_directory(&remote_root, &target.owner, &target.repo);
+    if let Err(error) = prepare_reused_checkout(&remote_root, target, &checkout) {
+        let _ = fs::remove_dir_all(&checkout);
+        return clone_failed(format!("The saved checkout could not be prepared: {error}"));
     }
     {
         let mut state = lock(&mode.state);
         state.cloning = None;
         state.checkout = Some(Checkout {
             run_id,
-            dir: staging,
+            dir: checkout,
             target: target.clone(),
         });
         state.starting = true;
@@ -8521,7 +8623,7 @@ async fn resolve_discover_root(
     let target = lock(&mode.state).target.clone();
     let has_checkout = lock(&mode.state).checkout.is_some();
     if let (Some(target), false) = (target.as_ref(), has_checkout) {
-        if !clone_remote_project(app, mode, conn, target).await {
+        if !ensure_remote_checkout(app, mode, conn, target).await {
             return None;
         }
     }
@@ -8986,7 +9088,26 @@ async fn save_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url
         return;
     }
     let directory = remote_project_directory(&remote_root, &parsed.owner, &parsed.repo);
+    let had_record = directory.join(REMOTE_RECORD_NAME).is_file();
+    // The save's clone is the checkout its runs reuse. Keep it under the saved
+    // target instead of discarding it, so no run clones the repository again.
+    if let Err(error) = promote_remote_checkout(&remote_root, &parsed, &staging, &run_id) {
+        fail_clone(
+            app,
+            mode,
+            Some(conn),
+            &remote_root,
+            &staging,
+            &staging_name,
+            format!("The repository clone could not be kept for later runs: {error}."),
+        );
+        return;
+    }
+    release_scratch_entry(&remote_root, &staging_name);
     if let Err(error) = save_target_record(&directory, &parsed) {
+        if !had_record {
+            let _ = fs::remove_dir_all(&directory);
+        }
         fail_clone(
             app,
             mode,
@@ -8998,8 +9119,6 @@ async fn save_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url
         );
         return;
     }
-    let _ = fs::remove_dir_all(&staging);
-    release_scratch_entry(&remote_root, &staging_name);
     {
         let mut state = lock(&mode.state);
         state.cloning = None;
@@ -9073,11 +9192,11 @@ async fn start_remote(
             return;
         }
     };
-    if !clone_remote_project(app, mode, conn, &parsed).await {
+    if !ensure_remote_checkout(app, mode, conn, &parsed).await {
         return;
     }
     if discover_agent(&resumed.agent).is_none() {
-        clear_remote_checkout(app, mode);
+        release_remote_checkout(app, mode);
         push_state(app, mode);
         return;
     }
@@ -9182,16 +9301,16 @@ async fn resume_discover_run(app: Arc<App>, mode: Arc<Mode>, stored: StoredDisco
 /// is a filesystem cleanup only: a stopping dashboard publishes nothing.
 pub fn shutdown(app: &Arc<App>) {
     let mode = mode_for(app);
-    let (run, checkout, cloning, remote_root) = {
+    let (run, cloning, remote_root) = {
         let mut state = lock(&mode.state);
         state.request += 1;
         let run = state.run.take();
-        let checkout = state.checkout.take();
         let cloning = state.cloning.take();
+        state.checkout = None;
         state.all_active = false;
         state.starting = false;
         let remote_root = state.remote_root.clone();
-        (run, checkout, cloning, remote_root)
+        (run, cloning, remote_root)
     };
     if let Some(run) = run {
         if let Some(peer) = &run.peer {
@@ -9208,15 +9327,6 @@ pub fn shutdown(app: &Arc<App>) {
                 .unwrap_or_default();
             release_scratch_entry(&remote_root, &name);
         }
-    }
-    if let Some(checkout) = checkout {
-        let _ = fs::remove_dir_all(&checkout.dir);
-        let name = checkout
-            .dir
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        release_scratch_entry(&remote_root, &name);
     }
 }
 
@@ -9264,7 +9374,7 @@ fn stop_discover(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn) {
         }
         run
     };
-    clear_remote_checkout(app, mode);
+    release_remote_checkout(app, mode);
     app.shared.broadcast(json!({
         "type": "discoverStopped",
         "completed": false,

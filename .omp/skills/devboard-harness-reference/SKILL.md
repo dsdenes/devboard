@@ -1228,9 +1228,10 @@ revision re-spawns the same prompt including its original guidance; skills prepa
 the `/prepare-skills` prompt naming `GOAL_FILE` after restoring the same pre-run snapshot, so a
 resumed preparation that ends in failure restores the exact bytes captured before the original
 run. An interrupted discovery agent
-re-spawns its own command against the same host, or re-clones the stored remote project first, with
-its recorded activity kept as a prefix; the remaining agents of an interrupted Run all stay idle
-until the operator starts that command again. Restored activity is kept and new lines append. A pending lane or foreground question is replayed to every connecting client
+re-spawns its own command against the same host, or reuses the stored remote project's saved
+checkout, with its recorded activity kept as a prefix; the remaining agents of an interrupted Run
+all stay idle until the operator starts that command again. Restored activity is kept and new lines
+append. A pending lane or foreground question is replayed to every connecting client
 after the restored activity; answering a restored question that the replacement peer has not
 re-issued is refused with `The question is no longer pending.` and the page updates without a
 reload. Before re-spawning a unit, the replacement ends any recorded ACP child of the killed
@@ -2225,23 +2226,29 @@ a run ends. The `~` cannot occur in either URL segment, so distinct `owner/repo`
 `a/b-c` and `a-b/c` — always get different directories. Each directory keeps the bytes the agents
 published — `.omp/discover/` and, once a skill agent published, `.omp/skills/` — beside
 `project.json`, which records `url`,
-`owner`, `repo`, and the ISO `completedAt` time. A run's checkout is a transient
-`.staging-<run-id>` directory beside those projects; it never survives the run. The checkout starts
-with the retained `.omp` trees copied into it, so one agent's publication merges over the snapshot
-instead of replacing every other slice. While a run is live it owns a claim at
-`.runs/<checkout-name>.json` naming its process, and the claim and the `.runs/` directory leave with
-the checkout.
+`owner`, `repo`, and the ISO `completedAt` time, and beside `.checkout/`, the one clone that target
+reuses for every run. A save still clones into a transient `.staging-<run-id>` directory beside the
+projects, then moves that clone to `<owner>~<repo>/.checkout`; it is never discarded. A run reuses
+the saved checkout instead of cloning again: it restores the checkout to the commit the save
+recorded, removes files a stopped or failed run left behind, and copies the retained `.omp` trees
+into it, so one agent's publication merges over the snapshot instead of replacing every other
+slice, and installs the Discover command wrappers and prompt files the peer reads. Only a missing
+or unrestorable checkout is cloned once more. While a clone runs it owns a claim at
+`.runs/<staging-name>.json` naming its process, and the claim and the `.runs/` directory leave with
+the staging clone.
 
 A save broadcasts `discoverState` with `cloning = { url }` before spawning anything, then runs
 exactly one child: `git clone --depth 1 --single-branch --no-tags -- <url> .staging-<run-id>` with
 the retained root as its working directory, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=true`,
 `NO_COLOR=1`, and a 300-second timeout. The timeout ends the clone even when a helper inherits
 and holds the stderr pipe: the child's process group is killed, the staging checkout is removed,
-and the next Discover command is accepted. On success the staging clone is discarded and the saved
-target directory is created or refreshed: any previous `.omp/discover` and `.omp/skills` are
-deleted, `project.json` records the URL and save time, every card starts idle, the previous run's
-error and interrupted notice are cleared, and the repository becomes the active scope. A save
-starts no agent, no run, and no sequence. A malformed URL is refused before any clone, and a failed
+and the next Discover command is accepted. On success the staging clone is moved to
+`<owner>~<repo>/.checkout` and kept for every later run, and the saved target directory is created
+or refreshed: any previous `.omp/discover` and `.omp/skills` are deleted, `project.json` records the
+URL and save time, every card starts idle, the previous run's error and interrupted notice are
+cleared, and the repository becomes the active scope. Saving the same URL again clones once more
+and replaces that checkout, so a save is also how a stale checkout is refreshed. A save starts no
+agent, no run, and no sequence. A malformed URL is refused before any clone, and a failed
 clone reports exactly one `discoverError` while the previously active scope and the saved-target
 list stay unchanged. A failure raised after the HTTP answer window closed — a clone that fails
 after its first `discoverState` — is kept as the mode's notice and travels with the next
@@ -2249,9 +2256,11 @@ after its first `discoverState` — is kept as the mode's notice and travels wit
 to the previous scope.
 
 Every agent start, `Run all`, PR Style, PR Comment Knowledge, and the Glossary and skill pages use
-the active target. A run first clones the saved repository into a transient checkout, runs its
-slice or the sequence against it, publishes into the checkout's `.omp`, copies the published tree
-into `<owner>~<repo>/`, rewrites `project.json` with the completion time, and removes the checkout.
+the active target. A run reuses the saved `<owner>~<repo>/.checkout`, runs its slice or the
+sequence against it, publishes into the checkout's `.omp`, copies the published tree
+into `<owner>~<repo>/.omp`, rewrites `project.json` with the completion time, and keeps the
+checkout for the next run. No run clones a repository whose checkout is present and readable, and
+only a missing or damaged checkout is cloned once.
 Every peer starts with `--no-skills`, so neither a clone's nor a host's `.omp/skills` are discovered
 or loaded; each agent contract excludes every `.omp` path, and OMP's background description
 compression of a foreign skill would otherwise log a warning the watchdog files. A failed clone or
@@ -2274,34 +2283,36 @@ saving the same repository again in any letter case, with a trailing slash, or w
 updates that entry's URL and save time and moves it to the top. A target with no published results
 stays listed, because entering a target always forgets its results. `discoverState` carries this
 list as `retained` (`{url, owner, repo, completedAt}[]`) and `target.checkout`, which is true only
-while the active project's transient clone exists.
+while a run holds the active target's saved checkout.
 
 Durable state stores the active target as URL, owner, and repository only. A replacement restores
 it whenever `<owner>~<repo>` holds a readable `project.json`, without a clone or a new run and even
 when it has no `.omp/discover`; otherwise it starts on the host target, drops that one stored
 target, keeps every other saved entry, and sends one `discoverError` naming the missing project to
-the next client. Startup removes every `.staging-*` directory and any leftover directory containing
-`.git` before a recorded run resumes, so the resumed agent starts from a fresh checkout. The one
-exception is a transient another live dashboard still claims: two dashboards may serve the same
-repository with one `STATE_DIR`, and a starting dashboard never deletes a checkout a running one
-owns. A restart during a remote run ends the recorded child and keeps its saved target; the
-replacement re-clones the project the stored run named — not whichever target is displayed — runs
-the interrupted agent, and replaces the publication only on success. A stopped dashboard removes
-its own checkout and claim.
+the next client. Startup removes every transient `.staging-*` directory and any leftover top-level
+directory containing `.git` before a recorded run resumes; a saved target's `.checkout` survives,
+so the resumed run reuses it. The one exception is a transient another live dashboard still
+claims: two dashboards may serve the same repository with one `STATE_DIR`, and a starting dashboard
+never deletes a checkout a running one owns. A restart during a remote run ends the recorded child
+and keeps its saved target; the replacement reuses the project's checkout — the project the stored
+run named, not whichever target is displayed — runs the interrupted agent, and replaces the
+publication only on success. A stopped dashboard removes its own transient staging clone and claim;
+the saved checkout stays.
 
 The protocol adds `{ "type": "saveDiscoverRemote", "url": string }`,
 `{ "type": "switchDiscoverRemote", "url": string }`,
 `{ "type": "removeDiscoverRemote", "url": string }`, and `{ "type": "clearDiscoverRemote" }`. A
 malformed payload, a missing or non-string `url`, and an unknown command receive the existing
 unknown-command treatment and change nothing; an unknown or malformed URL in a switch or removal
-receives one `discoverError` naming it. `saveDiscoverRemote` clones the repository once, saves it
-as the active scope, and starts no discovery; `switchDiscoverRemote` changes the active target to a
-saved repository, deletes that target's published `.omp/discover` and `.omp/skills`, resets every
-card to idle, and renders an empty UI without cloning, crawling, or network access;
-`removeDiscoverRemote` deletes exactly that project's directory and list entry, returning to the
-host target when it was the active one; `clearDiscoverRemote` returns to the host target and keeps
-every project and its bytes. All three are refused with one `discoverError`, changing nothing,
-while a clone or a Discover run is active or while the existing busy rules refuse
+receives one `discoverError` naming it. `saveDiscoverRemote` clones the repository once, keeps that
+clone as the target's checkout for every later run, saves it as the active scope, and starts no
+discovery; `switchDiscoverRemote` changes the active target to a saved repository, deletes that
+target's published `.omp/discover` and `.omp/skills`, resets every card to idle, and renders an
+empty UI without cloning, crawling, or network access; `removeDiscoverRemote` deletes exactly that
+project's directory — its `.checkout` included — and its list entry, returning to the host target
+when it was the active one; `clearDiscoverRemote` returns to the host target and keeps every
+project, its checkout, and its bytes. All three are refused with one `discoverError`, changing
+nothing, while a clone or a Discover run is active or while the existing busy rules refuse
 `clearDiscoverRemote`.
 
 `discoverState` keeps every existing field and adds `remoteAvailable`, `retained`, `target`

@@ -610,6 +610,10 @@ async fn remote_targets_clone_switch_and_refuse() {
         Some("0")
     );
     assert_eq!(request.timeout_ms, 300_000);
+    assert!(
+        scratch_root.join("acme~fresh/.checkout/.git").is_dir(),
+        "the save keeps its clone as the target's checkout instead of discarding it"
+    );
 
     app.command(&conn, Command::GetDiscover).await;
     let after = next_frame(&mut inbox, Duration::from_secs(10)).await;
@@ -685,6 +689,35 @@ async fn remote_targets_clone_switch_and_refuse() {
     assert_eq!(
         refusal["message"],
         json!("No saved Discover target matches https://github.com/acme/retained.")
+    );
+}
+
+/// Startup hygiene clears transient staging and keeps the checkout a saved
+/// target reuses, so a restart never makes the next run clone again.
+#[test]
+fn startup_keeps_a_saved_checkout_and_removes_transient_staging() {
+    let scratch = Scratch::new("remote-cleanup");
+    let root = scratch.path().join("discover-remote");
+    let saved = root.join("acme~kept");
+    write(
+        &saved.join("project.json"),
+        "{\n  \"url\": \"https://github.com/acme/kept\",\n  \"owner\": \"acme\",\n  \"repo\": \"kept\",\n  \"completedAt\": \"2026-05-01T00:00:00.000Z\"\n}\n",
+    );
+    std::fs::create_dir_all(saved.join(".checkout/.git")).expect("a saved checkout");
+    std::fs::create_dir_all(root.join(".staging-run-abandoned/.git"))
+        .expect("an abandoned staging clone");
+    devboard::discover_mode::cleanup_remote_scratch(&root);
+    assert!(
+        saved.join(".checkout/.git").is_dir(),
+        "the saved checkout survives startup"
+    );
+    assert!(
+        saved.join("project.json").is_file(),
+        "the saved target stays listed"
+    );
+    assert!(
+        !root.join(".staging-run-abandoned").exists(),
+        "transient staging leaves on startup"
     );
 }
 
@@ -1077,10 +1110,10 @@ async fn a_private_save_clones_with_the_resolved_gh_identity() {
     devboard::discover_mode::set_clone_runner(None);
 }
 
-/// A run on the saved private target clones with the same resolved identity,
-/// so every mode starts instead of failing at the clone.
+/// A run on the saved private target reuses the checkout the save's
+/// credentialed clone produced and never clones again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_private_run_clones_with_the_resolved_gh_identity() {
+async fn a_private_run_reuses_the_saved_checkout() {
     let _clone_guard = CLONE_LOCK.lock().await;
     let scratch = Scratch::new("clone-credential-run");
     let repo = fixture_repo(&scratch, "repo", true);
@@ -1145,15 +1178,14 @@ async fn a_private_run_clones_with_the_resolved_gh_identity() {
     let requests = clones.lock().unwrap().clone();
     assert_eq!(
         requests.len(),
-        4,
-        "the save and the run each try anonymously, then with the credential"
+        2,
+        "the save tries anonymously then with the credential; the run reuses the checkout"
     );
     let order: Vec<bool> = requests.iter().map(presents_credential).collect();
-    assert_eq!(order, vec![false, true, false, true], "{order:?}");
+    assert_eq!(order, vec![false, true], "{order:?}");
     assert_eq!(requests[0].argv, requests[1].argv);
-    assert_eq!(requests[2].argv, requests[3].argv);
     assert_eq!(
-        requests[3]
+        requests[1]
             .env
             .get("GIT_CONFIG_VALUE_0")
             .map(String::as_str),
@@ -1164,6 +1196,10 @@ async fn a_private_run_clones_with_the_resolved_gh_identity() {
     assert!(
         target.join(".omp/discover/pr-style.json").is_file(),
         "the run reached its publication"
+    );
+    assert!(
+        target.join(".checkout/.git").is_dir(),
+        "the saved checkout stays for the next run"
     );
     app.command(&conn, Command::GetDiscover).await;
     let read = next_frame(&mut inbox, Duration::from_secs(10)).await;
@@ -2191,16 +2227,27 @@ async fn one_agent_runs_against_the_saved_target() {
     let started = by_type(&frames, "discoverStarted");
     assert_eq!(started.len(), 1);
     assert_eq!(started[0]["agent"], json!("discover-pr-style"));
+    assert!(
+        frames
+            .iter()
+            .filter(|frame| frame["type"] == json!("discoverState"))
+            .all(|frame| frame["state"]["cloning"].is_null()),
+        "starting PR Style reuses the saved checkout and never clones: {frames:?}"
+    );
     assert_eq!(
         clones.lock().unwrap().len(),
-        2,
-        "one save and one run clone"
+        1,
+        "the save clones once and the run reuses that checkout"
     );
 
     let target = state.join("discover-remote/acme~fresh");
     assert!(
         target.join(".omp/discover/pr-style.json").is_file(),
         "the target holds the PR Style publication"
+    );
+    assert!(
+        target.join(".checkout/.git").is_dir(),
+        "the run's checkout stays under the saved target"
     );
     assert!(
         !repo.join(".omp/discover").exists(),
@@ -3012,10 +3059,18 @@ async fn a_remote_run_retains_its_published_snapshot() {
     let stopped = by_type(&frames, "discoverStopped");
     assert_eq!(stopped.len(), 1);
     assert_eq!(stopped[0]["completed"], json!(true));
-    assert_eq!(clones.lock().unwrap().len(), 2);
+    assert_eq!(
+        clones.lock().unwrap().len(),
+        1,
+        "the save cloned once and every agent of the sequence reused that checkout"
+    );
 
     let remote_root = state.join("discover-remote");
     let retained = remote_root.join("acme~fresh");
+    assert!(
+        retained.join(".checkout/.git").is_dir(),
+        "the saved checkout survives the whole sequence"
+    );
     assert!(retained.join("project.json").is_file());
     assert!(retained.join(".omp/discover/manifest.json").is_file());
     assert!(retained.join(".omp/discover/sheet.json").is_file());
