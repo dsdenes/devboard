@@ -2923,12 +2923,14 @@ impl Adapter {
     }
 
     /// Whether the shared control plane starts this family. The Release Train
-    /// owns its own durable enabled record and auto-start; Deploy is
-    /// push-triggered and has no Start an operator can leave enabled.
+    /// owns its own durable enabled record and auto-start. Every other family
+    /// honors the operator's Start across a dashboard restart and a version
+    /// change, Deploy included: it is push-triggered, so it has no cadence,
+    /// but its Start is a durable command like any other.
     fn auto_starts(&self) -> bool {
         matches!(
             self,
-            Adapter::Repo(_) | Adapter::Watchdog(_) | Adapter::Mcp(_)
+            Adapter::Repo(_) | Adapter::Watchdog(_) | Adapter::Mcp(_) | Adapter::Deploy(_)
         )
     }
 

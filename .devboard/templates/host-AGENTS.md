@@ -333,6 +333,10 @@ The host project's own `AGENTS.md` owns how that deployment happens.
 - **Trigger.** It is push-triggered, with no cadence and no timer: the descriptor has no interval,
   the page renders no cadence field, and one coalesced run exists per advance of the served
   checkout's `main`. An advance that arrives during a live run is folded into the next run.
+- **Durable Start.** The operator's Start survives a dashboard restart and a version change: an
+  enabled, confirmed family starts its worker again when the recorded worker is dead, and a live
+  worker of an older version is drained and replaced by the newest. Only an explicit Stop clears
+  it.
 - **Worktree.** Every run deploys the triggering commit from the fast-forward-only worktree at
   `<served checkout>/.worktree/deploy-main`. Nothing edits the served checkout, moves `main`,
   force-updates a ref, or rewrites history.

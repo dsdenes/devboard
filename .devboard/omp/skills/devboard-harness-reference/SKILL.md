@@ -2634,6 +2634,9 @@ Background agents.
   `agent-cadence` or `agent-save-cadence`, and a settings write carrying `intervalMinutes` is
   refused with an error whose text names the family as push-triggered. The filing-limit fields
   stay.
+- The operator's Start is durable: a dashboard that starts with the family enabled and confirmed
+  starts its worker again when the recorded worker is dead, and a live worker of an older version
+  is drained and replaced. Only an explicit Stop clears it.
 - One coalesced run per advance: the worker watches the served checkout's `main`, and every
   advance it observes becomes at most one run at the newest commit. An advance that arrives
   before the live run ends is folded into the next run after it; the family never queues one run
