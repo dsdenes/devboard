@@ -2981,7 +2981,7 @@ pub fn run_cleanup_with_policy(
     // swept first, so a worktree's `.tmp` is gone before the worktree itself
     // leaves. A dry run reports the same candidates and changes nothing.
     let builds = if sections.builds {
-        crate::workers::builds::run_build_cleanup_with(
+        crate::workers::builds::run_build_cleanup_with_age(
             root,
             dry_run,
             crate::workers::builds::TARGET_DEBUG_MAX_BYTES,
@@ -2997,6 +2997,7 @@ pub fn run_cleanup_with_policy(
                 }
                 directories
             },
+            policy.worktrees.min_age_ms,
         )
     } else {
         crate::workers::builds::BuildCleanupReport::default()

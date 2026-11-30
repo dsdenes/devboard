@@ -3720,9 +3720,11 @@ checked out in any worktree is never deleted.
 The aggressive profile (`devboard cleanup --aggressive`, and the Goal lifecycle's own pass) also
 removes a clean unmerged worktree once both its branch commit and its directory have been idle for
 24 hours. It writes the same patch first, then removes the worktree and `git branch -D` its
-branch, so an abandoned attempt survives as a patch. The Goal lifecycle runs this pass when a run
-starts, after every lane ends, and when the run ends; while another lane is live it uses the
-default retention and only reclaimed merged worktrees and build output.
+branch, so an abandoned attempt survives as a patch. No worktree directory, and no worktree build
+directory, modified in the last hour is a candidate, so a checkout an agent is still populating
+never leaves under a concurrent pass. The Goal lifecycle runs this pass when a run starts, after
+every lane ends, and when the run ends; while another lane is live it uses the default retention
+and only reclaims merged worktrees and build output.
 
 #### Build output
 

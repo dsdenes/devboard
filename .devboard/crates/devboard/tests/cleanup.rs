@@ -1081,6 +1081,27 @@ fn a_fresh_unmerged_worktree_survives_the_aggressive_pass() {
 }
 
 #[test]
+fn the_aggressive_pass_leaves_a_just_created_worktree_and_its_build_output() {
+    let directory = root("worktree-aggressive-new");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let path = add_worktree(&repo, "just-created", "just-created");
+    let debug = path.join(".devboard").join("target").join("debug");
+    write_bytes(
+        &debug.join("deps").join("libfresh-cccccccccccccccc.rlib"),
+        64,
+    );
+
+    let report = run_goal_cleanup(&repo, epoch_ms(), false, &[], true);
+
+    assert!(path.exists(), "a worktree created this hour stays");
+    assert!(debug.exists(), "its build output stays");
+    assert!(report.worktrees.removed.is_empty());
+    assert!(report.builds.removed.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_default_pass_keeps_an_idle_unmerged_worktree() {
     let directory = root("worktree-default-unmerged");
     let repo = directory.join("repo");

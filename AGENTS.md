@@ -438,8 +438,9 @@ worktree, under `.worktree/*` and `.worktrees/*`, `.devboard/.test-tmp`, and
 `.devboard/target/debug` beyond its 20 GiB cap; a live worktree target is skipped and named. The
 Goal lifecycle runs an aggressive pass at each run's start, after every lane ends, and when the run
 finishes: a merged worktree leaves, a clean unmerged worktree idle for a day is written as a patch
-and removed with its branch, and no worktree, branch, tracked file, or commit still in use is
-removed. `devboard cleanup --once --aggressive` runs that same pass by hand.
+and removed with its branch, and a worktree or build directory touched in the last hour is left
+alone. No worktree, branch, tracked file, or commit still in use is removed.
+`devboard cleanup --once --aggressive` runs that same pass by hand.
 
 ## Cross-boundary changes
 

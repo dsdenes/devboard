@@ -81,6 +81,14 @@ pub struct BuildCleanupReport {
     pub skipped: Option<String>,
 }
 
+/// The current instant in epoch milliseconds.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 fn modified_ms(path: &Path) -> i64 {
     std::fs::symlink_metadata(path)
         .and_then(|metadata| metadata.modified())
@@ -430,6 +438,28 @@ pub fn run_build_cleanup_with(
     build_running_in: &dyn Fn(&Path) -> bool,
     busy_directories: &dyn Fn() -> Vec<PathBuf>,
 ) -> BuildCleanupReport {
+    run_build_cleanup_with_age(
+        root,
+        dry_run,
+        max_bytes,
+        build_running_in,
+        busy_directories,
+        0,
+    )
+}
+
+/// `run_build_cleanup_with` with a minimum age for a worktree's build
+/// directory. A directory modified more recently than that is left for the
+/// next pass, so a build an agent just started is never removed between its
+/// process-table sample and its cargo lock.
+pub fn run_build_cleanup_with_age(
+    root: &Path,
+    dry_run: bool,
+    max_bytes: u64,
+    build_running_in: &dyn Fn(&Path) -> bool,
+    busy_directories: &dyn Fn() -> Vec<PathBuf>,
+    min_age_ms: i64,
+) -> BuildCleanupReport {
     let mut report = BuildCleanupReport::default();
     let debug = root.join(".devboard").join("target").join("debug");
     let canonical_before = if debug.is_dir() {
@@ -452,11 +482,16 @@ pub fn run_build_cleanup_with(
     let busy = busy_directories();
     let mut worktree_before = 0u64;
     let mut worktree_after = 0u64;
+    let now = now_ms();
     for (worktree, worktree_debug) in worktree_debug_directories(root) {
         let bytes = apparent_size(&worktree_debug);
         worktree_before += bytes;
         let real = canonical(&worktree);
         if busy.iter().any(|directory| directory.starts_with(&real)) {
+            worktree_after += bytes;
+            continue;
+        }
+        if min_age_ms > 0 && now.saturating_sub(modified_ms(&worktree_debug)) < min_age_ms {
             worktree_after += bytes;
             continue;
         }

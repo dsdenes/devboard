@@ -34,6 +34,10 @@ pub const AGGRESSIVE_WORKTREE_IDLE_MS: i64 = 24 * 60 * 60 * 1000;
 pub struct WorktreeRetention {
     /// How long an unmerged branch or worktree must be idle.
     pub idle_ms: i64,
+    /// The minimum age any worktree directory needs before a pass removes it.
+    /// A freshly created checkout, and one an agent is still populating, never
+    /// leaves under a concurrent pass.
+    pub min_age_ms: i64,
     /// Whether a clean, idle, unmerged worktree is patched and removed. The
     /// default keeps every unmerged worktree and only reclaims its branch once
     /// no checkout holds it.
@@ -46,6 +50,7 @@ impl WorktreeRetention {
     /// after 30 idle days.
     pub const NORMAL: Self = Self {
         idle_ms: WORKTREE_IDLE_MS,
+        min_age_ms: 0,
         remove_idle_worktrees: false,
     };
 
@@ -54,6 +59,7 @@ impl WorktreeRetention {
     /// checkout leaves on the same window.
     pub const AGGRESSIVE: Self = Self {
         idle_ms: AGGRESSIVE_WORKTREE_IDLE_MS,
+        min_age_ms: 60 * 60 * 1000,
         remove_idle_worktrees: true,
     };
 }
@@ -405,6 +411,12 @@ pub fn run_worktree_cleanup_with(
         };
         if !status.trim().is_empty() {
             continue;
+        }
+        if retention.min_age_ms > 0 {
+            let modified = modified_ms(&path).unwrap_or(0);
+            if now_ms.saturating_sub(modified) < retention.min_age_ms {
+                continue;
+            }
         }
         let merged = is_ancestor(&root, &branch, "main");
         if !merged && !retention.remove_idle_worktrees {
