@@ -2407,15 +2407,21 @@ impl GoalRun {
             return;
         }
 
-        if let Some(epic) = lock(&self.inner)
-            .known_epics
-            .iter()
-            .find(|epic| epic.id() == id)
-            .cloned()
         {
+            // One guard for both the lookup and the update. An `if let` whose
+            // scrutinee locks this mutex keeps that guard alive through its
+            // body, so writing `if let Some(epic) = lock(&self.inner)…` and
+            // then locking `inner` again deadlocks the whole runtime.
             let mut inner = lock(&self.inner);
-            if let Some(state) = inner.epic_states.get_mut(id) {
-                state.epic = epic;
+            if let Some(epic) = inner
+                .known_epics
+                .iter()
+                .find(|epic| epic.id() == id)
+                .cloned()
+            {
+                if let Some(state) = inner.epic_states.get_mut(id) {
+                    state.epic = epic;
+                }
             }
         }
         let stopped_main = self.read_main_revision(app).await;

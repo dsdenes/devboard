@@ -249,32 +249,53 @@ impl Journal {
             Ok(state) => state,
             Err(_) => return,
         };
+        let bytes = line.len() as u64;
+        let mut error = match self.append(&mut state, &line, bytes) {
+            Ok(()) => {
+                // A recovered journal reports its next failure again.
+                self.reported.store(false, Ordering::Relaxed);
+                return;
+            }
+            Err(error) => error,
+        };
+        if error.kind() == std::io::ErrorKind::NotFound {
+            // The journal directory can disappear under a live process. A
+            // sticky `opened` flag would then swallow every later record for
+            // the rest of the run, so forget the open state and recreate the
+            // directory once.
+            state.opened = false;
+            state.size = 0;
+            match self.append(&mut state, &line, bytes) {
+                Ok(()) => return,
+                Err(retry) => error = retry,
+            }
+        }
+        if !self.reported.swap(true, Ordering::Relaxed) {
+            eprintln!(
+                "journal: could not write {}: {}",
+                self.path.display(),
+                error
+            );
+        }
+    }
+
+    /// One append under an already held state guard.
+    fn append(&self, state: &mut JournalState, line: &str, bytes: u64) -> std::io::Result<()> {
         if !state.opened {
-            let _ = fs::create_dir_all(self.path.parent().unwrap_or(Path::new(".")));
+            fs::create_dir_all(self.path.parent().unwrap_or(Path::new(".")))?;
             state.size = fs::metadata(&self.path).map(|meta| meta.len()).unwrap_or(0);
             state.opened = true;
         }
-        let bytes = line.len() as u64;
         if state.size > 0 && state.size + bytes > self.rotate_bytes {
-            self.rotate(&mut state);
+            self.rotate(state);
         }
-        match OpenOptions::new()
+        let mut file = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&self.path)
-            .and_then(|mut file| file.write_all(line.as_bytes()))
-        {
-            Ok(()) => state.size += bytes,
-            Err(error) => {
-                if !self.reported.swap(true, Ordering::Relaxed) {
-                    eprintln!(
-                        "journal: could not write {}: {}",
-                        self.path.display(),
-                        error
-                    );
-                }
-            }
-        }
+            .open(&self.path)?;
+        file.write_all(line.as_bytes())?;
+        state.size += bytes;
+        Ok(())
     }
 
     fn rotate(&self, state: &mut JournalState) {
@@ -322,6 +343,29 @@ mod tests {
             repo_key(Path::new("/checkout/./sub/../repo")),
             repo_key(Path::new("/checkout/repo"))
         );
+    }
+
+    #[test]
+    fn a_deleted_journal_directory_is_recreated_on_the_next_write() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.test-tmp")
+            .join(format!("journal-reopen-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let repo = Path::new("/checkout/repo");
+        let journal = Journal::open(&root, repo, 8080);
+        journal.write("activity", "before the deletion", None);
+        assert!(
+            journal.path.is_file(),
+            "the first record creates the journal"
+        );
+        fs::remove_dir_all(root.join("journal")).expect("the journal directory is removable");
+        journal.write("activity", "after the deletion", None);
+        let text = fs::read_to_string(&journal.path).expect("the journal came back");
+        assert!(
+            text.contains("after the deletion"),
+            "the record written after the deletion is kept: {text}"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1361,6 +1361,18 @@ records the resolved port after it. A client that reaches the port while the das
 therefore meets a refused connection it retries, never a listener that accepts a request and
 holds it until the startup completes.
 
+One thread outside the async runtime watches a pulse the runtime must keep beating every 250 ms.
+A runtime that stops scheduling — a task blocked on a lock it already holds, so no worker polls
+the I/O driver — stays alive and answers nothing while its updater, workers, and pages stop with
+it. When the pulse is silent past the threshold (20 s by default, `DEVBOARD_STALL_SECONDS`
+overrides it in seconds; `0` disables the watchdog, values below 5 are raised to 5), the thread
+appends a `server-error` journal record without taking the journal's mutex, writes
+`<STATE_DIR>/stall-watchdog-report.txt` with the thread count and kernel states, and re-execs the
+same program with the same arguments and environment. The listener and the frozen threads are
+replaced, the durable state restores, and the dashboard serves again in place. A stall inside the
+five-minute restart cooldown is not transient, so that one exits 70 and leaves the diagnosis
+instead of restarting forever; the record is `<STATE_DIR>/stall-watchdog.json`.
+
 ## Flow Mode
 
 The activity bar carries five client-only modes, `Goal`, `Issues`, `Flow`, `Discover`, and

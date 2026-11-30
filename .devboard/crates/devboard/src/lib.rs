@@ -67,6 +67,7 @@ pub mod runtime_boundary;
 pub mod sampling;
 pub mod skill_frontmatter;
 pub mod source_refresh;
+pub mod stall;
 pub mod state;
 pub mod supervision;
 pub mod text_budget;

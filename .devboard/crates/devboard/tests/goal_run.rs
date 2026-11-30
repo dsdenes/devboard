@@ -399,6 +399,112 @@ async fn lifecycle_starts_lanes_relays_activity_and_finishes() {
     );
 }
 
+/// Aborts the test binary when a lane deadlocks the runtime, so a regression
+/// fails this suite instead of hanging it. The owning test clears the flag on
+/// return; only a frozen runtime leaves it set for the whole bound.
+struct StallGuard(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for StallGuard {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn stall_guard(seconds: u64) -> StallGuard {
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watch = std::sync::Arc::clone(&done);
+    let _ = std::thread::Builder::new()
+        .name("goal-run-stall-guard".to_string())
+        .spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+            while std::time::Instant::now() < deadline {
+                if watch.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            eprintln!("the goal runtime stopped scheduling: aborting the test binary");
+            std::process::abort();
+        });
+    StallGuard(done)
+}
+
+/// A lane whose peer ends with its epic still open must park and keep the
+/// dashboard answering. The refresh of that lane's epic used to take `inner`
+/// twice: the `if let` scrutinee kept its guard through the body, the second
+/// lock deadlocked the thread while it held `inner`, and every task that
+/// needed `inner` next — the I/O driver included — stopped with it.
+#[tokio::test]
+async fn a_blocked_lane_parks_without_freezing_the_runtime() {
+    let _guard = serial().lock().await;
+    let _stall = stall_guard(30);
+    let scratch = Scratch::new("lane-park");
+    let tracker_file = scratch.path().join("tracker.json");
+    std::fs::write(
+        &tracker_file,
+        serde_json::to_string(&json!([
+            {"number": 7, "title": "Epic seven", "url": "https://gitea.test/7"}
+        ]))
+        .expect("tracker JSON"),
+    )
+    .expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+
+    let command = stub_command(
+        &scratch,
+        &[
+            &format!("--fixture-tracker={}", tracker_file.display()),
+            "--blocker-epic=7",
+        ],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+
+    collect_until(
+        &mut inbox,
+        |frame| frame["type"] == "runStopped" && frame["status"] == "parked",
+        25_000,
+    )
+    .await;
+    // The lane snapshot follows the stop frame; reaching it proves the runtime
+    // kept scheduling after the epic refresh.
+    frame_matching(
+        &mut inbox,
+        |frame| {
+            frame["type"] == "laneState"
+                && frame["lanes"].as_array().is_some_and(|lanes| {
+                    lanes
+                        .iter()
+                        .any(|lane| lane["kind"] == "implementation" && lane["status"] == "parked")
+                })
+        },
+        5_000,
+    )
+    .await;
+
+    // The runtime still schedules: the state file records the parked lane.
+    let state = state_value(&scratch);
+    assert_eq!(state["lifecycleRunning"], true, "{state:?}");
+    assert!(
+        state["lanes"]
+            .as_array()
+            .is_some_and(|lanes| lanes.iter().any(|lane| lane["status"] == "parked")),
+        "the parked lane survives in the durable state: {state:?}"
+    );
+
+    app.command(&conn, Command::StopLifecycle).await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "lifecycleState" && frame["stage"] == "goal",
+        10_000,
+    )
+    .await;
+}
+
 /// The start gate reads `SKILL.md` through the same frontmatter rule as
 /// `GET /skills`, so the one prepared skill counts even when an editor saved it
 /// with a UTF-8 byte-order mark.

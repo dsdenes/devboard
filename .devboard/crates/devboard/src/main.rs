@@ -344,6 +344,20 @@ async fn serve_command(args: &[String]) -> anyhow::Result<()> {
     if configured_port == 0 {
         record_bound_port(config.port);
     }
+    // The listener is bound and the runtime is serving: give the stall
+    // watchdog the pulse its own thread watches. A runtime that stops
+    // scheduling freezes every page, the updater, and the workers while the
+    // pid stays alive, so the process replaces itself instead of hanging.
+    let heartbeat = devboard::stall::Heartbeat::new();
+    devboard::stall::start_runtime_beat(std::sync::Arc::clone(&heartbeat));
+    devboard::stall::start(
+        devboard::stall::StallContext {
+            state_dir: config.state_dir.clone(),
+            repo_dir: config.repo_dir.clone(),
+            port: config.port,
+        },
+        heartbeat,
+    );
     println!(
         "ADR interface listening on http://{}:{}/",
         config.hostname, config.port
