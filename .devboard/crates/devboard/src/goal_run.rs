@@ -655,6 +655,7 @@ struct GoalRun {
     unwound: Notify,
     generation_gate: tokio::sync::Mutex<()>,
     resume_scheduled: AtomicBool,
+    cleanup_running: AtomicBool,
     admission: AdmissionGate,
 }
 
@@ -673,6 +674,7 @@ pub fn init(app: &Arc<App>) {
         unwound: Notify::new(),
         generation_gate: tokio::sync::Mutex::new(()),
         resume_scheduled: AtomicBool::new(false),
+        cleanup_running: AtomicBool::new(false),
         admission: AdmissionGate::default(),
     });
     let _ = owner.app.set(Arc::downgrade(app));
@@ -1611,6 +1613,7 @@ impl GoalRun {
         app.shared.journal.write("lifecycle", "start", None);
         self.start_main_watcher(app);
         self.publish_lifecycle(app, true);
+        self.spawn_goal_cleanup(app, true);
 
         let this = Arc::clone(self);
         let app = Arc::clone(app);
@@ -1686,6 +1689,7 @@ impl GoalRun {
             self.publish_lifecycle(app, false);
         }
         self.wake_lifecycle();
+        self.spawn_goal_cleanup(app, true);
     }
 
     fn pause_lifecycle(self: &Arc<Self>, target: &Target) {
@@ -2163,6 +2167,56 @@ impl GoalRun {
             .live
             .get(&lane.id)
             .is_some_and(|current| Arc::ptr_eq(current, lane))
+    }
+
+    /// Runs one cleanup pass off the runtime, so a lane that just ended does
+    /// not wait for a filesystem walk. `aggressive_worktrees` is false while
+    /// another lane is live: only the pass at a run's start or end may touch an
+    /// idle unmerged worktree.
+    fn spawn_goal_cleanup(self: &Arc<Self>, app: &Arc<App>, aggressive_worktrees: bool) {
+        if self.cleanup_running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let this = Arc::clone(self);
+        let app = Arc::clone(app);
+        tokio::task::spawn_blocking(move || {
+            let root = app.config().repo_dir.clone();
+            let instances = crate::workers::watchdog::discover_instances_for(&root);
+            let report = crate::workers::watchdog::run_goal_cleanup(
+                &root,
+                crate::workers::watchdog::epoch_ms(),
+                false,
+                &instances,
+                aggressive_worktrees,
+            );
+            let worktrees = report.worktrees.removed.len();
+            let builds = report.builds.removed.len();
+            let bytes: u64 = report
+                .worktrees
+                .removed
+                .iter()
+                .map(|candidate| candidate.bytes)
+                .chain(
+                    report
+                        .builds
+                        .removed
+                        .iter()
+                        .map(|candidate| candidate.bytes),
+                )
+                .sum();
+            let errors = report.worktrees.errors.len() + report.builds.errors.len();
+            if worktrees > 0 || builds > 0 || errors > 0 {
+                app.shared.journal.write(
+                    "cleanup",
+                    &format!(
+                        "goal aggressive={aggressive_worktrees} worktrees={worktrees} \
+                         builds={builds} bytes={bytes} errors={errors}"
+                    ),
+                    None,
+                );
+            }
+            this.cleanup_running.store(false, Ordering::SeqCst);
+        });
     }
 
     fn add_lane(self: &Arc<Self>, app: &Arc<App>, lane: Arc<Lane>) {
@@ -2721,8 +2775,11 @@ impl GoalRun {
         }
         lane.close_peer();
         *lock(&lane.question) = None;
-        let mut inner = lock(&self.inner);
-        inner.live.remove(&lane.id);
+        {
+            let mut inner = lock(&self.inner);
+            inner.live.remove(&lane.id);
+        }
+        self.spawn_goal_cleanup(app, !self.lanes_busy());
     }
 
     async fn drive_lane_peer(

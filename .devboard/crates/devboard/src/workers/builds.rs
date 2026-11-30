@@ -19,12 +19,14 @@
 //! no build runs; a pass that cannot take it leaves the directory to the next
 //! cycle.
 //!
-//! Every checked-out worktree under `.worktree/` loses its whole
-//! `target/debug` in the same pass unless a live process works inside it. A
-//! worktree is removed only once its branch is merged, so an abandoned
-//! unmerged one would otherwise keep its build tree forever; that output
-//! shares the filesystem the CI runner builds on, and an unbounded one fills
-//! the host until a link step fails with `No space left on device`.
+//! Every checked-out worktree under the checkout — the registered ones, and
+//! the entries of `.worktree/` and `.worktrees/` — loses its whole
+//! `target/debug` and `.devboard/target/debug` in the same pass unless a live
+//! process works inside it. A worktree is removed only once its branch is
+//! merged, so an abandoned unmerged one would otherwise keep its build tree
+//! forever; that output shares the filesystem the CI runner builds on, and an
+//! unbounded one fills the host until a link step fails with `No space left on
+//! device`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -240,26 +242,23 @@ fn duplicate_candidates(deps: &Path, report: &mut BuildCleanupReport) -> Vec<Bui
     candidates
 }
 
-/// Every checked-out worktree's `target/debug`, paired with the worktree
-/// directory it belongs to, in path order.
+/// Every checked-out worktree's `target/debug` and `.devboard/target/debug`,
+/// paired with the worktree directory it belongs to, in path order.
 fn worktree_debug_directories(root: &Path) -> Vec<(PathBuf, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(root.join(".worktree")) else {
-        return Vec::new();
-    };
     let mut found = Vec::new();
-    for entry in entries.flatten() {
-        let worktree = entry.path();
-        if !worktree.join(".git").exists() {
-            continue;
-        }
-        let debug = worktree.join(".devboard").join("target").join("debug");
-        // A symlinked build directory is left alone: the sweep never follows
-        // one out of the checkout it belongs to.
-        let real_directory = std::fs::symlink_metadata(&debug)
-            .map(|metadata| metadata.is_dir())
-            .unwrap_or(false);
-        if real_directory {
-            found.push((worktree, debug));
+    for worktree in crate::workers::worktrees::worktree_directories(root) {
+        for debug in [
+            worktree.join("target").join("debug"),
+            worktree.join(".devboard").join("target").join("debug"),
+        ] {
+            // A symlinked build directory is left alone: the sweep never
+            // follows one out of the checkout it belongs to.
+            let real_directory = std::fs::symlink_metadata(&debug)
+                .map(|metadata| metadata.is_dir())
+                .unwrap_or(false);
+            if real_directory {
+                found.push((worktree.clone(), debug));
+            }
         }
     }
     found.sort();

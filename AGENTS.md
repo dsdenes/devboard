@@ -433,9 +433,13 @@ calibrates iocost for the root device. The slice and every transient scope under
 `IOWeight=10`; `DEVBOARD_IO_WEIGHT` overrides it. `IOWriteBandwidthMax` is unset unless a
 measured build proves the weight insufficient. The workspace links with `mold` from the apt
 package `mold` (2.40.4 or newer) through `.cargo/config.toml`. Build output is reclaimed only when
-no process works inside it: `target/` and `.devboard/target/` under `.worktree/*`,
-`.devboard/.test-tmp`, and `.devboard/target/debug` beyond its 20 GiB cap; a live worktree target is
-skipped and named, and no worktree, branch, tracked file, or commit is removed.
+no process works inside it: `target/debug` and `.devboard/target/debug` under every registered
+worktree, under `.worktree/*` and `.worktrees/*`, `.devboard/.test-tmp`, and
+`.devboard/target/debug` beyond its 20 GiB cap; a live worktree target is skipped and named. The
+Goal lifecycle runs an aggressive pass at each run's start, after every lane ends, and when the run
+finishes: a merged worktree leaves, a clean unmerged worktree idle for a day is written as a patch
+and removed with its branch, and no worktree, branch, tracked file, or commit still in use is
+removed. `devboard cleanup --once --aggressive` runs that same pass by hand.
 
 ## Cross-boundary changes
 

@@ -902,16 +902,18 @@ fn terminate_dashboard(pid: u32) {
 }
 
 /// `devboard cleanup [--dry-run] [--once] [--root <dir>] [--only <sections>]
-/// [--json]`.
+/// [--aggressive] [--json]`.
 ///
 /// Sweeps every covered state directory with the documented retention
 /// exceptions. `--dry-run` prints candidates and changes nothing; `--once`
 /// deletes them. `--only` restricts the pass to comma-separated `state`,
-/// `worktrees`, `builds`, `scratch`, and `scopes` sections.
+/// `worktrees`, `builds`, `scratch`, and `scopes` sections. `--aggressive`
+/// also writes an idle unmerged worktree's patch and removes it after a day.
 fn cleanup_command(args: &[String]) -> anyhow::Result<()> {
     let mut dry_run = false;
     let mut once = false;
     let mut json = false;
+    let mut aggressive = false;
     let mut root: Option<PathBuf> = None;
     let mut sections = devboard::workers::watchdog::CleanupSections::ALL;
     let mut index = 1;
@@ -927,6 +929,10 @@ fn cleanup_command(args: &[String]) -> anyhow::Result<()> {
             }
             "--json" => {
                 json = true;
+                index += 1;
+            }
+            "--aggressive" => {
+                aggressive = true;
                 index += 1;
             }
             "--root" => {
@@ -952,7 +958,7 @@ fn cleanup_command(args: &[String]) -> anyhow::Result<()> {
             }
             "--help" | "-h" => {
                 println!(
-                    "usage: devboard cleanup [--dry-run] [--once] [--root <dir>] [--only <sections>] [--json]"
+                    "usage: devboard cleanup [--dry-run] [--once] [--root <dir>] [--only <sections>] [--aggressive] [--json]"
                 );
                 return Ok(());
             }
@@ -979,14 +985,21 @@ fn cleanup_command(args: &[String]) -> anyhow::Result<()> {
         }
     };
     let instances = devboard::workers::watchdog::discover_instances_for(&root);
-    let report = devboard::workers::watchdog::run_cleanup_with_sections(
+    let report = devboard::workers::watchdog::run_cleanup_with_policy(
         &root,
         devboard::workers::watchdog::epoch_ms(),
         dry_run,
         &instances,
         None,
         None,
-        sections,
+        devboard::workers::watchdog::CleanupPolicy {
+            sections,
+            worktrees: if aggressive {
+                devboard::workers::worktrees::WorktreeRetention::AGGRESSIVE
+            } else {
+                devboard::workers::worktrees::WorktreeRetention::NORMAL
+            },
+        },
         &devboard::workers::builds::build_running_in,
     );
     if json {

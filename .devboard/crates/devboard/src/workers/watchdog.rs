@@ -1999,6 +1999,41 @@ impl Default for CleanupSections {
     }
 }
 
+/// One cleanup pass's sections and worktree retention together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CleanupPolicy {
+    pub sections: CleanupSections,
+    pub worktrees: crate::workers::worktrees::WorktreeRetention,
+}
+
+impl CleanupPolicy {
+    /// The manual and scheduled pass: every section, and unmerged worktrees
+    /// kept while their branch has no checkout.
+    pub const ALL: Self = Self {
+        sections: CleanupSections::ALL,
+        worktrees: crate::workers::worktrees::WorktreeRetention::NORMAL,
+    };
+
+    /// The Goal lifecycle's pass: no state directories, and a clean unmerged
+    /// worktree idle for a day is written as a patch and removed.
+    pub const AGGRESSIVE: Self = Self {
+        sections: CleanupSections {
+            state: false,
+            worktrees: true,
+            builds: true,
+            scratch: true,
+            scopes: true,
+        },
+        worktrees: crate::workers::worktrees::WorktreeRetention::AGGRESSIVE,
+    };
+}
+
+impl Default for CleanupPolicy {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
+
 fn real_directory(path: &Path) -> Option<PathBuf> {
     let metadata = std::fs::symlink_metadata(path).ok()?;
     if !metadata.is_dir() {
@@ -2890,6 +2925,35 @@ pub fn run_cleanup_with_sections(
     sections: CleanupSections,
     build_running: &dyn Fn(&Path) -> bool,
 ) -> CleanupReport {
+    run_cleanup_with_policy(
+        root,
+        now_ms,
+        dry_run,
+        instances,
+        covered,
+        watchdog_run_dir,
+        CleanupPolicy {
+            sections,
+            worktrees: crate::workers::worktrees::WorktreeRetention::NORMAL,
+        },
+        build_running,
+    )
+}
+
+/// `run_cleanup_with_sections` over one policy, including the worktree
+/// retention profile.
+#[allow(clippy::too_many_arguments)]
+pub fn run_cleanup_with_policy(
+    root: &Path,
+    now_ms: i64,
+    dry_run: bool,
+    instances: &[Instance],
+    covered: Option<&[CoveredStateDir]>,
+    watchdog_run_dir: Option<&Path>,
+    policy: CleanupPolicy,
+    build_running: &dyn Fn(&Path) -> bool,
+) -> CleanupReport {
+    let sections = policy.sections;
     let owned;
     let entries: &[CoveredStateDir] = match covered {
         Some(entries) => entries,
@@ -2938,7 +3002,13 @@ pub fn run_cleanup_with_sections(
         crate::workers::builds::BuildCleanupReport::default()
     };
     let worktrees = if sections.worktrees {
-        crate::workers::worktrees::run_worktree_cleanup(root, now_ms, dry_run, instances)
+        crate::workers::worktrees::run_worktree_cleanup_with(
+            root,
+            now_ms,
+            dry_run,
+            instances,
+            policy.worktrees,
+        )
     } else {
         crate::workers::worktrees::WorktreeCleanupReport::default()
     };
@@ -2966,6 +3036,37 @@ pub fn run_cleanup_with_sections(
         scratch,
         scopes,
     }
+}
+
+/// The Goal lifecycle's cleanup pass: worktrees, build output, test scratch,
+/// and transient scopes, never a state directory. `aggressive_worktrees`
+/// selects the profile that also patches and removes a clean unmerged worktree
+/// idle for a day; the lifecycle passes `false` while other lanes are live.
+pub fn run_goal_cleanup(
+    root: &Path,
+    now_ms: i64,
+    dry_run: bool,
+    instances: &[Instance],
+    aggressive_worktrees: bool,
+) -> CleanupReport {
+    let policy = if aggressive_worktrees {
+        CleanupPolicy::AGGRESSIVE
+    } else {
+        CleanupPolicy {
+            sections: CleanupPolicy::AGGRESSIVE.sections,
+            worktrees: crate::workers::worktrees::WorktreeRetention::NORMAL,
+        }
+    };
+    run_cleanup_with_policy(
+        root,
+        now_ms,
+        dry_run,
+        instances,
+        Some(&[]),
+        None,
+        policy,
+        &crate::workers::builds::build_running_in,
+    )
 }
 
 // ---------------------------------------------------------------------------

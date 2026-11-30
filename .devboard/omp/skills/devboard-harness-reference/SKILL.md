@@ -3702,18 +3702,27 @@ never removed, and a missing or unparseable credentials file removes none.
 
 #### Worktrees and branches
 
-The same pass removes an abandoned worktree under `<root>/.worktree/`. A worktree leaves only when
-its HEAD branch is an ancestor of `main`, `git -C <path> status --porcelain` is empty, no live
-process has its working directory inside it, and it is neither the sweep's own directory nor the
-checkout a running dashboard serves. There is no idle gate. A dirty worktree, an unmerged
-worktree, a detached HEAD, and a worktree a live process holds always stay. A registered worktree
-leaves through `git worktree remove` (never `--force`); an unregistered directory with a `.git`
-file in the same clean, merged state leaves through directory removal after `git worktree prune`,
-which runs on every real pass. `.worktree/.test-tmp` and any directory without `.git` are never
-touched. When a worktree leaves, `git branch -d` deletes its merged branch. A branch with unmerged
-commits and no worktree checkout is kept until it is idle 30 days; then `git format-patch
-main..<branch>` is written under `.devboard/.tmp/worktree-cleanup/branches/<branch>.patch` and the
-branch is deleted. A branch checked out in any worktree is never deleted.
+The same pass removes an abandoned worktree under `<root>/.worktree/` or `<root>/.worktrees/`,
+and every registered worktree inside the checkout. A worktree leaves only when its HEAD branch is
+an ancestor of `main`, `git -C <path> status --porcelain` is empty, no live process has its
+working directory inside it, and it is neither the sweep's own directory nor the checkout a running
+dashboard serves. There is no idle gate for a merged worktree. A dirty worktree, an unmerged
+worktree, a detached HEAD, and a worktree a live process holds always stay in the default pass. A
+registered worktree leaves through `git worktree remove` (never `--force`); an unregistered
+directory with a `.git` file in the same clean, merged state leaves through directory removal after
+`git worktree prune`, which runs on every real pass. `.worktree/.test-tmp` and any directory without
+`.git` are never touched. When a worktree leaves, `git branch -d` deletes its merged branch. A
+branch with unmerged commits and no worktree checkout is kept until it is idle 30 days; then `git
+format-patch main..<branch>` is written under
+`.devboard/.tmp/worktree-cleanup/branches/<branch>.patch` and the branch is deleted. A branch
+checked out in any worktree is never deleted.
+
+The aggressive profile (`devboard cleanup --aggressive`, and the Goal lifecycle's own pass) also
+removes a clean unmerged worktree once both its branch commit and its directory have been idle for
+24 hours. It writes the same patch first, then removes the worktree and `git branch -D` its
+branch, so an abandoned attempt survives as a patch. The Goal lifecycle runs this pass when a run
+starts, after every lane ends, and when the run ends; while another lane is live it uses the
+default retention and only reclaimed merged worktrees and build output.
 
 #### Build output
 
@@ -3725,21 +3734,23 @@ Neither step runs while a `cargo` or `rustc` process builds inside the canonical
 `target/debug/devboard` and every file outside `deps`; only the cap backstop removes them. A missing
 or unreadable `target/debug/deps` is reported, not treated as empty.
 
-The same pass removes every checked-out worktree's `<worktree>/.devboard/target/debug` in full.
-The worktree directory and its branch stay; only the reproducible build output leaves. A worktree
-whose directory, or whose serving dashboard's checkout, holds a live process's working directory
-keeps its build output. A live build elsewhere does not hold it back: the canonical checkout waits
-only for a `cargo` or `rustc` process working inside that checkout, and a worktree waits only for a
-process working inside itself. The build output is removed before the worktree pass runs, so a
-worktree that pass removes has already been reported by its build candidate. Without this rule an
-abandoned unmerged worktree, which the worktree pass never removes, grows its build tree without
-bound on the filesystem the CI runner builds on.
+The same pass removes every checked-out worktree's `<worktree>/target/debug` and
+`<worktree>/.devboard/target/debug` in full, for every registered worktree and every entry of
+`.worktree/` and `.worktrees/`. The worktree directory and its branch stay; only the reproducible
+build output leaves. A worktree whose directory, or whose serving dashboard's checkout, holds a
+live process's working directory keeps its build output. A live build elsewhere does not hold it
+back: the canonical checkout waits only for a `cargo` or `rustc` process working inside that
+checkout, and a worktree waits only for a process working inside itself. The build output is
+removed before the worktree pass runs, so a worktree that pass removes has already been reported by
+its build candidate. Without this rule an abandoned unmerged worktree, which the default worktree
+pass never removes, grows its build tree without bound on the filesystem the CI runner builds on.
 
 Run the sweep by hand from `.devboard`:
 
 ```bash
-devboard cleanup --dry-run --root <root> --json    # print every candidate; change nothing
-devboard cleanup --once --root <root> --json       # remove exactly those candidates
+devboard cleanup --dry-run --root <root> --json                 # print candidates; change nothing
+devboard cleanup --once --root <root> --json                    # remove exactly those candidates
+devboard cleanup --once --aggressive --root <root> --json       # plus idle unmerged worktrees
 ```
 
 The JSON carries `roots` (state directories), `worktrees`, and `builds`; a dry run's `candidates`

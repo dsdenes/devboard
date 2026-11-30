@@ -11,11 +11,13 @@ use devboard::providers::{agent_directory, ProviderId};
 use devboard::workers::builds::{run_build_cleanup_with, BuildCandidateKind, TargetLock};
 use devboard::workers::watchdog::{
     apparent_tree_bytes, covered_state_dirs, epoch_ms, own_started_at, run_cleanup,
-    run_cleanup_with, run_cleanup_with_sections, sweep_state_dir_with, CleanupSections,
-    CleanupSource, CoveredStateDir, Instance, ProviderRetention, PROVIDER_FLOOR_MS,
-    PROVIDER_RETENTION_MS,
+    run_cleanup_with, run_cleanup_with_sections, run_goal_cleanup, sweep_state_dir_with,
+    CleanupSections, CleanupSource, CoveredStateDir, Instance, ProviderRetention,
+    PROVIDER_FLOOR_MS, PROVIDER_RETENTION_MS,
 };
-use devboard::workers::worktrees::{run_worktree_cleanup, WorktreeCandidateKind};
+use devboard::workers::worktrees::{
+    run_worktree_cleanup, run_worktree_cleanup_with, WorktreeCandidateKind, WorktreeRetention,
+};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -993,6 +995,165 @@ fn a_checked_out_branch_is_never_deleted() {
         !patch.exists(),
         "a checked-out branch is never patched away"
     );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn aggressive_cleanup_patches_and_removes_an_idle_unmerged_worktree() {
+    let directory = root("worktree-aggressive");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let path = repo.join(".worktrees").join("idle-agent");
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            path.to_str().expect("a utf-8 path"),
+            "-b",
+            "idle-agent",
+        ],
+    );
+    write_text(&path.join("feature.txt"), "feature\n");
+    git(&path, &["add", "feature.txt"]);
+    git_with_env(
+        &path,
+        &["commit", "-qm", "feature"],
+        &[
+            ("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z"),
+            ("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z"),
+        ],
+    );
+    set_mtime(&path, epoch_ms() - 2 * DAY_MS);
+
+    let report = run_goal_cleanup(&repo, epoch_ms(), false, &[], true);
+
+    assert!(!path.exists(), "the idle unmerged worktree leaves");
+    assert!(
+        report
+            .worktrees
+            .removed
+            .iter()
+            .any(|candidate| candidate.branch.as_deref() == Some("idle-agent")),
+        "the pass reports the removed branch"
+    );
+    let patch = repo.join(".devboard/.tmp/worktree-cleanup/branches/idle-agent.patch");
+    assert!(patch.exists(), "the attempt survives as a patch");
+    assert!(std::fs::read_to_string(&patch)
+        .expect("the patch")
+        .contains("feature.txt"));
+    assert!(git(&repo, &["branch", "--list", "idle-agent"])
+        .trim()
+        .is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_fresh_unmerged_worktree_survives_the_aggressive_pass() {
+    let directory = root("worktree-aggressive-fresh");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let path = repo.join(".worktrees").join("fresh-agent");
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            path.to_str().expect("a utf-8 path"),
+            "-b",
+            "fresh-agent",
+        ],
+    );
+    write_text(&path.join("feature.txt"), "feature\n");
+    git(&path, &["add", "feature.txt"]);
+    git(&path, &["commit", "-qm", "feature"]);
+
+    let report = run_goal_cleanup(&repo, epoch_ms(), false, &[], true);
+
+    assert!(path.exists(), "a worktree touched today stays");
+    assert!(report.worktrees.removed.is_empty());
+    assert!(!git(&repo, &["branch", "--list", "fresh-agent"])
+        .trim()
+        .is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_default_pass_keeps_an_idle_unmerged_worktree() {
+    let directory = root("worktree-default-unmerged");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let path = repo.join(".worktrees").join("idle-agent");
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            path.to_str().expect("a utf-8 path"),
+            "-b",
+            "idle-agent",
+        ],
+    );
+    write_text(&path.join("feature.txt"), "feature\n");
+    git(&path, &["add", "feature.txt"]);
+    git_with_env(
+        &path,
+        &["commit", "-qm", "feature"],
+        &[
+            ("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z"),
+            ("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z"),
+        ],
+    );
+    set_mtime(&path, epoch_ms() - 400 * DAY_MS);
+
+    let report =
+        run_worktree_cleanup_with(&repo, epoch_ms(), false, &[], WorktreeRetention::NORMAL);
+
+    assert!(path.exists(), "the default pass keeps an unmerged worktree");
+    assert!(report.removed.is_empty());
+    assert!(!repo
+        .join(".devboard/.tmp/worktree-cleanup/branches/idle-agent.patch")
+        .exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn build_cleanup_reclaims_host_and_harness_output_under_dot_worktrees() {
+    let directory = root("build-plural-worktrees");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let worktree = repo.join(".worktrees").join("agent");
+    let host_debug = worktree.join("target").join("debug");
+    let harness_debug = worktree.join(".devboard").join("target").join("debug");
+    write_bytes(
+        &host_debug
+            .join("deps")
+            .join("libhost-aaaaaaaaaaaaaaaa.rlib"),
+        64,
+    );
+    write_bytes(
+        &harness_debug
+            .join("deps")
+            .join("libharness-bbbbbbbbbbbbbbbb.rlib"),
+        64,
+    );
+    write_text(&worktree.join(".git"), "gitdir: elsewhere\n");
+
+    let report = run_build_cleanup_with(&repo, false, 0, &|_| false, &|| Vec::new());
+
+    assert!(!host_debug.exists(), "the host build output leaves");
+    assert!(!harness_debug.exists(), "the harness build output leaves");
+    assert!(report
+        .removed
+        .iter()
+        .any(|candidate| candidate.path == host_debug));
+    assert!(report
+        .removed
+        .iter()
+        .any(|candidate| candidate.path == harness_debug));
     let _ = std::fs::remove_dir_all(&directory);
 }
 

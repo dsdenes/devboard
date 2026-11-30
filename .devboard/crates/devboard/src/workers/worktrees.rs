@@ -5,16 +5,64 @@
 //! it is neither the sweep's own directory nor the checkout a running
 //! dashboard serves. It never uses `git worktree remove --force`, and it
 //! writes an unmerged branch's patch before deleting that branch.
+//!
+//! A pass reads every registered worktree under the checkout and the two
+//! conventional directories, `.worktree/` and `.worktrees/`, so a host that
+//! groups agent checkouts under the plural name is reclaimed by the same rules.
+//! The aggressive profile also removes a clean unmerged worktree once its
+//! branch and directory have both been idle for a day, after writing that
+//! branch's patch.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::UNIX_EPOCH;
 
 use super::watchdog::Instance;
 
 /// How long an unmerged branch with no worktree checkout stays before its
 /// patch is written and the branch is deleted.
 pub const WORKTREE_IDLE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+/// The idle window the aggressive profile applies to an unmerged worktree and
+/// to a branch with no checkout.
+pub const AGGRESSIVE_WORKTREE_IDLE_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// How one worktree pass treats an unmerged branch and the worktree that
+/// checks it out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorktreeRetention {
+    /// How long an unmerged branch or worktree must be idle.
+    pub idle_ms: i64,
+    /// Whether a clean, idle, unmerged worktree is patched and removed. The
+    /// default keeps every unmerged worktree and only reclaims its branch once
+    /// no checkout holds it.
+    pub remove_idle_worktrees: bool,
+}
+
+impl WorktreeRetention {
+    /// The default pass: merged worktrees leave at any age, an unmerged
+    /// worktree always stays, and an unmerged branch with no checkout leaves
+    /// after 30 idle days.
+    pub const NORMAL: Self = Self {
+        idle_ms: WORKTREE_IDLE_MS,
+        remove_idle_worktrees: false,
+    };
+
+    /// The aggressive profile: a clean unmerged worktree idle for one day is
+    /// written as a patch and removed, and an unmerged branch with no
+    /// checkout leaves on the same window.
+    pub const AGGRESSIVE: Self = Self {
+        idle_ms: AGGRESSIVE_WORKTREE_IDLE_MS,
+        remove_idle_worktrees: true,
+    };
+}
+
+impl Default for WorktreeRetention {
+    fn default() -> Self {
+        Self::NORMAL
+    }
+}
 
 /// The directory that holds one written patch per removed unmerged branch,
 /// under the canonical harness.
@@ -240,9 +288,50 @@ fn branch_candidate(branch: &str) -> WorktreeCandidate {
     }
 }
 
-/// Removes every eligible worktree under `<root>/.worktree/`, prunes stale
-/// worktree metadata, deletes a removed worktree's merged branch, and writes
-/// an idle unmerged branch's patch before deleting it.
+/// The newest modification instant of `path`, in epoch milliseconds.
+fn modified_ms(path: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64)
+}
+
+/// Every worktree directory a pass may inspect: every registered worktree
+/// under `root`, plus the entries of the conventional `.worktree/` and
+/// `.worktrees/` directories. A registration whose administrative entry was
+/// pruned still holds files, and a host that groups agent checkouts under the
+/// plural name is reclaimed by the same rules.
+pub(crate) fn worktree_directories(root: &Path) -> Vec<PathBuf> {
+    let root = canonical(root);
+    let mut found = HashSet::new();
+    if let Some(text) = git_output(&root, &["worktree", "list", "--porcelain"]) {
+        for line in text.lines() {
+            let Some(path) = line.strip_prefix("worktree ") else {
+                continue;
+            };
+            let path = canonical(Path::new(path));
+            if path != root && path.starts_with(&root) && path.join(".git").exists() {
+                found.insert(path);
+            }
+        }
+    }
+    for directory in [".worktree", ".worktrees"] {
+        let Ok(entries) = std::fs::read_dir(root.join(directory)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = canonical(&entry.path());
+            if path != root && path.starts_with(&root) && path.join(".git").exists() {
+                found.insert(path);
+            }
+        }
+    }
+    let mut found: Vec<PathBuf> = found.into_iter().collect();
+    found.sort();
+    found
+}
+
+/// Removes every eligible worktree under `root`, prunes stale worktree
+/// metadata, deletes a removed worktree's branch, and writes an idle unmerged
+/// branch's patch before deleting it.
 ///
 /// A dry run reports the same candidates and changes nothing, not even the
 /// worktree metadata.
@@ -251,6 +340,17 @@ pub fn run_worktree_cleanup(
     now_ms: i64,
     dry_run: bool,
     instances: &[Instance],
+) -> WorktreeCleanupReport {
+    run_worktree_cleanup_with(root, now_ms, dry_run, instances, WorktreeRetention::NORMAL)
+}
+
+/// `run_worktree_cleanup` with an explicit unmerged-worktree policy.
+pub fn run_worktree_cleanup_with(
+    root: &Path,
+    now_ms: i64,
+    dry_run: bool,
+    instances: &[Instance],
+    retention: WorktreeRetention,
 ) -> WorktreeCleanupReport {
     let mut report = WorktreeCleanupReport::default();
     let root = canonical(root);
@@ -267,22 +367,14 @@ pub fn run_worktree_cleanup(
     }
     let protected = protected_directories(&root, instances);
     let busy = live_working_directories();
+    let committed: HashMap<String, i64> = local_branches(&root).into_iter().collect();
 
-    let worktrees_directory = root.join(".worktree");
-    let mut names: Vec<std::ffi::OsString> = match std::fs::read_dir(&worktrees_directory) {
-        Ok(entries) => entries.flatten().map(|entry| entry.file_name()).collect(),
-        Err(_) => Vec::new(),
-    };
-    names.sort();
-    for name in names {
+    for path in worktree_directories(&root) {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if name == ".test-tmp" || name == DEPLOY_WORKTREE_NAME {
-            continue;
-        }
-        let path = worktrees_directory.join(&name);
-        let Ok(metadata) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !metadata.is_dir() || !path.join(".git").exists() {
             continue;
         }
         let real = canonical(&path);
@@ -302,7 +394,7 @@ pub fn run_worktree_cleanup(
             continue;
         };
         let branch = branch.trim().to_string();
-        if branch.is_empty() || branch == "HEAD" {
+        if branch.is_empty() || branch == "HEAD" || branch == "main" {
             continue;
         }
         let Some(status) = git_output(&path, &["status", "--porcelain"]) else {
@@ -314,8 +406,16 @@ pub fn run_worktree_cleanup(
         if !status.trim().is_empty() {
             continue;
         }
-        if !is_ancestor(&root, &branch, "main") {
+        let merged = is_ancestor(&root, &branch, "main");
+        if !merged && !retention.remove_idle_worktrees {
             continue;
+        }
+        if !merged {
+            let committed_ms = committed.get(&branch).copied().unwrap_or(i64::MAX);
+            let modified = modified_ms(&path).unwrap_or(i64::MAX);
+            if now_ms.saturating_sub(committed_ms.max(modified)) < retention.idle_ms {
+                continue;
+            }
         }
         let candidate = WorktreeCandidate {
             kind: WorktreeCandidateKind::Worktree,
@@ -328,6 +428,14 @@ pub fn run_worktree_cleanup(
         report.candidates.push(branch_removal.clone());
         if dry_run {
             continue;
+        }
+        if !merged {
+            if let Err(error) = write_branch_patch(&root, &branch) {
+                report.errors.push(error);
+                report.candidates.pop();
+                report.candidates.pop();
+                continue;
+            }
         }
         let registered_here = registered.contains(&real) || registered.contains(&path);
         let removed = if registered_here {
@@ -344,12 +452,13 @@ pub fn run_worktree_cleanup(
             continue;
         }
         report.removed.push(candidate);
-        if git_ok(&root, &["branch", "-d", &branch]) {
+        let delete = if merged { "-d" } else { "-D" };
+        if git_ok(&root, &["branch", delete, &branch]) {
             report.removed.push(branch_removal);
         } else {
             report
                 .errors
-                .push(format!("{branch}: could not delete the merged branch"));
+                .push(format!("{branch}: could not delete the branch"));
         }
     }
 
@@ -364,7 +473,7 @@ pub fn run_worktree_cleanup(
         if is_ancestor(&root, &branch, "main") {
             continue;
         }
-        if now_ms - committed_ms < WORKTREE_IDLE_MS {
+        if now_ms - committed_ms < retention.idle_ms {
             continue;
         }
         let candidate = branch_candidate(&branch);
