@@ -2188,12 +2188,7 @@ impl GoalRun {
     }
 
     fn live_implementation_for(&self, id: &str) -> bool {
-        lock(&self.inner).live.values().any(|lane| {
-            lane.kind == LaneKind::Implementation
-                && lock(&lane.epic)
-                    .as_ref()
-                    .is_some_and(|epic| epic.id() == id)
-        })
+        live_implementation_in(&lock(&self.inner), id)
     }
 
     fn clear_retry(&self, id: &str) {
@@ -2276,12 +2271,7 @@ impl GoalRun {
             else {
                 return;
             };
-            let live = inner.live.values().any(|lane| {
-                lane.kind == LaneKind::Implementation
-                    && lock(&lane.epic)
-                        .as_ref()
-                        .is_some_and(|epic| epic.id() == id)
-            });
+            let live = live_implementation_in(&inner, id);
             if live {
                 return;
             }
@@ -2497,7 +2487,8 @@ impl GoalRun {
                 .epic_states
                 .keys()
                 .filter(|id| {
-                    !known.iter().any(|epic| &epic.id() == *id) && !self.live_implementation_for(id)
+                    !known.iter().any(|epic| &epic.id() == *id)
+                        && !live_implementation_in(&inner, id)
                 })
                 .cloned()
                 .collect()
@@ -4947,6 +4938,22 @@ fn now_millis() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// Whether one epic owns a live implementation lane, for a caller that already
+/// holds [`GoalRun`]'s `inner` lock.
+///
+/// [`std::sync::Mutex`] is not re-entrant, so a caller inside `inner` must ask
+/// with this function: locking the same mutex again through
+/// [`GoalRun::live_implementation_for`] deadlocks the thread and every task
+/// that later needs the lock.
+fn live_implementation_in(inner: &Inner, id: &str) -> bool {
+    inner.live.values().any(|lane| {
+        lane.kind == LaneKind::Implementation
+            && lock(&lane.epic)
+                .as_ref()
+                .is_some_and(|epic| epic.id() == id)
+    })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
