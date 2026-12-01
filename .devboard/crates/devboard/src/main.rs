@@ -758,7 +758,7 @@ fn start_dashboard(host: &std::path::Path, port: u16) -> anyhow::Result<()> {
                     );
                     return Ok(());
                 }
-                terminate_dashboard(pid);
+                devboard::instances::stop_dashboard(pid, devboard::supervision::start_ticks(pid));
             }
         }
     }
@@ -772,7 +772,7 @@ fn start_dashboard(host: &std::path::Path, port: u16) -> anyhow::Result<()> {
             );
             return Ok(());
         }
-        terminate_dashboard(dashboard.pid);
+        devboard::instances::stop_dashboard(dashboard.pid, dashboard.start_ticks);
     }
 
     let program =
@@ -888,17 +888,6 @@ fn tail_of(path: &std::path::Path) -> String {
                 .map(str::to_string)
         })
         .unwrap_or_else(|| "no diagnostic".to_string())
-}
-
-fn terminate_dashboard(pid: u32) {
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(pid as i32, libc::SIGTERM);
-    }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while devboard::supervision::live_process(pid) && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
 }
 
 /// `devboard cleanup [--dry-run] [--once] [--root <dir>] [--only <sections>]

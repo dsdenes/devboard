@@ -568,6 +568,14 @@ fn signal_and_wait(targets: &[StopTarget]) -> Vec<u32> {
     }
 }
 
+/// Stops one dashboard whose pid and kernel start tick were read at discovery,
+/// through the same identity check and escalation a sweep uses. A pid whose
+/// tick changed since discovery is left alone. Returns the pids that were
+/// signalled.
+pub fn stop_dashboard(pid: u32, start_ticks: Option<i64>) -> Vec<u32> {
+    signal_and_wait(&[StopTarget { pid, start_ticks }])
+}
+
 /// One durable pass line under the host's state directory: what was kept and
 /// what was stopped.
 fn log_sweep_pass(state_dir: &Path, report: &SweepReport, decisions: usize, killed: usize) {
