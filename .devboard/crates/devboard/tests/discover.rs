@@ -2184,9 +2184,19 @@ async fn a_live_run_refuses_every_scope_change() {
         ),
     ] {
         app.command(&conn, command).await;
-        let refusal = next_frame(&mut inbox, Duration::from_secs(10)).await;
-        assert_eq!(refusal["type"], json!("discoverError"));
-        assert_eq!(refusal["message"], json!(reason));
+        // The start's state broadcast can be queued after its
+        // `discoverStarted` frame, so the refusal is read by type instead of
+        // as the next frame the inbox holds.
+        let refused = frames_until(
+            &mut inbox,
+            |frame| {
+                frame.get("type").and_then(Value::as_str) == Some("discoverError")
+                    && frame["message"] == json!(reason)
+            },
+            Duration::from_secs(10),
+        )
+        .await;
+        assert_eq!(by_type(&refused, "discoverError").len(), 1, "{refused:?}");
     }
 
     app.command(&conn, Command::GetDiscover).await;

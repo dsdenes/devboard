@@ -803,18 +803,23 @@ impl App {
         self.port.store(port, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Refreshes the lease every second while this dashboard lives.
+    /// Refreshes the lease every second while this dashboard lives. The task
+    /// holds the dashboard weakly: a dropped dashboard stops refreshing its
+    /// lease instead of writing into its state directory forever.
     fn start_lease_refresh(self: &Arc<Self>) {
-        let shared = Arc::clone(&self.shared);
+        let weak = Arc::downgrade(self);
         let instance = self.instance.clone();
         tokio::spawn(async move {
             let mut timer = tokio::time::interval(std::time::Duration::from_secs(1));
             timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 timer.tick().await;
+                let Some(app) = weak.upgrade() else {
+                    break;
+                };
                 let _ = crate::detached_run::write_detached_lease(
-                    &shared.config.state_dir,
-                    &shared.config.repo_dir,
+                    &app.shared.config.state_dir,
+                    &app.shared.config.repo_dir,
                     &instance,
                 );
             }
@@ -2009,5 +2014,59 @@ mod shutdown_signal_tests {
         tokio::time::timeout(Duration::from_secs(5), signal.wait())
             .await
             .expect("a waiter that starts after the stop completes");
+    }
+}
+
+#[cfg(test)]
+mod lease_refresh_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A dropped dashboard stops refreshing its lease. The refresh task holds
+    /// the dashboard weakly, so it neither keeps the shared state alive nor
+    /// recreates a state directory another test or a replacement removed.
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_dashboard_writes_no_lease_into_a_removed_state_directory() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock is after the epoch")
+            .as_nanos();
+        let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(".test-tmp")
+            .join(format!("lease-refresh-{}-{nanos}", std::process::id()));
+        let repo = scratch.join("repo");
+        std::fs::create_dir_all(&repo).expect("a repository");
+        let config = Config {
+            hostname: "127.0.0.1".to_string(),
+            port: 0,
+            adrs_dir: repo.join("adrs"),
+            repo_dir: repo.clone(),
+            goal_file: repo.join("GOAL.md"),
+            static_dir: None,
+            agent_command: "false".to_string(),
+            state_dir: scratch.join("state"),
+            allowed_hosts: Vec::new(),
+            feedback: None,
+        };
+        let journal = Journal::open(&config.state_dir, &config.repo_dir, 0);
+        let app = App::new(config, journal);
+        let runs = crate::detached_run::detached_runs_root(
+            &app.config().state_dir,
+            &app.config().repo_dir,
+        );
+        let lease = crate::detached_run::detached_run_lease_path(
+            &app.config().state_dir,
+            &app.config().repo_dir,
+        );
+        assert!(lease.is_file(), "a live dashboard writes its lease");
+
+        drop(app);
+        std::fs::remove_dir_all(&scratch).expect("the scratch root is removed");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(
+            !runs.exists(),
+            "a dropped dashboard refreshed a lease at {runs:?}"
+        );
     }
 }
