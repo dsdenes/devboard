@@ -41,24 +41,6 @@
   // the last good one, so nothing else on the page can show that a newer frame
   // arrived and was dropped.
   const frameError = $derived(agents.frameError(agentId));
-  // Deploy on main lists its runs in one history panel; the run-status line
-  // that used to sit under the prompt repeats what a row already states. A
-  // skipped run has no row, so its notice is the page's only statement of the
-  // worker's reason and is never suppressed.
-  const RUN_STATUS_NOTICE_PREFIXES = [
-    "deploying ",
-    "deployed ",
-    "deploy failed:",
-    "deploy stopped:",
-  ];
-  const notice = $derived(snapshot?.notice ?? null);
-  const visibleNotice = $derived(
-    notice !== null &&
-      descriptor?.deploys !== undefined &&
-      RUN_STATUS_NOTICE_PREFIXES.some((prefix) => notice.startsWith(prefix))
-      ? null
-      : notice,
-  );
   const issues = $derived<AgentIssueRow[]>(snapshot?.issues ?? []);
   const releases = $derived<AgentReleaseRow[]>(snapshot?.releases ?? []);
   const deploys = $derived<AgentDeployRow[]>(snapshot?.deploys ?? []);
@@ -452,10 +434,6 @@
       </div>
     {/if}
 
-    {#if visibleNotice !== null}
-      <p class="agent-notice" data-testid="agent-notice" role="status">{visibleNotice}</p>
-    {/if}
-
     {#if snapshot?.error !== null || sync.error !== null || frameError !== null}
       <div class="agent-page__alerts">
         {#if frameError !== null}
@@ -563,17 +541,6 @@
   .agent-blocked p {
     font-size: 12px;
     margin: 0;
-  }
-
-  /* A live worker this dashboard does not own: why Start starts nothing. */
-  .agent-notice {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--muted-foreground);
-    font-size: 12px;
-    margin: 0;
-    padding: 8px 12px;
   }
 
   /* A family this project never runs: the reason replaces the Start control. */

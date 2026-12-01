@@ -90,9 +90,6 @@ afterEach(() => {
   layout.setMode("goal");
 });
 
-const FOREIGN_NOTICE =
-  "Release Train is running for this root from another dashboard (STATE_DIR /elsewhere).";
-
 function releaseSnapshot(overrides: Record<string, unknown>): Record<string, unknown> {
   return {
     id: "release-train",
@@ -157,22 +154,15 @@ function deploySnapshot(overrides: Record<string, unknown> = {}): Record<string,
 const GATE_REASON =
   "Release Train runs only in a harness source checkout; this project is a host project.";
 
-test("a worker another dashboard owns reads running and says why Start starts nothing", () => {
-  const view = present(
-    releaseSnapshot({ attached: true, owned: false, notice: FOREIGN_NOTICE }),
-  );
-  const notice = within(view.container).getByTestId("agent-notice");
-  expect(notice.getAttribute("role")).toBe("status");
-  expect(notice.textContent).toContain("another dashboard");
-  expect(notice.textContent).toContain("/elsewhere");
+test("a worker another dashboard owns reads running and offers Start", () => {
+  const view = present(releaseSnapshot({ attached: true, owned: false }));
   // The page offers Start because this dashboard owns no worker.
   expect(within(view.container).queryByTestId("agent-stop")).toBeNull();
   expect(within(view.container).getByTestId("agent-start")).toBeTruthy();
 });
 
-test("an owned worker shows Stop and no ownership notice", () => {
+test("an owned worker shows Stop", () => {
   const view = present(releaseSnapshot({ attached: true, owned: true, notice: null }));
-  expect(within(view.container).queryByTestId("agent-notice")).toBeNull();
   expect(within(view.container).getByTestId("agent-stop")).toBeTruthy();
 });
 
@@ -317,49 +307,6 @@ test("the deploy page is its prompt plus one deploy history panel", () => {
   expect(page.queryByTestId("agent-issues")).toBeNull();
   expect(page.queryByTestId("agent-issues-count")).toBeNull();
   expect(page.queryByRole("heading", { name: "Filed issues" })).toBeNull();
-});
-
-test("a deploy run-status notice stays out of the page while a foreign notice renders", () => {
-  const failed = presentAgent(
-    "deploy-on-main",
-    deploySnapshot({ notice: "deploy failed: the fixture deploy failed" }),
-    "open",
-  );
-  expect(within(failed.container).queryByTestId("agent-notice")).toBeNull();
-
-  const deployed = presentAgent(
-    "deploy-on-main",
-    deploySnapshot({ notice: "deployed 1234567" }),
-    "open",
-  );
-  expect(within(deployed.container).queryByTestId("agent-notice")).toBeNull();
-
-  const foreign = presentAgent(
-    "deploy-on-main",
-    deploySnapshot({
-      notice:
-        "Deploy on main is running for this root from another dashboard (STATE_DIR /elsewhere).",
-    }),
-    "open",
-  );
-  expect(within(foreign.container).getByTestId("agent-notice").textContent).toContain(
-    "another dashboard",
-  );
-});
-
-// The history omits a skipped run, so the worker's own notice is the only place
-// the page can say main did not deploy and why.
-test("a skipped deploy states the worker's reason while the history keeps no row", () => {
-  const view = presentAgent(
-    "deploy-on-main",
-    deploySnapshot({ notice: "deploy skipped: no deploy instructions", deploys: [] }),
-    "open",
-  );
-  const page = within(view.container);
-  const notice = page.getByTestId("agent-notice");
-  expect(notice.getAttribute("role")).toBe("status");
-  expect(notice.textContent).toContain("deploy skipped: no deploy instructions");
-  expect(page.queryAllByTestId("agent-deploy")).toHaveLength(0);
 });
 
 test("a frame without workers renders the page with no live worker row", () => {

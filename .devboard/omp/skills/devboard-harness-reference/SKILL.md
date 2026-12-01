@@ -2775,12 +2775,13 @@ worker that attaches ends `starting` on the next snapshot, whatever preview the 
 showing. A stopped agent is never
 restarted by a dashboard restart, a page open, or a tab restore. A live worker owned by another
 dashboard's `STATE_DIR` reads `running` with `owned: false`; that dashboard cannot Stop it, and
-Start is a no-op with a notice. Every Start that spawns nothing still answers with a changed
-snapshot whose `notice` names the reason — `Start did nothing: …` for a foreign worker, an
-already-running worker, or a family already starting — so the control leaves `Starting…` on that
-frame instead of waiting for its ceiling. The notice is the page's `agent-notice` line, rendered for
-any non-null `notice` and, for a foreign worker, naming the `STATE_DIR` that owns it; the
-Release Train answers the same way, and its Start spawns no second worker. `agent-start` is
+Start is a no-op whose answer carries a `notice`. Every Start that spawns nothing still answers
+with a changed snapshot whose `notice` names the reason — `Start did nothing: …` for a foreign
+worker, an already-running worker, or a family already starting — so the control leaves
+`Starting…` on that frame instead of waiting for its ceiling. The page renders no `notice` line:
+a `Filed …` notice is the notification path's, and the reason a foreign worker's Start spawned
+nothing lives in the snapshot alone. The Release Train answers the same way, and its Start spawns
+no second worker. `agent-start` is
 disabled while the lifecycle reads `starting`, so an in-flight start is never dispatched twice.
 Provider usage never sits on this path: a Start resolves its provider from the cached usage report,
 and the dashboard refreshes a stale report on its own 60-second background tick.
@@ -2793,10 +2794,9 @@ All background-agent pages share `data-testid="agent-page"` and `data-agent`, th
 `agent-activity-bar`. A family gated off on this project renders no `agent-start` or `agent-stop`
 and one `agent-gate` line with `role="status"` carrying its reason. No shared page renders a
 separate detail panel. Alerts use one position:
-`agent-error` and `agent-sync-error`, each with `role="alert"`; `agent-notice` is a separate
-`role="status"` line above them. A settings refusal is the one exception: `agent-settings-error`
-carries `role="alert"` inside the settings group that owns the invalid field, beside the fields
-it names.
+`agent-error` and `agent-sync-error`, each with `role="alert"`. A settings refusal is the one
+exception: `agent-settings-error` carries `role="alert"` inside the settings group that owns the
+invalid field, beside the fields it names.
 Start/Stop is the only filled primary control.
 The header row carries the page identity, the lifecycle badge, the last-read clock, and
 Start/Stop. Its settings footer is one band `role="group"` named `Cadence and filing limits` with

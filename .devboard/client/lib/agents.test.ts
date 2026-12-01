@@ -154,7 +154,7 @@ test("a starting frame releases the Start latch the same way", () => {
   expect(busy.notice).toBeNull();
 });
 
-test("the page renders the refusal and never claims Start received no answer", async () => {
+test("a refusal frame releases the Start latch without claiming Start received no answer", async () => {
   installGlobals();
   const socket = openSocket();
   agents.handleEvent({ type: "agentState", agent: snapshot() });
@@ -173,8 +173,6 @@ test("the page renders the refusal and never claims Start received no answer", a
 
   expect(start.getAttribute("aria-busy")).toBeNull();
   expect(start.textContent?.trim()).toBe("Start");
-  const notice = within(view.container).getByTestId("agent-notice");
-  expect(notice.textContent).toContain("already running");
   expect(view.container.textContent).not.toContain("Start received no answer.");
 });
 

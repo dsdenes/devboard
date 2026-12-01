@@ -17,7 +17,6 @@ section.agent-page[data-agent="watchdog"]        flex column; 16px padding; 8px 
 │  ├─ p.agent-gate                               only when the project gates the family
 │  ├─ details.agent-prompt                        read-only prompt; absent message for Watchdog
 │  ├─ div.agent-blocked                          only while a legacy timer blocks Start
-│  ├─ p.agent-notice                             only while the server states one
 │  ├─ div.agent-page__alerts                     sync error and snapshot error paragraphs
 │  └─ div.agent-page__main > div.agent-page__column
 │     └─ section.panel.agent-page__issues        Filed issues + `<n> filed · <p> pending filing`

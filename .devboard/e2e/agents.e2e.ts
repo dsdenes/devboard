@@ -272,8 +272,6 @@ test("Deploy on main history: seeded runs fill one panel and nothing else", asyn
     await expect(agentPage.locator('[data-testid="agent-issues"]')).toHaveCount(0);
     await expect(agentPage.locator('[data-testid="agent-issues-count"]')).toHaveCount(0);
     await expect(agentPage.getByRole("heading", { name: "Filed issues" })).toHaveCount(0);
-    // The seeded worker notice names a run status; the page keeps it out.
-    await expect(agentPage.locator('[data-testid="agent-notice"]')).toHaveCount(0);
 
     const rows = agentPage.locator('[data-testid="agent-deploy"]');
     await expect(rows).toHaveCount(4);
