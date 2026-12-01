@@ -202,3 +202,20 @@ test("the row exposes its three controls in the order Tab reaches them", async (
     "button.issues-agent-row__close",
   ]);
 });
+
+test("a titleless running issue renders no duplicate fallback", async () => {
+  const snapshot = state(null);
+  snapshot.queue = [];
+  issues.handleEvent(snapshot);
+  const view = render(IssuesWorkspace, { props: { tab: OVERVIEW } });
+  await Promise.resolve();
+
+  const item = view.container.querySelector(".issues-agent-summary__item");
+  if (item === null) throw new Error("the running-agent row did not render");
+  expect(item.querySelector(".issues-agent-row__title")).toBeNull();
+  expect(item.querySelector(".issues-agent-row__issue")?.textContent?.trim()).toBe("#42");
+
+  const select = item.querySelector(".issues-agent-row__open");
+  if (select === null) throw new Error("the running-agent select control did not render");
+  expect(select.getAttribute("aria-label")).toBe("Show issue #42");
+});

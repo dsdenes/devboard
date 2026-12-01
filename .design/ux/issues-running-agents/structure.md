@@ -1,77 +1,83 @@
-# Issues overview — running agent list structure
+# Issues overview — running agent panel structure
 
 ## Region
 
-The list stays the second panel of `.issues-overview__body`, beside Automation and under the page
-header. No region moves and no new container appears; the panel body becomes flush so the list
-rows own their full width, matching the queue and runs lists.
+The panel stays the second panel of `.issues-overview__side`, below Automation and under the page
+header. No region moves and no new container appears; the panel body stays flush so each strip
+owns the full width.
 
 ```
 panel (surface, 1px border, 30px header)
-├─ panel header: "Running agents" + needs-answer badge only while an agent waits (C5)
-└─ panel body (flush, scrolls)
+├─ panel header: "Running agents" + needs-answer badge only while an agent waits (C3)
+└─ panel body (flush)
    └─ ol.issues-agent-summary
-      └─ li.issues-agent-summary__item                    (flex row, gap 8px)
-         ├─ div.issues-agent-row   44px / minmax(0,1fr) / auto   (C1/C2/C4/C5)
-         │  ├─ a.issues-agent-row__issue  44px mono, muted        (C1, C8)
-         │  └─ button.issues-agent-row__open  grid columns 2–3    (C2/C4/C5)
-         │     ├─ span.issues-agent-row__title   one line ellipsis  (C2, P0)
-         │     └─ span.issues-agent-row__meta    auto, gap 6px      (C4/C5, P1/P0)
-         │        ├─ needs answer badge (only with a question)      (C5)
-         │        ├─ worker version mono, muted                     (C13)
-         │        └─ elapsed mono-small, tabular, muted             (C4)
-         └─ button.issues-agent-row__close    per-row close command (C12)
+      └─ li.issues-agent-summary__item                     (one hairline rule between rows)
+         └─ div.issues-agent-row     one strip, full width (C1/C2/C4/C5/C12/C13)
+            ├─ a|span.issues-agent-row__issue   44px mono muted tracker link  (C1)
+            ├─ button.issues-agent-row__open    flex 1, title + meta          (C2/C4/C5/C13)
+            │  ├─ span.issues-agent-row__title   one line ellipsis, no placeholder
+            │  └─ span.issues-agent-row__meta    trailing, gap 6px
+            │     ├─ needs answer badge (only with a question)                (C3)
+            │     ├─ span.issues-version mono    worker version               (C13)
+            │     ├─ span.issues-agent-row__sep  `·` (aria-hidden)
+            │     └─ span.issues-agent-row__elapsed mono-small tabular        (C4)
+            └─ button.issues-agent-row__close   quiet destructive word        (C12)
 ```
 
 ## Order and hierarchy
 
-- Identity left, content middle, changing facts right. The eye lands on `#number`, then reads the
-  operator-authored title, then checks the right edge for a block or a long run.
+- Identity left, content middle, changing facts right, destructive word last.
 - The row carries three controls, in this DOM order: the issue-number anchor opens the tracker,
-  the select button fills the rest of the strip and marks the agent, and the `Close` command sits
-  after the strip and closes the issue as not planned and stops that agent. The anchor stays
+  the select button fills the middle of the strip and marks the agent, and the `Close` command on
+  the trailing edge closes the issue as not planned and stops that agent. The anchor stays
   because the Focus page renders no issue link, so it is the only route from a running agent to
   its tracker issue (C8).
-  Tab order follows issue order, so each row contributes its own stops rather than one.
+- Hover and selection paint the whole strip, including `Close`; the selected strip takes the 2px
+  accent left edge and an accent issue number.
+- Tab order per row: tracker anchor, select control, `Close`. The empty state adds no focus stop.
 - Rows sort by issue number through the existing store; the list never re-sorts and never
   animates.
-- Row height is 28–30px with 6px 10px padding and a `border-subtle` rule between rows. The
-  header sits directly above the first row, and a `secondary` fill marks hover.
+- Row height stays 28px: 2px 10px padding around the strip's 24px close control, with a
+  `border-subtle` rule between rows. The panel header sits directly above the first row.
+- The version and elapsed value render as one joined mono fact (`1.69.1 · 38m`) so the trailing
+  edge has one reading line instead of three competing labels.
+- A titleless row renders no title span: the number carries identity and the select control's
+  accessible name states the issue. The meta group keeps its trailing position.
 
 ## States
 
 | State | Rendering |
 |---|---|
-| Default row | Issue number, title, worker version, elapsed, and the `Close` command |
-| Long title | One line, ellipsis, full text in the `title` tooltip; no column resize, no wrap |
-| Question waiting | Adds a `needs answer` warning badge before the version and elapsed values |
-| Hover | `secondary` fill from the row's left to right edge; `Close` strengthens its border and text |
-| Keyboard focus | The global 2px `ring` outline with 1px offset on each of the three controls; the anchor also turns accent and underlines, `Close` also takes the error surface |
-| Empty | One muted line `No agents running.` with row padding; not focusable |
+| Default row | Issue number, title, worker version `·` elapsed, and the `Close` word |
+| Long title | One line, ellipsis, full text in the row tooltip; no column resize, no wrap |
+| Titleless | Number, version `·` elapsed, `Close`; no `Issue <n>` duplicate |
+| Question waiting | Adds a `needs answer` warning badge at the head of the meta group |
+| Hover | Whole strip takes `row-hover`; `Close` lifts to `foreground` |
+| Selected | Whole strip takes `accent-surface`, 2px `accent` left edge, accent issue number |
+| Close hover | The word takes `error-surface`, `error` text, and an `error` outline |
+| Keyboard focus | The shared 2px `ring` outline with 1px offset on each of the three controls |
+| Empty | Centered stack: 20px `Bot` mark (`aria-hidden`), `No agents running`, one muted line |
 | Malformed `startedAt` | The raw value renders in the elapsed slot |
-| Many agents | The panel body scrolls; rows keep their height and the header stays fixed |
+| Many agents | The side column scrolls; rows keep their height and the header stays above the list |
 
 ## Responsive priority
 
-- ≥1100px: two overview columns; the list is the right column and keeps the flexible title.
-- <1100px: single column; the list moves below Automation at full width. The fixed 44px number
+- ≥1100px: two overview columns; the panel is the left side column and keeps the flexible title.
+- <1100px: single column; the panel moves below Automation at full width. The fixed 44px number
   column keeps titles aligned at both widths.
-- The supported floor is 1024×720. The title absorbs every width change; the number and meta
-  columns never shrink and the row never scrolls horizontally.
+- The supported floor is 1024×720. The title absorbs every width change; the number, meta, and
+  close controls never shrink and the strip never scrolls horizontally.
 
 ## Accessibility
 
-- Three focusable controls per row in Tab order: `a.issues-agent-row__issue` (open the tracker),
-  `button.issues-agent-row__open` (select the agent), `button.issues-agent-row__close` (close the
-  issue). Tab order follows issue order, so a five-agent list is fifteen stops; Enter on the anchor
-  leaves the dashboard for the tracker, Enter or Space on the two buttons runs that command.
-- Visible text supplies each accessible name (`#225`, title, `needs answer`, `5m`); the anchor's
-  `aria-label` names the issue number and title, the `Close` button's names the issue number. The
-  badge is a word, not a colour-only mark; elapsed uses tabular figures but keeps mono-small type.
-- The full title is available through the row's tooltip and the focus page heading.
-- The empty state is a plain list item, not an interactive target.
+- Three focusable controls per row in Tab order: the tracker anchor, the select control, and the
+  close command. Each keeps visible text; the select control's accessible name names the issue
+  because a titleless row cannot rely on visible title text.
+- The badge is a word, not a colour-only mark; elapsed uses tabular figures in mono-small.
+- The full title is available through the row's tooltip and the output pane heading.
+- The empty state is a plain list item, not an interactive target; its icon is decorative.
 
 ## Out of scope
 
-Panel header copy, the `Open Agents` button, the Automation panel, the Agents card grid, and the
-Runs page list keep their current structure. No token, OpenUI entry, or Storybook story changes.
+Panel header copy, the Automation panel, the Agents card grid, and the Runs page list keep their
+current structure. No token, OpenUI entry, or Storybook story changes.

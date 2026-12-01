@@ -1,69 +1,94 @@
-# Issues overview — running agent list validation
+# Issues overview — running agent panel validation
 
-- Issue: #238. Changed surface: the running-agent rows of the Issues overview (`.issues-agent-row`)
-  and the row's component entry in `DESIGN.md`.
-- Worktree: `.worktree/issue-238`, branch `issue-238`; the reported checks ran after merging
-  `origin/main` (which advanced to `0b6b041` while the work was in flight), and the build and the
-  browser captures were repeated on that merged base.
-- Commands, run from `.devboard` in the worktree:
+- Issue: #2235. Changed surface: the Issues overview's running agent panel — the
+  `.issues-agent-row` strip, the `.issues-agent-row__close` word, the `.issues-agent-summary__empty`
+  state, their `DESIGN.md` entries, the A2UI structure, and the titleless-row behavior.
+- Worktree: `.worktree/issue-2235`, branch `issue-2235`, cut from `origin/main` at `4bc545ac`.
+- The pack's `designmd` MCP server is not mounted in this session, so no design-kit research
+  receipt was produced. No color, type, shape, or token value entered the design system; the
+  change reads only existing custom properties. `DESIGN.md`'s structure check ran through the
+  skill preflight; its lint step was `unverified` because no local `@google/design.md` install
+  exists.
 
-```bash
-bun install --frozen-lockfile
-bun run build                 # vite build, dist rewritten
-bun test                      # 536 pass, 0 fail, 3934 expect() calls, 40 files
-bunx tsc --noEmit             # 0 errors
-bun run check                 # svelte-check: 1245 files, 0 errors, 0 warnings
-```
+## Commands
 
-- The row's two behavior claims — the `needs answer` badge and the ticking elapsed cell — are
-  covered by `bun test client/lib/components/IssuesWorkspaceAgentRow.test.ts` (added in #1874),
-  which pushes `issuesState` snapshots through the overview and asserts the badge appears with a
-  question, clears without it, and the elapsed text advances on the page's own clock. No
-  `verify:issues` script exists, and this record cites none.
-
-- Validation dashboard (served the worktree build, not the installed bundle):
+Run from `<worktree>/.devboard` through the harness's `verification_run`:
 
 ```bash
-cd .devboard
-ADRS_DIR=.tmp/validation/host/adrs REPO_DIR=.tmp/validation/host \
-GOAL_FILE=.tmp/validation/host/GOAL.md STATIC_DIR=dist \
-STATE_DIR=.tmp/validation/state AGENT_COMMAND="true" PORT=8188 bun run server/index.ts
+bun install --frozen-lockfile                 # precondition, 206 packages
+verification_run {"check":"check","worktree":"issue-2235"}     # svelte-check: 1841 files, 0 errors, 0 warnings
+verification_run {"check":"build","worktree":"issue-2235"}     # vite build + embed-client, exit 0
+verification_run {"check":"test","worktree":"issue-2235"}      # 890 pass, 0 fail, 4238 expect() calls, 118 files
+verification_run {"check":"test","worktree":"issue-2235",
+  "paths":["client/lib/components/IssuesWorkspaceAgentRow.test.ts"]}  # 5 pass, 0 fail
 ```
 
-  The fixture state seeded five agents from the live state file with operator-length titles, one
-  agent waiting on a question, an empty state, and an expired/elapsed clock. All paths under the
-  worktree.
+`verification_run {"check":"typecheck","worktree":"issue-2235"}` exits 2 with four
+`TS7006` implicit-`any` errors in `client/lib/components/Sidebar.test.ts` (lines 647 and 968),
+a file this change does not touch. The same four errors reproduce on the canonical checkout's
+harness, so they are pre-existing and unrelated.
 
-- Viewports: 1440×900 (two overview columns) and 1024×720 (single column, supported floor).
-- Journeys exercised:
-  1. Read the list: number, title, elapsed time; titles truncate with the full text in the row
-     tooltip; rows stay 29.4px tall and never overflow horizontally.
-  2. Blocked agent: the question fixture renders the `needs answer` warning badge before the
-     elapsed value; other rows carry no badge. The per-row `running` word is gone.
-  3. Open an agent: clicking row `#226` opened the agent focus page with `#226` and the same
-     title; the tab is titled from the issue.
-  4. Empty state: with `agents: []`, the panel renders one padded muted line
-     `No issue is running.` and no focusable row.
-  5. Keyboard: Tab focuses a row with the 2px ring outline (computed
-     `2px solid var(--ring)`, offset 1px), Enter/Space use the same click handler.
-  6. Clock: elapsed values advance while the overview is open (8m → 8m), proving the page now
-     ticks outside the Agents page.
-- Geometry measured in the browser at 1440 and 1024: for all five rows, the issue column's right
-  edge ≤ the title's left edge, the title's right edge ≤ the meta group's left edge, and
-  `scrollWidth <= row width`. These are browser measurements: no automated check asserts the
-  geometry, and none is cited here.
-- Duplicate information removed: the hard-coded per-row `running` badge. The lifecycle badge,
-  the Automation `Agents · N running` fact, and the mode rail state dot still state the state once
-  per surface; the panel header itself carries only the needs-answer badge.
-- Console/network: The validation tab reported zero page errors, zero `console.error` entries, and
-  zero failed requests.
-- Screenshots (`.design/ux/issues-running-agents/`):
-  - `issues-overview-1440-dark.png`, `issues-overview-1024-dark.png` — full page context.
-  - `running-agents-1440-dark.png`, `running-agents-1440-light.png`,
-    `running-agents-1024-dark.png` — the panel in both themes and at the supported floor.
-  - `running-agents-empty-dark.png` — empty state.
-- Not run / blocked:
-  - Storybook: no component in `openui.json` and no token changed; the row is a page-level list
-    style, so no story was added.
-  - The live dashboard on port 8081 was read only for the baseline defect; every capture above
-    comes from the worktree build so no stale bundle was mistaken for the change.
+## Served surface
+
+The worktree's built bundle was served by the released dashboard binary with every path under the
+worktree:
+
+```bash
+GOAL_FILE=<worktree>/GOAL.md AGENT_COMMAND=true \
+  <repo>/.devboard/target/release/devboard serve --port 8188 \
+  --repo-dir <worktree> --adrs-dir <worktree>/adrs \
+  --state-dir <worktree>/.devboard/.tmp/validation/state \
+  --static-dir <worktree>/.devboard/dist
+```
+
+The fixture state lived under `<worktree>/.devboard/.tmp/validation/state/issues/<repo-key>/workers/1.69.1/`
+with a matching lock under `<worktree>/.devboard/.tmp/issues/`. The fixture carried three live
+agents and the operator-length titles; the waiting capture added a question to the first agent, the
+titleless capture emptied the queue, and the empty capture set `agents: []`. The original fixture
+was restored after the captures.
+
+## Journeys
+
+1. Read the list: `#2235`, title, `1.69.1 · 18m`, `Close`. The selected strip tints the whole band
+   including the close word. Long titles truncate with the full title in the row tooltip.
+2. Blocked agent: with a question the header renders `1 needs an answer` and that row leads its
+   meta group with a `needs answer` badge; the other rows keep no badge. Removing the question
+   clears both.
+3. Compare time and version: every row reads one joined mono fact, `1.69.1 · 18m`; the elapsed
+   tooltip names the start clock and the version tooltip names the worker.
+4. Titleless read: with an empty queue the rows render `#2235` and the joined meta with no
+   `Issue 2235` duplicate; the select control's accessible name is `Show issue #2235`.
+5. Close: the word is always visible, transparent at rest, lifts to `foreground` under row hover,
+   and takes the `error-surface`/`error` outline under its own hover or focus. The fixture's close
+   action was not invoked against the live tracker.
+6. Keyboard: Tab from the first select control reaches `Close`, then the next row's anchor, select,
+   and close; the focused select control computes `2px solid rgb(88, 166, 255)`.
+
+## Geometry and console
+
+Measured in Chromium at 1440×900 over all three fixture rows: every strip is 28px tall, the close
+and select controls end inside the strip's right edge, the title never overlaps the meta group, and
+`scrollWidth <= clientWidth`. The panel is 465px wide at 1440 (left overview column) and 615px at
+1024×720, where the two columns stack.
+
+Zero `console.error` entries and zero failed requests during the load and the interactions.
+
+## Screenshots
+
+All under `.design/ux/issues-running-agents/`, captured from the served worktree build:
+
+- `running-agents-1440-dark.png` — panel, dark, three rows.
+- `running-agents-close-dark.png` — close word's own hover on the selected row.
+- `running-agents-1024-dark.png` — panel at the supported floor.
+- `running-agents-1440-light.png` — panel, light theme.
+- `running-agents-waiting-dark.png` — header badge and `needs answer` row badge.
+- `running-agents-titleless-dark.png` — no tracker title, no duplicate placeholder.
+- `running-agents-empty-dark.png` — centered empty state.
+- `issues-overview-1440-dark.png` — full page context.
+
+## Not run
+
+- Storybook: no `openui.json` component and no token changed; the strip is a page-level list style.
+- The operator Playwright suite under `.devboard/e2e/`: the browser checks above ran against the
+  served worktree build, which is the surface this change edits.
+- No automated test asserts row geometry; the measurements above are browser measurements.

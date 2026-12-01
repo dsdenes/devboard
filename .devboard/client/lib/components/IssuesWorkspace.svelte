@@ -14,6 +14,7 @@
   import IssuesQuestion from "./IssuesQuestion.svelte";
   import PageHeader from "./ui/page-header.svelte";
   import { pollStatus, pollingPaused } from "../poll-status";
+  import Bot from "lucide-svelte/icons/bot";
 
   interface Props {
     tab: WorkspaceTab | null;
@@ -80,6 +81,17 @@
 
   function issueTitle(number: number): string {
     return issues.queue.find((issue) => issue.number === number)?.title ?? `Issue ${number}`;
+  }
+
+  /**
+   * The tracker's own title, or null when the read supplied none. The overview
+   * row never draws the `Issue <n>` fallback, because it repeats the row's own
+   * issue number; a titleless read keeps the strip and names the issue in the
+   * select control's accessible name instead.
+   */
+  function trackerTitle(number: number): string | null {
+    const title = issues.queue.find((issue) => issue.number === number)?.title?.trim();
+    return title === undefined || title.length === 0 ? null : title;
   }
 
   function issueUrl(number: number): string {
@@ -281,12 +293,13 @@
           <ol class="issues-agent-summary" data-testid="issues-agent-summary">
             {#each agents as agent (agent.runId)}
               {@const issueHref = issueUrl(agent.issueNumber)}
+              {@const title = trackerTitle(agent.issueNumber)}
               <li class="issues-agent-summary__item">
                 <div
                   class="issues-agent-row"
                   data-run={agent.runId}
                   data-issue={agent.issueNumber}
-                  title={issueTitle(agent.issueNumber)}
+                  title={title ?? undefined}
                   data-current={selectedAgent?.runId === agent.runId ? "true" : undefined}
                 >
                   {#if issueHref}
@@ -296,7 +309,7 @@
                       href={issueHref}
                       target="_blank"
                       rel="noreferrer"
-                      aria-label={`Open issue #${agent.issueNumber}: ${issueTitle(agent.issueNumber)}`}
+                      aria-label={`Open issue #${agent.issueNumber}${title === null ? "" : `: ${title}`}`}
                     >
                       #{agent.issueNumber}
                     </a>
@@ -311,10 +324,13 @@
                     data-command="issues.agent.open"
                     data-run={agent.runId}
                     data-issue={agent.issueNumber}
+                    aria-label={`Show issue #${agent.issueNumber}${title === null ? "" : `: ${title}`}`}
                     aria-current={selectedAgent?.runId === agent.runId ? "true" : undefined}
                     onclick={() => (selectedRunId = agent.runId)}
                   >
-                    <span class="issues-agent-row__title">{issueTitle(agent.issueNumber)}</span>
+                    {#if title !== null}
+                      <span class="issues-agent-row__title">{title}</span>
+                    {/if}
                     <span class="issues-agent-row__meta">
                       {#if agent.question !== null}
                         <span class="badge" data-tone="warning">needs answer</span>
@@ -327,6 +343,7 @@
                       >
                         {versionLabel(issues.versionForRun(agent.runId))}
                       </span>
+                      <span class="issues-agent-row__sep" aria-hidden="true">·</span>
                       <span
                         class="issues-agent-row__elapsed mono"
                         data-testid="issues-agent-row-elapsed"
@@ -337,26 +354,32 @@
                       </span>
                     </span>
                   </Button>
+                  <!-- The server's answer for this issue, accepted or refused: a
+                       refusal releases the label on the frame that carries it. -->
+                  <CommandButton
+                    bare
+                    label="Close"
+                    evidence={() => issues.closeRevision(agent.issueNumber)}
+                    command={() => issues.closeIssue(agent.issueNumber)}
+                    class="issues-agent-row__close"
+                    data-testid="issues-close-issue"
+                    data-issue={agent.issueNumber}
+                    title={`Close issue #${agent.issueNumber} as not planned`}
+                    aria-label={`Close issue #${agent.issueNumber}`}
+                    disabled={!issues.canClose(agent.issueNumber)}
+                  >
+                    Close
+                  </CommandButton>
                 </div>
-                <!-- The server's answer for this issue, accepted or refused: a
-                     refusal releases the label on the frame that carries it. -->
-                <CommandButton
-                  bare
-                  label="Close"
-                  evidence={() => issues.closeRevision(agent.issueNumber)}
-                  command={() => issues.closeIssue(agent.issueNumber)}
-                  class="issues-agent-row__close"
-                  data-testid="issues-close-issue"
-                  data-issue={agent.issueNumber}
-                  title={`Close issue #${agent.issueNumber} as not planned`}
-                  aria-label={`Close issue #${agent.issueNumber}`}
-                  disabled={!issues.canClose(agent.issueNumber)}
-                >
-                  Close
-                </CommandButton>
               </li>
             {:else}
-              <li class="issues-agent-summary__empty">No agents running.</li>
+              <li class="issues-agent-summary__empty">
+                <span class="issues-agent-summary__empty-icon" aria-hidden="true">
+                  <Bot size={20} />
+                </span>
+                <p class="issues-agent-summary__empty-title">No agents running</p>
+                <p class="issues-agent-summary__empty-copy">Started agents appear here.</p>
+              </li>
             {/each}
           </ol>
         </div>

@@ -586,30 +586,39 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   boundary value: `mono-small` type, `background` fill, 1px `border-subtle` outline, 3px radius,
   2px 6px padding. A runnable command carries a `$` prompt; a path does not. No surface may draw
   a second inline-code style.
-- **Running agent row** (`.issues-agent-row`) — one grid row in the Issues overview's running
-  agent list, carrying three controls in DOM order: a 44px mono issue-number tracker link, the
-  select button that fills the rest of the strip, and a separate close control after it. The link
-  exists because the Focus page renders no issue link, so the number is the only route from a
-  running agent to its tracker issue. The select button holds the issue title on one line with
-  ellipsis and the full title as its tooltip, and a right-aligned meta group. The meta group
-  carries the elapsed run time in `mono-small`, tabular, `muted-foreground` with the start clock
-  in its tooltip, and a `needs answer` warning badge only while the agent is waiting on a
-  question. Rows are 28px tall with 6px 10px padding, separated by a `border-subtle` rule; hover
-  takes `row-hover`, and the selected row takes `accent-surface` with a 2px `accent` left edge and
-  an `accent` issue number, marked by `data-current="true"` on the row. The row itself is layout
-  only: the button that selects the agent carries `aria-current="true"` while its row is the one
-  the output pane shows, so the focusable control, never the surrounding `div`, announces the
-  selection. The per-row state word is omitted because the panel is the running list, so color
-  never repeats the header.
-- **Running agent close control** (`.issues-agent-row__close`) — the quiet destructive control
-  beside a running-agent row: 24px tall, 11px text word `Close`, transparent fill, a
-  `border-subtle` outline, 4px radius, `muted-foreground` until its row is pointed at. Its own
-  hover or focus takes `error-surface`, `error` text, and an `error` outline; a hovered row raises
-  the outline to `border` and the word to `foreground`; disabled is 45% opacity. It is a word at
-  every supported width, never an icon, and it closes the tracker issue as `not planned` and stops
-  the agent working it at once. The panel header carries one aggregate warning badge,
-  `<n> need answers`, only while an agent waits; the fleet size is not repeated there because the
-  Automation panel owns it.
+- **Running agent row** (`.issues-agent-row`) — one full-width strip in the Issues overview's
+  running agent list, whose hover and selection band covers every control: a 44px mono issue-number
+  tracker link, the select control that fills the middle, and the row's close word on the trailing
+  edge. The link exists because the Focus page renders no issue link, so the number is the only
+  route from a running agent to its tracker issue. The select control holds the issue title on one
+  line with ellipsis and the full title as its tooltip, then a right-aligned meta group. The meta
+  group reads one joined mono fact — the owning worker's harness version, a muted `·` separator,
+  and the elapsed run time in `mono-small`, tabular, `muted-foreground` with the start clock in the
+  elapsed tooltip — and leads with a `needs answer` warning badge only while the agent waits on a
+  question. A tracker read that supplies no title renders no placeholder: the number carries the
+  row's identity and the select control's accessible name names the issue. Rows are 28px tall
+  with 2px 10px padding around the 24px close control, separated by a `border-subtle` rule; hover
+  fills the whole strip with `row-hover`, and the selected strip takes `accent-surface` with a 2px
+  `accent` left edge and an `accent` issue number, marked by `data-current="true"` on the strip.
+  The strip itself is layout only: the button that selects the agent carries `aria-current="true"`
+  while its row is the one the output pane shows, so the focusable control, never the surrounding
+  `div`, announces the selection. The per-row state word is omitted because the panel is the
+  running list, so color never repeats the header.
+- **Running agent close control** (`.issues-agent-row__close`) — the quiet destructive word at the
+  trailing edge of the running-agent strip: 24px tall, 11px text word `Close`, transparent fill
+  and a transparent outline at rest, `muted-foreground`. Hovering or focusing within the strip
+  lifts the word to `foreground`; its own hover or focus takes `error-surface`, `error` text, and
+  an `error` outline; disabled is 45% opacity. It is a word at every supported width, never an
+  icon, it is always visible rather than revealed by row hover, and it closes the tracker issue as
+  `not planned`, stopping the agent working it at once. The panel header carries one aggregate
+  warning badge, `<n> need answers`, only while an agent waits; the fleet size is not repeated
+  there because the Automation panel owns it.
+- **Running agents empty state** (`.issues-agent-summary__empty`) — the running-agent panel with
+  no rows: one compact stack centered in the flush panel body, never a full-width strip. A 20px
+  `muted-foreground` `Bot` mark (`aria-hidden`) sits above a 13px/600 `No agents running` title and
+  one 12px `muted-foreground` line stating `Started agents appear here.` The stack uses 24px 16px
+  padding and a 4px rhythm, caps its copy at 360px, and adds no frame, fill, shadow, action, or
+  focus stop; the Automation panel keeps the only Start control.
 - **Issue queue row** (`.issues-queue__item`) — one row of the Issues mode Queue page: a 29px
   grid with three fixed tracks — a 44px mono, tabular `#<n>` tracker link in `muted-foreground`
   that takes `foreground` and an underline on hover or focus; the issue title on one line with
