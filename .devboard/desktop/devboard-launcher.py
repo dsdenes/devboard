@@ -35,7 +35,6 @@ An installed host starts its own `bin/devboard` and is never rebuilt.
 from __future__ import annotations
 
 import argparse
-import base64
 import filecmp
 import json
 import math
@@ -59,7 +58,6 @@ PORT = int(os.environ.get("PORT") or 8080)
 ICON = HARNESS / "public" / "favicon.svg"
 CONTROL_DIR = STATE / "desktop"
 LOG = CONTROL_DIR / "launcher.log"
-CREDENTIALS = CONTROL_DIR / "credentials.json"
 TITLE = "Devboard"
 READY_TIMEOUT = 60.0
 # A publish-side bootstrap waits for the release run's result before it stops
@@ -148,35 +146,6 @@ def load_dotenv(path: Path) -> None:
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         os.environ.setdefault(key, value)
-
-
-def fresh_token() -> str:
-    return base64.urlsafe_b64encode(os.urandom(32)).decode("ascii").rstrip("=")
-
-
-def credentials() -> dict[str, str]:
-    try:
-        data = json.loads(CREDENTIALS.read_text(encoding="utf-8"))
-        if data.get("token") and data.get("bootstrap"):
-            return {"token": str(data["token"]), "bootstrap": str(data["bootstrap"])}
-    except (OSError, ValueError):
-        pass
-    data = {"token": fresh_token(), "bootstrap": fresh_token()}
-    write_credentials(data)
-    return data
-
-
-def write_credentials(data: dict[str, str]) -> None:
-    try:
-        CONTROL_DIR.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(
-            CREDENTIALS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
-        )
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
-            handle.write("\n")
-    except OSError as error:
-        log(f"could not store the launcher credentials: {error}")
 
 
 def process_env(pid: int) -> dict[str, str]:
@@ -364,7 +333,6 @@ def stop_dashboard(pid: int, timeout: float = 15.0) -> bool:
 
 def wait_ready(
     port: int,
-    token: str,
     expected_pid: int | None,
     timeout: float,
     process: subprocess.Popen | None = None,
@@ -376,11 +344,7 @@ def wait_ready(
         if process is not None and process.poll() is not None:
             return None
         try:
-            request = Request(
-                f"http://127.0.0.1:{port}/ready",
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            with urlopen(request, timeout=2) as response:
+            with urlopen(f"http://127.0.0.1:{port}/ready", timeout=2) as response:
                 body = json.loads(response.read().decode("utf-8"))
             pid = body.get("pid")
             if isinstance(pid, int) and (expected_pid is None or pid == expected_pid):
@@ -715,7 +679,7 @@ def prepare_release() -> tuple[str | None, Path | None, str]:
     return version, binary, ""
 
 
-def start(binary: Path, tokens: dict[str, str], version: str | None = None) -> subprocess.Popen:
+def start(binary: Path, version: str | None = None) -> subprocess.Popen:
     environment = dict(os.environ)
     # The launcher may itself run under a shell that an agent or an older
     # dashboard started. This process names its own port, repo, and version, so
@@ -727,8 +691,6 @@ def start(binary: Path, tokens: dict[str, str], version: str | None = None) -> s
         # its version facts name the newest fully published release even before
         # its first update check.
         environment["DEVBOARD_LAUNCHED_RELEASE"] = version
-    environment["DEVBOARD_DASHBOARD_TOKEN"] = tokens["token"]
-    environment["DEVBOARD_BOOTSTRAP_TOKEN"] = tokens["bootstrap"]
     environment.setdefault("ADRS_DIR", str(REPO / "adrs"))
     environment.setdefault("GOAL_FILE", str(REPO / "GOAL.md"))
     command = [
@@ -750,22 +712,11 @@ def start(binary: Path, tokens: dict[str, str], version: str | None = None) -> s
         )
 
 
-def adopt_credentials(pid: int) -> dict[str, str]:
-    environment = process_env(pid)
-    token = environment.get("DEVBOARD_DASHBOARD_TOKEN")
-    bootstrap = environment.get("DEVBOARD_BOOTSTRAP_TOKEN")
-    if not token or not bootstrap:
-        return credentials()
-    data = {"token": token, "bootstrap": bootstrap}
-    write_credentials(data)
-    return data
-
-
-def open_page(port: int, bootstrap: str) -> None:
+def open_page(port: int) -> None:
     program = shutil.which("xdg-open")
     if not program:
         return
-    url = f"http://127.0.0.1:{port}/?bootstrap={bootstrap}"
+    url = f"http://127.0.0.1:{port}/"
     try:
         subprocess.Popen(
             [program, url],
@@ -866,7 +817,6 @@ def run_lifecycle(open_when_started: bool) -> int:
         log("launcher: another start or restart is already in flight")
         notify(TITLE, "Devboard is already being started or restarted…")
         return 0
-    tokens = credentials()
     running = running_dashboard()
     log(
         "launcher: repo=%s harness=%s state=%s port=%s running=%s"
@@ -897,7 +847,6 @@ def run_lifecycle(open_when_started: bool) -> int:
         marker = version_marker()
         if marker.get("pid") == old_pid:
             previous_version = marker.get("running")
-        tokens = adopt_credentials(old_pid)
         log(f"restart: stopping pid {old_pid} on port {old_port}")
         if not stop_dashboard(old_pid):
             return fail(
@@ -910,8 +859,8 @@ def run_lifecycle(open_when_started: bool) -> int:
     # after readiness, which is already past that read.
     if version is not None:
         record_upgrade(previous_version, version)
-    process = start(binary, tokens, version)
-    ready = wait_ready(PORT, tokens["token"], process.pid, READY_TIMEOUT, process)
+    process = start(binary, version)
+    ready = wait_ready(PORT, process.pid, READY_TIMEOUT, process)
     if ready is None:
         status = process.poll()
         detail = (
@@ -926,7 +875,6 @@ def run_lifecycle(open_when_started: bool) -> int:
             f"Devboard {version} did not start" if version else "Devboard did not start",
             f"{detail}; see {LOG}",
         )
-    tokens = adopt_credentials(ready)
     served = version_marker().get("running")
     log(f"start: pid {ready} on port {PORT} ({served or 'unknown'})")
     notify(
@@ -939,7 +887,7 @@ def run_lifecycle(open_when_started: bool) -> int:
             f"pid {ready} answers running {served!r}, not {version!r}",
         )
     if open_when_started:
-        open_page(PORT, tokens["bootstrap"])
+        open_page(PORT)
     return 0
 
 
@@ -966,14 +914,6 @@ def launcher_busy() -> bool:
     return False
 
 
-def dashboard_token(pid: int) -> str:
-    """The token a running dashboard accepts, without rewriting stored state."""
-    token = process_env(pid).get("DEVBOARD_DASHBOARD_TOKEN")
-    if token:
-        return token
-    return credentials()["token"]
-
-
 def status_report() -> tuple[str, str]:
     """The panel's state and one line of detail. Never builds or restarts."""
     if launcher_busy():
@@ -982,7 +922,7 @@ def status_report() -> tuple[str, str]:
     if running is None:
         return "down", "no dashboard serves this checkout"
     pid, port = running
-    if wait_ready(port, dashboard_token(pid), pid, 2.0) is None:
+    if wait_ready(port, pid, 2.0) is None:
         return "degraded", f"pid {pid} on port {port} stopped answering"
     version = version_marker().get("running")
     detail = f"pid {pid} · port {port}"
@@ -1028,8 +968,7 @@ def open_ui_command() -> int:
     if running is None:
         return run_lifecycle(open_when_started=True)
     pid, port = running
-    tokens = adopt_credentials(pid)
-    open_page(port, tokens["bootstrap"])
+    open_page(port)
     log(f"open: pid {pid} on port {port}")
     return 0
 

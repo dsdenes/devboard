@@ -135,7 +135,7 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "build_release",
                                   side_effect=lambda version: built.append(version)), \
                 mock.patch.object(module, "start",
-                                  side_effect=lambda binary, tokens, version=None:
+                                  side_effect=lambda binary, version=None:
                                   started.append(str(binary))), \
                 mock.patch.object(module, "sweep_dashboards",
                                   side_effect=lambda binary: swept.append(str(binary))), \
@@ -146,8 +146,6 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "running_dashboard", return_value=None), \
                 mock.patch.object(module, "STATE", self.fixture / "state"), \
                 mock.patch.object(module, "CONTROL_DIR", self.fixture / "state" / "desktop"), \
-                mock.patch.object(module, "CREDENTIALS",
-                                  self.fixture / "state" / "desktop" / "credentials.json"), \
                 mock.patch.object(module, "LOG", self.fixture / "launcher.log"):
             status = module.run_lifecycle(open_when_started=False)
 
@@ -475,17 +473,12 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "STATE", self.fixture / "state"), \
                 mock.patch.object(module, "LOG", self.fixture / "launcher.log"), \
                 mock.patch.object(module.subprocess, "Popen", side_effect=popen):
-            module.start(Path("/bin/true"), {"token": "t", "bootstrap": "b"}, "1.56.0")
+            module.start(Path("/bin/true"), "1.56.0")
 
         environment = spawned["env"]
         self.assertEqual(environment["DEVBOARD_LAUNCHED_RELEASE"], "1.56.0")
-        self.assertEqual(environment["DEVBOARD_DASHBOARD_TOKEN"], "t")
         for name in module.INSTANCE_VARIABLES:
-            if name in (
-                "DEVBOARD_LAUNCHED_RELEASE",
-                "DEVBOARD_DASHBOARD_TOKEN",
-                "DEVBOARD_BOOTSTRAP_TOKEN",
-            ):
+            if name == "DEVBOARD_LAUNCHED_RELEASE":
                 continue
             self.assertNotIn(name, environment)
 
@@ -504,9 +497,21 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "STATE", self.fixture / "state"), \
                 mock.patch.object(module, "LOG", self.fixture / "launcher.log"), \
                 mock.patch.object(module.subprocess, "Popen", side_effect=popen):
-            module.start(Path("/bin/true"), {"token": "t", "bootstrap": "b"})
+            module.start(Path("/bin/true"))
 
         self.assertNotIn("DEVBOARD_LAUNCHED_RELEASE", spawned["env"])
+
+    def test_open_page_names_the_plain_dashboard_url(self) -> None:
+        module = self.module
+        opened: list[list[str]] = []
+
+        with mock.patch.object(module.shutil, "which", return_value="/usr/bin/xdg-open"), \
+                mock.patch.object(module.subprocess, "Popen",
+                                  side_effect=lambda command, **options:
+                                  opened.append(command)):
+            module.open_page(8080)
+
+        self.assertEqual(opened, [["/usr/bin/xdg-open", "http://127.0.0.1:8080/"]])
 
     def test_an_upgrade_record_names_both_versions_and_only_a_change(self) -> None:
         module = self.module
@@ -621,7 +626,6 @@ class LauncherTest(unittest.TestCase):
             {"pid": 111, "running": "1.53.0"},
             {"pid": 222, "running": "1.56.0"},
         ]
-        tokens = {"token": "t", "bootstrap": "b"}
         with mock.patch.object(module, "REPO", self.fixture / "repo"), \
                 mock.patch.object(module, "HARNESS", self.fixture / "repo" / ".devboard"), \
                 mock.patch.object(module, "STATE", self.fixture / "state"), \
@@ -629,19 +633,17 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "LOG", self.fixture / "launcher.log"), \
                 mock.patch.object(module, "load_dotenv", lambda path: None), \
                 mock.patch.object(module, "acquire_lock", return_value=object()), \
-                mock.patch.object(module, "credentials", return_value=tokens), \
                 mock.patch.object(module, "running_dashboard", return_value=(111, 8080)), \
                 mock.patch.object(module, "version_marker", side_effect=markers), \
                 mock.patch.object(module, "sweep_dashboards", lambda binary: {}), \
                 mock.patch.object(module, "resolve_start",
                                   return_value=("1.56.0", Path("/bin/true"), "")), \
-                mock.patch.object(module, "adopt_credentials", return_value=tokens), \
                 mock.patch.object(module, "stop_dashboard", return_value=True), \
                 mock.patch.object(module, "record_upgrade",
                                   side_effect=lambda previous, served:
                                   order.append(f"record {previous} {served}")), \
                 mock.patch.object(module, "start",
-                                  side_effect=lambda binary, tokens, version=None:
+                                  side_effect=lambda binary, version=None:
                                   order.append(f"start {version}") or Spawned()), \
                 mock.patch.object(module, "wait_ready", return_value=222), \
                 mock.patch.object(module, "notify", lambda *args: None), \
