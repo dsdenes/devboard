@@ -1,5 +1,5 @@
 import type { BadgeTone } from "./record-status";
-import { relativeTime } from "./discover-format";
+import { relativeTime } from "./relative-time";
 
 /**
  * The one run-state vocabulary every sidebar entry that can start, or is

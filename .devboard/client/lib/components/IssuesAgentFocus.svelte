@@ -1,6 +1,6 @@
 <script lang="ts">
   import { connection } from "../connection.svelte";
-  import { relativeTime } from "../discover-format";
+  import { relativeTime } from "../relative-time";
   import { issues } from "../issues.svelte";
   import { versionLabel } from "../issues-label";
   import { layout } from "../layout.svelte";

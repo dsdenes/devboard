@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { relativeTime } from "../discover-format";
+  import { relativeTime } from "../relative-time";
   import { discover } from "../discover.svelte";
   import type { PrStyleDistribution } from "../types";
   import PageHeader from "./ui/page-header.svelte";
