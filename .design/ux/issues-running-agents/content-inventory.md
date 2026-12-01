@@ -18,7 +18,7 @@ other.
 | C9 | Running count | `agents.length` | 3 | Whether any agent runs at all | Keep | The Automation facts row states `Agents · N running`; the panel header carries no count, only the needs-answer badge (C5) |
 | C10 | Empty state | `agents.length === 0` | 1 | Explains why the panel has no rows | Keep | One muted line `No agents running.` with row padding |
 | C11 | Per-row status colour | — | — | Nothing: the row is not a status view | Drop | Colour would repeat the panel without a word |
-| C12 | Per-row close command | `agents[].issueNumber` | — | Closes a stuck agent's issue as not planned without opening the agent | Keep | The row's third control, after the select button; disabled while the connection is closed or the close is in flight |
+| C12 | Per-row close command | `agents[].issueNumber` | — | Closes a stuck agent's issue as not planned and stops its run | Keep | The row's third control, after the select button; disabled while the connection is closed or the close is in flight |
 | C13 | Worker version | `agents[].harnessVersion`, else the run's | — | Which harness version runs the agent, when behaviour differs by version | Keep | Mono, muted, between the question badge and the elapsed value |
 
 Rules applied:

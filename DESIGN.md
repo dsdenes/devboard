@@ -606,8 +606,8 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   `border-subtle` outline, 4px radius, `muted-foreground` until its row is pointed at. Its own
   hover or focus takes `error-surface`, `error` text, and an `error` outline; a hovered row raises
   the outline to `border` and the word to `foreground`; disabled is 45% opacity. It is a word at
-  every supported width, never an icon, and it closes the tracker issue as `not planned` without
-  stopping the running agent. The panel header carries one aggregate warning badge,
+  every supported width, never an icon, and it closes the tracker issue as `not planned` and stops
+  the agent working it at once. The panel header carries one aggregate warning badge,
   `<n> need answers`, only while an agent waits; the fleet size is not repeated there because the
   Automation panel owns it.
 - **Issue queue row** (`.issues-queue__item`) — one row of the Issues mode Queue page: a 29px

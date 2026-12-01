@@ -398,7 +398,7 @@ export class IssuesStore {
     return this.closeAnswers[number] ?? 0;
   }
 
-  /** Closes one issue on the tracker as not planned. */
+  /** Closes one issue on the tracker as not planned and stops its run. */
   closeIssue(number: number): void {
     if (!Number.isInteger(number) || number <= 0) return;
     if (!this.canClose(number)) return;

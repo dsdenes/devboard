@@ -19,8 +19,7 @@ the issue the operator cares about, with the selected row visibly the source of 
 
 - See at a glance how many agents run and whether any of them waits on an answer.
 - See how long each agent has been running.
-- Close an issue the operator no longer wants implemented, without stopping the agent already
-  working it.
+- Close an issue the operator no longer wants implemented and stop the agent working it.
 
 ## Arrival context
 
@@ -43,9 +42,10 @@ queue and Runs pages own open and finished work. This panel is only the fleet pi
    marker. Success: the blocked row and the header count both name it. Failure: the panel reads as
    a uniform list. Recovery: open Agents, which renders the question itself.
 3. **Close an unwanted issue.** Trigger: the operator decides issue N should not be implemented.
-   Steps: use the row's Close control. Success: the issue leaves the next poll as not planned.
+   Steps: use the row's Close control. Success: the closure is reported and the agent stops at
+   once, so the row leaves the panel and the issue leaves the open queue.
    Failure: the closure is refused. Recovery: the reason arrives as an error notification and the
-   issue stays open.
+   issue stays open with its run working.
 4. **Confirm the fleet is empty.** Trigger: no agents run. Steps: read the empty state. Success:
    one sentence states it and no blank rows remain.
 

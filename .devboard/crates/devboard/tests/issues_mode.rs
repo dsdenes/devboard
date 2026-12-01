@@ -1508,6 +1508,51 @@ async fn closing_posts_the_number_and_the_origin_and_surfaces_failures() {
 }
 
 #[tokio::test]
+async fn a_close_stops_the_run_and_hides_the_issue() {
+    let (repo, state) = scratch("close-stops-run");
+    let _owner = spawn_owner(&repo, &state);
+    let agents = json!([{
+        "runId": "run-7",
+        "issueNumber": 7,
+        "startedAt": devboard::journal::now_iso8601(),
+        "question": null,
+        "acp": null,
+    }]);
+    write_state(&repo, &state, &state_document(&repo, "running", agents));
+    let sink: Sink = Arc::new(Mutex::new(Vec::new()));
+    let bridge = IssuesBridge::new(options(
+        &repo,
+        &state,
+        hooks(
+            Arc::new(|| PreflightResult::Ok {
+                repository: "acme/app".into(),
+            }),
+            Arc::new(|_argv, _env| Some(42)),
+            Arc::new(|_request| Ok(())),
+        ),
+        sink,
+    ));
+
+    bridge.close_issue(&json!(7)).await.expect("a close");
+    let written = commands(&control_directory(&repo, &state));
+    assert_eq!(
+        written.last().expect("an abandon command"),
+        &json!({"type": "abandon", "number": 7}),
+        "the close stops the run working the issue at once"
+    );
+    let marker = state
+        .join("issues")
+        .join(repo_key(&repo))
+        .join("operator-closed")
+        .join("7.json");
+    assert!(
+        marker.exists(),
+        "the closed issue stays out of the open queue: {}",
+        marker.display()
+    );
+}
+
+#[tokio::test]
 async fn a_run_detail_keeps_the_summary_then_the_record_and_activity() {
     let (repo, state) = scratch("run");
     let directory = state

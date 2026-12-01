@@ -41,16 +41,6 @@ fn is_goal_issue(issue: &Issue) -> bool {
     issue.labels.iter().any(|label| label == GOAL_LABEL)
 }
 
-/// True when the worker's last read listed this issue with the goal label.
-fn state_issue_is_goal(state: &IssuesState, number: u64) -> bool {
-    state
-        .queue
-        .iter()
-        .find(|issue| issue.number == number)
-        .map(|issue| issue.labels.iter().any(|label| label == GOAL_LABEL))
-        .unwrap_or(false)
-}
-
 /// The command's grace, after which a worker the table proves is signalled.
 const STOP_PROOF_MS: u64 = 3_000;
 /// How long a proven worker gets to exit after SIGTERM before SIGKILL.
@@ -2389,41 +2379,33 @@ fn clear_closed_by_run(state_dir: &Path, repo_dir: &Path, number: u64, run_id: &
 /* Operator-close records                                                    */
 /* ------------------------------------------------------------------------ */
 
-/// One issue an operator closed from the dashboard, with the runs the close
-/// must leave working.
+/// One issue an operator closed from the dashboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OperatorClose {
-    run_ids: Vec<String>,
     /// When the close was recorded, so a tracker read that began before it
     /// cannot be mistaken for proof that the issue reopened.
     closed_at: Option<String>,
 }
 
-/// Records a close an operator dispatched from the dashboard and the runs it
-/// leaves working.
+/// Records a close an operator dispatched from the dashboard.
 ///
 /// Kept apart from the self-close records: those prove a run closed its own
 /// issue and feed its success verification, while this says the close came from
 /// the row. It is written whether or not a run is working the issue, because
 /// the record is also what keeps a closed issue out of the Open issues queue:
 /// the worker's next read can be one interval away, and the row is this
-/// dashboard's own write.
-pub fn record_operator_closed(state_dir: &Path, repo_dir: &Path, number: u64, run_ids: &[String]) {
-    write_operator_close(state_dir, repo_dir, number, run_ids, &iso_now());
+/// dashboard's own write. The close itself stops the run, so the marker only
+/// hides the issue until a read that began after the close lists it open again.
+pub fn record_operator_closed(state_dir: &Path, repo_dir: &Path, number: u64) {
+    write_operator_close(state_dir, repo_dir, number, &iso_now());
 }
 
-fn write_operator_close(
-    state_dir: &Path,
-    repo_dir: &Path,
-    number: u64,
-    run_ids: &[String],
-    closed_at: &str,
-) {
+fn write_operator_close(state_dir: &Path, repo_dir: &Path, number: u64, closed_at: &str) {
     let directory = operator_closed_directory(state_dir, repo_dir);
     let _ = std::fs::create_dir_all(&directory);
     let path = directory.join(format!("{number}.json"));
     let temporary = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let body = json!({"runIds": run_ids, "closedAt": closed_at}).to_string();
+    let body = json!({"closedAt": closed_at}).to_string();
     if std::fs::write(&temporary, format!("{body}\n")).is_ok() {
         let _ = std::fs::rename(&temporary, &path);
     }
@@ -2435,50 +2417,12 @@ fn operator_close(state_dir: &Path, repo_dir: &Path, number: u64) -> Option<Oper
     )
     .ok()?;
     let parsed: Value = serde_json::from_str(&text).ok()?;
-    let run_ids: Vec<String> = parsed
-        .get("runIds")
-        .and_then(Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(Value::as_str)
-                .filter(|run_id| !run_id.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
     Some(OperatorClose {
-        run_ids,
         closed_at: parsed
             .get("closedAt")
             .and_then(Value::as_str)
             .map(str::to_string),
     })
-}
-
-/// True when an operator closed this issue while this run was working it.
-fn operator_closed_run(state_dir: &Path, repo_dir: &Path, number: u64, run_id: &str) -> bool {
-    operator_close(state_dir, repo_dir, number)
-        .map(|close| close.run_ids.iter().any(|recorded| recorded == run_id))
-        .unwrap_or(false)
-}
-
-/// Forgets one settled run's operator close, keeping the issue's other runs.
-///
-/// The record survives the last run: its closed marker is what keeps a closed
-/// issue out of the Open issues queue, and only a tracker read that began after
-/// the close and lists the issue open again retires it.
-fn clear_operator_closed_run(state_dir: &Path, repo_dir: &Path, number: u64, run_id: &str) {
-    let Some(close) = operator_close(state_dir, repo_dir, number) else {
-        return;
-    };
-    if !close.run_ids.iter().any(|recorded| recorded == run_id) {
-        return;
-    }
-    let mut run_ids = close.run_ids;
-    run_ids.retain(|recorded| recorded != run_id);
-    let closed_at = close.closed_at.unwrap_or_else(iso_now);
-    write_operator_close(state_dir, repo_dir, number, &run_ids, &closed_at);
 }
 
 /// Every issue an operator closed from its row that no later tracker read has
@@ -5100,8 +5044,8 @@ impl IssuesBridge {
         read_state(&state_path(&self.state_dir, &self.repo_dir))
     }
 
-    /// Closes one open issue on the tracker.
-    pub async fn close_issue(&self, number: &Value) -> Result<(), String> {
+    /// Closes one open issue on the tracker and stops the run working it.
+    pub async fn close_issue(self: &Arc<Self>, number: &Value) -> Result<(), String> {
         let Some(number_value) = positive_integer(number) else {
             return Err("Closing an issue needs a positive issue number.".to_string());
         };
@@ -5121,22 +5065,21 @@ impl IssuesBridge {
         })
         .await;
         if outcome.is_ok() {
-            self.record_operator_close(number_value);
+            record_operator_closed(&self.state_dir, &self.repo_dir, number_value);
+            self.stop_run(number_value);
         }
         outcome
     }
 
-    /// Records an operator's close of one issue and the runs working it, so the
-    /// worker's next read leaves them running.
-    fn record_operator_close(&self, number: u64) {
-        let run_ids: Vec<String> = self
-            .all_states()
-            .iter()
-            .flat_map(|state| state.agents.iter())
-            .filter(|agent| agent.issue_number == number)
-            .map(|agent| agent.run_id.clone())
-            .collect();
-        record_operator_closed(&self.state_dir, &self.repo_dir, number, &run_ids);
+    /// Stops the run working one issue, so a close ends the implementation at
+    /// once instead of leaving it to the next tracker read.
+    fn stop_run(self: &Arc<Self>, number: u64) {
+        if self.owners().is_empty() {
+            return;
+        }
+        if let Err(message) = self.command(&IssuesCommand::Abandon { number }) {
+            eprintln!("issues: could not stop #{number} after its close: {message}");
+        }
     }
 
     fn schedule_stop_proof(self: &Arc<Self>, pid: u32) {
@@ -5404,17 +5347,6 @@ impl IssuesBridge {
                 .filter(|agent| {
                     closed_by_run(&self.state_dir, &self.repo_dir, agent.issue_number).as_deref()
                         != Some(agent.run_id.as_str())
-                })
-                .filter(|agent| {
-                    // A goal issue's close stays that goal's cancellation, so
-                    // only a run an operator's row close left working is spared.
-                    state_issue_is_goal(&state, agent.issue_number)
-                        || !operator_closed_run(
-                            &self.state_dir,
-                            &self.repo_dir,
-                            agent.issue_number,
-                            &agent.run_id,
-                        )
                 })
                 .filter(|agent| {
                     parse_iso(&agent.started_at)
@@ -7608,7 +7540,6 @@ impl IssuesWorker {
         self.active.remove(&number);
         self.state.agents.retain(|agent| agent.run_id != run_id);
         clear_closed_by_run(&self.state_dir, &self.repo_dir, number, run_id);
-        clear_operator_closed_run(&self.state_dir, &self.repo_dir, number, run_id);
         self.set_processing(number, false).await;
     }
 
@@ -8193,13 +8124,6 @@ impl IssuesWorker {
         }
         if closed_by_run(&self.state_dir, &self.repo_dir, number).as_deref()
             == Some(active.run_id.as_str())
-        {
-            return;
-        }
-        // An operator's row close leaves this run working; a goal issue's close
-        // is that goal's cancellation and still settles below.
-        if !is_goal_issue(&active.issue)
-            && operator_closed_run(&self.state_dir, &self.repo_dir, number, &active.run_id)
         {
             return;
         }
@@ -9696,7 +9620,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_operator_close_leaves_the_run_working() {
+    async fn an_operator_close_stops_the_run_working_the_issue() {
         let (repo, state) = unit_root("operator-close-live");
         let mut worker = worker(&repo, &state);
         attach(&mut worker, issue(11, &[]));
@@ -9708,26 +9632,21 @@ mod tests {
             question: None,
             acp: None,
         });
-        record_operator_closed(&state, &repo, 11, std::slice::from_ref(&run_id));
+        record_operator_closed(&state, &repo, 11);
         worker
             .apply_issues(Vec::new(), epoch_millis(OffsetDateTime::now_utc()))
             .await;
-        assert!(worker.active.contains_key(&11));
-        assert!(worker
-            .state
-            .agents
-            .iter()
-            .any(|agent| agent.run_id == run_id));
-        assert!(!worker.dismissed.contains_key(&11));
-        assert!(
-            worker.state.notice.is_none(),
-            "no stopped notice: {:?}",
-            worker.state.notice
+        assert!(worker.active.is_empty());
+        assert!(worker.dismissed.contains_key(&11));
+        assert_eq!(
+            worker.state.notice.as_deref(),
+            Some("Issue #11 was closed on the tracker; its run was stopped.")
         );
-        // The run settles through its own turn and verification; that
-        // settlement forgets the run, and the closed marker stays.
-        worker.record_succeeded(11).await;
-        assert!(!operator_closed_run(&state, &repo, 11, &run_id));
+        let run = worker.runs.first().expect("the run");
+        assert_eq!(run.run.status, "stopped");
+        // The row's own closed marker survives the run, so the issue stays out
+        // of the Open issues list until a read that began after the close lists
+        // it open again.
         assert!(operator_closed_numbers(&state, &repo).contains(&11));
     }
 
@@ -9754,12 +9673,11 @@ mod tests {
         let (repo, state) = unit_root("operator-close-reopened");
         let mut worker = worker(&repo, &state);
         attach(&mut worker, issue(13, &[]));
-        let run_id = worker.active[&13].run_id.clone();
-        record_operator_closed(&state, &repo, 13, std::slice::from_ref(&run_id));
+        record_operator_closed(&state, &repo, 13);
         // A read that began before the close answered from tracker state that
         // still listed the issue open; that is no proof of a reopen.
         worker.apply_issues(vec![issue(13, &[])], i64::MIN).await;
-        assert!(operator_closed_run(&state, &repo, 13, &run_id));
+        assert!(operator_closed_numbers(&state, &repo).contains(&13));
         // A read that began after the close does prove it.
         worker
             .apply_issues(
@@ -9767,37 +9685,7 @@ mod tests {
                 epoch_millis(OffsetDateTime::now_utc()),
             )
             .await;
-        assert!(!operator_closed_run(&state, &repo, 13, &run_id));
-    }
-
-    #[test]
-    fn an_operator_close_outlives_the_run_it_names() {
-        // The row's close is the dashboard's own write, so the issue stays out
-        // of the Open issues list whether or not a run worked it, and until a
-        // read that began after the close lists it open again.
-        let (repo, state) = unit_root("operator-close-marker");
-        record_operator_closed(&state, &repo, 14, &[]);
-        assert!(operator_closed_numbers(&state, &repo).contains(&14));
-        record_operator_closed(&state, &repo, 15, &["run-15".to_string()]);
-        assert!(operator_closed_run(&state, &repo, 15, "run-15"));
-        clear_operator_closed_run(&state, &repo, 15, "run-15");
-        assert!(!operator_closed_run(&state, &repo, 15, "run-15"));
-        assert!(
-            operator_closed_numbers(&state, &repo).contains(&15),
-            "the closed marker outlives the run"
-        );
-        // A read that began before the close answered from tracker state that
-        // still listed the issue open; that is no proof of a reopen.
-        clear_reopened_operator_closes(&state, &repo, &HashSet::from([14, 15]), i64::MIN);
-        assert!(operator_closed_numbers(&state, &repo).contains(&14));
-        // A read that began after the close does prove it.
-        clear_reopened_operator_closes(
-            &state,
-            &repo,
-            &HashSet::from([14, 15]),
-            epoch_millis(OffsetDateTime::now_utc()),
-        );
-        assert!(operator_closed_numbers(&state, &repo).is_empty());
+        assert!(!operator_closed_numbers(&state, &repo).contains(&13));
     }
 
     #[tokio::test]

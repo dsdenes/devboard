@@ -29,8 +29,9 @@ panel (surface, 1px border, 30px header)
   operator-authored title, then checks the right edge for a block or a long run.
 - The row carries three controls, in this DOM order: the issue-number anchor opens the tracker,
   the select button fills the rest of the strip and marks the agent, and the `Close` command sits
-  after the strip and closes the issue as not planned. The anchor stays because the Focus page
-  renders no issue link, so it is the only route from a running agent to its tracker issue (C8).
+  after the strip and closes the issue as not planned and stops that agent. The anchor stays
+  because the Focus page renders no issue link, so it is the only route from a running agent to
+  its tracker issue (C8).
   Tab order follows issue order, so each row contributes its own stops rather than one.
 - Rows sort by issue number through the existing store; the list never re-sorts and never
   animates.

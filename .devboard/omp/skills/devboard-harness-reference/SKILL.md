@@ -4483,11 +4483,11 @@ The running-agent panel header carries an aggregate `data-testid="issues-overvie
 badge (`<n> needs answer` or `<n> need answers`) only while at least one agent waits; the fleet
 count is not repeated in that header because the Automation panel states it.
 Each row also carries `data-testid="issues-close-issue"` with `data-issue`; it closes that issue on
-the tracker as `not planned`, so an issue the operator does not want implemented leaves the next
-poll without stopping the agent already working it. A refused or failed closure leaves the issue
-open, reports the reason as an error notification, and releases that row's control at once so it
-takes a retry; a stalled credential probe or `gh`/`glab` close fails at its 60-second deadline with
-that timeout as the reason instead of leaving the control pending; a successful one reports
+the tracker as `not planned` and stops the agent working it at once, so the run leaves the panel
+and the issue leaves the open queue. A refused or failed closure leaves the issue open and its run
+working, reports the reason as an error notification, and releases that row's control at once so
+it takes a retry; a stalled credential probe or `gh`/`glab` close fails at its 60-second deadline
+with that timeout as the reason instead of leaving the control pending; a successful one reports
 `Closed issue #<number>.` and disables the control until the queue drops the issue.
 The right column renders the newest lines of the selected agent's output in
 `data-testid="issues-overview-output"` with `data-run`, that preview in
