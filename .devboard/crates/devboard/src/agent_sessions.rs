@@ -804,7 +804,7 @@ fn list_session_files(state_dir: &Path) -> Vec<SessionFileMeta> {
                 if let Ok(metadata) = entry.metadata() {
                     files.push(SessionFileMeta {
                         path,
-                        mtime_ms: mtime_millis(&metadata),
+                        mtime_ms: mtime_ms(&metadata),
                     });
                 }
             }
@@ -819,7 +819,7 @@ fn list_session_files(state_dir: &Path) -> Vec<SessionFileMeta> {
     files
 }
 
-fn mtime_millis(metadata: &std::fs::Metadata) -> i64 {
+fn mtime_ms(metadata: &std::fs::Metadata) -> i64 {
     metadata
         .modified()
         .ok()
