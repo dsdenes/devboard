@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use devboard::app::{App, Conn};
 use devboard::command::Command;
 use devboard::config::Config;
-use devboard::flow_mode::{CommandFlowForge, FlowForge, ForgePrInput, ForgeTarget};
+use devboard::flow_forge::{CommandFlowForge, FlowForge, ForgePrInput, ForgeTarget};
 use devboard::forge::{
     Exec, ExecOptions, ExecResult, HttpError, HttpFuture, HttpRequest, Transport,
     GITLAB_DRAFT_PREFIX,
