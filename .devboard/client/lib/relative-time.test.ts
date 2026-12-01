@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { relativeTime } from "./relative-time";
+import { compactAge, relativeTime } from "./relative-time";
 
 describe("relative time", () => {
   const started = "2026-10-27T10:00:00.000Z";
@@ -21,5 +21,22 @@ describe("relative time", () => {
   test("returns nothing for a timestamp it cannot read", () => {
     expect(relativeTime("", at)).toBe("");
     expect(relativeTime("not a date", at)).toBe("");
+  });
+});
+
+describe("compact age", () => {
+  const at = Date.parse("2026-10-27T14:03:24.000Z");
+
+  test("reads seconds, minutes, hours, and days at status-line resolution", () => {
+    expect(compactAge("2026-10-27T14:03:23.500Z", at)).toBe("just now");
+    expect(compactAge("2026-10-27T14:03:22.854Z", at)).toBe("1s ago");
+    expect(compactAge("2026-10-27T13:58:24.000Z", at)).toBe("5m ago");
+    expect(compactAge("2026-10-27T11:03:24.000Z", at)).toBe("3h ago");
+    expect(compactAge("2026-10-24T14:03:24.000Z", at)).toBe("3d ago");
+  });
+
+  test("clamps a future timestamp and names an unreadable one", () => {
+    expect(compactAge("2026-10-27T14:04:00.000Z", at)).toBe("just now");
+    expect(compactAge("not a date", at)).toBe("at an unknown time");
   });
 });

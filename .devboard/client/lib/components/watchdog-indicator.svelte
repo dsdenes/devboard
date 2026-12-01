@@ -1,6 +1,6 @@
 <script lang="ts">
   import { agents } from "../agents.svelte";
-  import { pollAge } from "../poll-status";
+  import { compactAge } from "../relative-time";
   import Button from "./ui/button.svelte";
 
   let open = $state(false);
@@ -20,7 +20,7 @@
   // The status strip keeps the compact age the poll lines already render, so
   // one compact relative-time rule serves both; `now` advances it between
   // snapshots.
-  const age = $derived(cycle === null ? "never" : pollAge(cycle.at, now));
+  const age = $derived(cycle === null ? "never" : compactAge(cycle.at, now));
 
   // A snapshot arrives only when the worker pushes one, so a stopped or paused
   // Watchdog would otherwise freeze its newest cycle's age at the last push.

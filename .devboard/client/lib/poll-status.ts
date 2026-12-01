@@ -1,3 +1,4 @@
+import { compactAge } from "./relative-time";
 import type { IssuesSnapshot, IssuesSyncState } from "./types";
 
 /**
@@ -13,9 +14,6 @@ export interface PollStatus {
 }
 
 const SECOND = 1_000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 /** Poll cadence as a short duration: `500ms`, `2s`, `1.5s`, `60s`. */
 export function pollInterval(intervalMs: number): string {
@@ -26,22 +24,6 @@ export function pollInterval(intervalMs: number): string {
 }
 
 /**
- * How long ago a poll finished, at the resolution polling actually needs:
- * seconds below a minute, then minutes, hours, and days. A timestamp in the
- * future (clock skew) reads `just now` rather than a negative duration.
- */
-export function pollAge(value: string, now: number): string {
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) return "at an unknown time";
-  const elapsed = Math.max(0, now - timestamp);
-  if (elapsed < SECOND) return "just now";
-  if (elapsed < MINUTE) return `${Math.floor(elapsed / SECOND)}s ago`;
-  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)}m ago`;
-  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)}h ago`;
-  return `${Math.floor(elapsed / DAY)}d ago`;
-}
-
-/**
  * The line a stopped worker leaves behind: the Open issues list is still
  * refreshed by the dashboard's own tracker sync, so "Not polling" would be
  * false whenever that sync has run.
@@ -49,7 +31,7 @@ export function pollAge(value: string, now: number): string {
 function syncStatus(sync: IssuesSyncState | undefined, now: number): PollStatus | null {
   if (sync === undefined) return null;
   const interval = pollInterval(sync.intervalMs);
-  const checked = sync.lastSyncAt === null ? "no check yet" : `checked ${pollAge(sync.lastSyncAt, now)}`;
+  const checked = sync.lastSyncAt === null ? "no check yet" : `checked ${compactAge(sync.lastSyncAt, now)}`;
   const title = [
     `Tracker sync every ${interval}`,
     `last check ${sync.lastSyncAt ?? "never"}`,
@@ -107,7 +89,7 @@ export function pollStatus(snapshot: IssuesSnapshot | null, now: number): PollSt
     return { tone: "idle", text: "Starting up", title: "The issues worker has not reported a poll yet." };
   }
 
-  const checked = last === null ? "no check yet" : `checked ${pollAge(last, now)}`;
+  const checked = last === null ? "no check yet" : `checked ${compactAge(last, now)}`;
   const limited = poll.rateLimitedUntil !== null && Date.parse(poll.rateLimitedUntil) > now;
 
   if (limited) {

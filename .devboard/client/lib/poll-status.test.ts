@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { IssuesSnapshot } from "./types";
 import { issuesIndicatorTitle, issuesLabel, versionLabel } from "./issues-label";
-import { pollAge, pollInterval, pollingPaused, pollStatus } from "./poll-status";
+import { pollInterval, pollingPaused, pollStatus } from "./poll-status";
 
 const AT = Date.parse("2026-10-27T14:03:24.000Z");
 
@@ -65,21 +65,6 @@ describe("poll interval", () => {
   test("does not invent a cadence for an invalid interval", () => {
     expect(pollInterval(0)).toBe("unknown");
     expect(pollInterval(Number.NaN)).toBe("unknown");
-  });
-});
-
-describe("poll age", () => {
-  test("reads seconds, minutes, hours, and days at polling resolution", () => {
-    expect(pollAge("2026-10-27T14:03:23.500Z", AT)).toBe("just now");
-    expect(pollAge("2026-10-27T14:03:22.854Z", AT)).toBe("1s ago");
-    expect(pollAge("2026-10-27T13:58:24.000Z", AT)).toBe("5m ago");
-    expect(pollAge("2026-10-27T11:03:24.000Z", AT)).toBe("3h ago");
-    expect(pollAge("2026-10-24T14:03:24.000Z", AT)).toBe("3d ago");
-  });
-
-  test("clamps a future timestamp and names an unreadable one", () => {
-    expect(pollAge("2026-10-27T14:04:00.000Z", AT)).toBe("just now");
-    expect(pollAge("not a date", AT)).toBe("at an unknown time");
   });
 });
 
