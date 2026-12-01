@@ -1047,7 +1047,7 @@
                 {lane.kind === "generation"
                   ? "Epic generation"
                   : lane.kind === "adr"
-                    ? "ADR resolution"
+                    ? "Record resolution"
                     : "Epic implementation"}
               </dd>
               <dt>Record</dt>

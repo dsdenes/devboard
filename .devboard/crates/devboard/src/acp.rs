@@ -454,7 +454,7 @@ pub fn next_activity(update: &Value, stream: Option<&ActivityStream>) -> Option<
     }
 }
 
-/// The prompt that starts one ADR resolution turn.
+/// The prompt that starts one record resolution turn.
 pub fn agent_prompt(adrs_dir: &str, file: &str) -> String {
     let trimmed = adrs_dir.trim_end_matches(['/', '\\']);
     let path = format!("{trimmed}/{file}");

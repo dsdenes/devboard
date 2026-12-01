@@ -613,7 +613,7 @@ export class GoalStore {
       lane.kind === "generation"
         ? "Epic generation"
         : lane.kind === "adr"
-          ? (lane.record?.title ?? lane.record?.file ?? "ADR resolution")
+          ? (lane.record?.title ?? lane.record?.file ?? "Record resolution")
           : `Epic #${lane.epic?.number ?? ""}`;
     return lane.attempt > 1 ? `${base} (attempt ${lane.attempt})` : base;
   }

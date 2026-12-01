@@ -468,7 +468,7 @@ impl EpicStatus {
     }
 }
 
-/// A manual ADR resolution sequence's current run.
+/// A manual record resolution sequence's current run.
 struct ManualRun {
     file: String,
     title: String,
