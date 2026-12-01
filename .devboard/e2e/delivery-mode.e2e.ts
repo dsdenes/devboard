@@ -23,7 +23,8 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { binary, harnessDir, scratchRoot, staticDir, stopChild, tmpDir } from "./support.ts";
+import { binary, harnessDir, scratchRoot, staticDir, tmpDir } from "./paths.ts";
+import { stopChild } from "./processes.ts";
 
 const HOST_ROOT = path.join(scratchRoot, "delivery-host");
 const DASHBOARD_LOG = path.join(tmpDir, "delivery-mode-dashboard.log");

@@ -12,8 +12,9 @@
 
 import { expect, test } from "@playwright/test";
 
+import { closeIssue, issueNumber, openIssues, readIssue } from "./board.ts";
 import { openDashboard } from "./dashboard.ts";
-import { closeIssue, issueNumber, openIssues, readIssue, waitFor } from "./support.ts";
+import { waitFor } from "./timing.ts";
 
 /**
  * The issue number the board holds for one report, found by its title.

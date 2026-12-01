@@ -24,29 +24,18 @@ import {
 import net from "node:net";
 import path from "node:path";
 
+import { giteaToken, giteaUrl, loadDotEnv, repository } from "./env.ts";
 import {
-  binary,
   clearFamilyRuntime,
-  escapePattern,
   familyRuntimeRoot,
-  giteaToken,
-  giteaUrl,
-  harnessDir,
-  jsonFiles,
-  loadDotEnv,
-  processesMatching,
-  repository,
-  scratchRoot,
-  sleep,
-  staticDir,
-  stopChild,
   SUITE_FAMILIES,
-  tmpDir,
-  waitFor,
-  writeState,
   type Family,
-  type SuiteState,
-} from "./support.ts";
+} from "./families.ts";
+import { jsonFiles } from "./files.ts";
+import { binary, harnessDir, scratchRoot, staticDir, tmpDir } from "./paths.ts";
+import { escapePattern, processesMatching, stopChild } from "./processes.ts";
+import { writeState, type SuiteState } from "./suite-state.ts";
+import { sleep, waitFor } from "./timing.ts";
 
 const FAR_FUTURE_MS = 24 * 60 * 60 * 1000;
 

@@ -12,20 +12,17 @@ import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { openIssues, type GiteaIssue } from "./board.ts";
 import {
   dotEnvCandidates,
   dotEnvRootFor,
   giteaToken,
   giteaUrl,
-  type GiteaIssue,
   loadDotEnv,
-  openIssues,
-  pidAlive,
-  repoRoot,
-  sleep,
-  stopChild,
-  tmpDir,
-} from "./support.ts";
+} from "./env.ts";
+import { repoRoot, tmpDir } from "./paths.ts";
+import { pidAlive, stopChild } from "./processes.ts";
+import { sleep } from "./timing.ts";
 
 const scratch = path.join(tmpDir, "dotenv");
 

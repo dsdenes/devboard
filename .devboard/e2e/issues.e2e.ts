@@ -12,14 +12,10 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openDashboard } from "./dashboard.ts";
-import {
-  clearFamilyRuntime,
-  escapePattern,
-  pidAlive,
-  processesMatching,
-  readState,
-  sleep,
-} from "./support.ts";
+import { clearFamilyRuntime } from "./families.ts";
+import { escapePattern, pidAlive, processesMatching } from "./processes.ts";
+import { readState } from "./suite-state.ts";
+import { sleep } from "./timing.ts";
 
 test("the Issues worker starts and stops from its workspace", async ({ page }) => {
   const state = readState();

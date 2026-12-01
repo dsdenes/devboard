@@ -10,7 +10,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { openDashboard, startFamily, stopFamily } from "./dashboard.ts";
-import { readState } from "./support.ts";
+import { readState } from "./suite-state.ts";
 
 interface ObservedSocket {
   url: string;

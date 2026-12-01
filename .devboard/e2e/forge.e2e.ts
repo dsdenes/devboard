@@ -17,19 +17,12 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import {
-  binary,
-  forgeRecorderDir,
-  forgeRecorderLines,
-  harnessDir,
-  loadDotEnv,
-  readState,
-  scratchRoot,
-  sleep,
-  staticDir,
-  stopChild,
-  waitFor,
-} from "./support.ts";
+import { loadDotEnv } from "./env.ts";
+import { forgeRecorderDir, forgeRecorderLines } from "./forge-recorder.ts";
+import { binary, harnessDir, scratchRoot, staticDir } from "./paths.ts";
+import { stopChild } from "./processes.ts";
+import { readState } from "./suite-state.ts";
+import { sleep, waitFor } from "./timing.ts";
 
 loadDotEnv();
 

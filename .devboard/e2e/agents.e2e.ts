@@ -30,7 +30,8 @@ import {
   startFamily,
   stopFamily,
 } from "./dashboard.ts";
-import { escapePattern, pidAlive, processesMatching, readState, run } from "./support.ts";
+import { escapePattern, pidAlive, processesMatching, run } from "./processes.ts";
+import { readState } from "./suite-state.ts";
 
 test.beforeEach(async ({ page }) => {
   await openDashboard(page);

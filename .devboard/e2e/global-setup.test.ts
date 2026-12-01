@@ -11,7 +11,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { harnessVersionOf } from "./global-setup.ts";
-import { tmpDir } from "./support.ts";
+import { tmpDir } from "./paths.ts";
 
 const scratch = path.join(tmpDir, "version-probe");
 

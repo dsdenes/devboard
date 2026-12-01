@@ -13,14 +13,10 @@
 
 import { expect, test } from "@playwright/test";
 
+import { openIssues, type GiteaIssue } from "./board.ts";
 import { ALL_FAMILIES, openDashboard, startFamily, stopFamily } from "./dashboard.ts";
-import {
-  escapePattern,
-  openIssues,
-  processesMatching,
-  readState,
-  type GiteaIssue,
-} from "./support.ts";
+import { escapePattern, processesMatching } from "./processes.ts";
+import { readState } from "./suite-state.ts";
 
 const ERROR_NOTIFICATION = "[ui] Error notification:";
 
