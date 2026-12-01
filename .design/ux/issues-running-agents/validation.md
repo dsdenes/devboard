@@ -3,7 +3,11 @@
 - Issue: #2235. Changed surface: the Issues overview's running agent panel — the
   `.issues-agent-row` strip, the `.issues-agent-row__close` word, the `.issues-agent-summary__empty`
   state, their `DESIGN.md` entries, the A2UI structure, and the titleless-row behavior.
-- Worktree: `.worktree/issue-2235`, branch `issue-2235`, cut from `origin/main` at `4bc545ac`.
+- Worktree: `.worktree/issue-2235`, branch `issue-2235`, cut from `origin/main` at `4bc545ac` and
+  rebased onto `9d2a7eea` (upstream #2236, #2239, #2241) before landing. The check, the focused
+  Issues tests, the build, and the typecheck were rerun on that base: `check` and the tests stayed
+  green, the build refreshed the embedded bundle, and the typecheck reported only the same four
+  pre-existing `Sidebar.test.ts` errors.
 - The pack's `designmd` MCP server is not mounted in this session, so no design-kit research
   receipt was produced. No color, type, shape, or token value entered the design system; the
   change reads only existing custom properties. `DESIGN.md`'s structure check ran through the
