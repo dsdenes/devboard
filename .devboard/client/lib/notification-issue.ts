@@ -89,19 +89,19 @@ export type NotificationFiling =
   | { status: "failed"; detail: string };
 
 /** Identical notifications: the same severity, source, and text. */
-export function notificationFingerprint(item: AppNotification): string {
+export function notificationIdentity(item: AppNotification): string {
   return JSON.stringify([item.severity, item.source, item.text]);
 }
 
 /**
- * The `Idempotency-Key` an error notification files under. The fingerprint is
+ * The `Idempotency-Key` an error notification files under. The identity is
  * identical in every page session, so two windows that raise the same error
  * post the same key and the server answers the second with the issue filed by
  * the first instead of filing a duplicate. Only errors carry it: a warning is
  * filed by an explicit click and each click files its own issue.
  */
 export function notificationIdempotencyKey(item: AppNotification): string {
-  return `notification-error:${fnv1a64(notificationFingerprint(item))}`;
+  return `notification-error:${fnv1a64(notificationIdentity(item))}`;
 }
 
 /**
@@ -115,7 +115,7 @@ export function slowUiActionIdempotencyKey(identity: string): string {
 }
 
 /**
- * FNV-1a over the fingerprint's UTF-8 bytes: a fixed 16-hex-digit key that is
+ * FNV-1a over the identity's UTF-8 bytes: a fixed 16-hex-digit key that is
  * pure ASCII, well inside the header's 255-character bound.
  */
 function fnv1a64(value: string): string {
@@ -175,7 +175,7 @@ export class NotificationFiler {
 
   /** The recorded outcome for this notification's identity, if any. */
   state(item: AppNotification): NotificationFiling | undefined {
-    return this.states.get(notificationFingerprint(item));
+    return this.states.get(notificationIdentity(item));
   }
 
   /**
@@ -188,7 +188,7 @@ export class NotificationFiler {
     context: () => NotificationContext,
     fetchImpl: FetchLike = fetch,
   ): Promise<NotificationFiling> {
-    const key = notificationFingerprint(item);
+    const key = notificationIdentity(item);
     const known = this.states.get(key);
     if (known !== undefined) {
       return this.inFlight.get(key) ?? Promise.resolve(known);
@@ -205,7 +205,7 @@ export class NotificationFiler {
     context: () => NotificationContext,
     fetchImpl: FetchLike = fetch,
   ): Promise<NotificationFiling> {
-    const key = notificationFingerprint(item);
+    const key = notificationIdentity(item);
     const running = this.inFlight.get(key);
     if (running !== undefined) return running;
     const promise = this.#deliver(item, context, fetchImpl, key);

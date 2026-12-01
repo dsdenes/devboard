@@ -4,7 +4,7 @@ import {
   AUTOMATIC_ISSUE_INSTRUCTION,
   MAX_NOTIFICATION_REPORT,
   NotificationFiler,
-  notificationFingerprint,
+  notificationIdentity,
   notificationIdempotencyKey,
   notificationIssueRequest,
   notificationReport,
@@ -232,14 +232,14 @@ describe("automatic notification filing", () => {
     expect(calls).toBe(1);
   });
 
-  test("the fingerprint ignores the raise time and the notification id", () => {
+  test("the identity ignores the raise time and the notification id", () => {
     expect(
-      notificationFingerprint(notification({ id: 1 })),
+      notificationIdentity(notification({ id: 1 })),
     ).toBe(
-      notificationFingerprint(notification({ id: 2, at: "2026-10-29T00:00:00.000Z" })),
+      notificationIdentity(notification({ id: 2, at: "2026-10-29T00:00:00.000Z" })),
     );
-    expect(notificationFingerprint(notification({ source: "Server" }))).not.toBe(
-      notificationFingerprint(notification()),
+    expect(notificationIdentity(notification({ source: "Server" }))).not.toBe(
+      notificationIdentity(notification()),
     );
   });
 
