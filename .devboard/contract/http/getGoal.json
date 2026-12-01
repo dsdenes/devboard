@@ -7,7 +7,8 @@
     "frames": [
       {
         "type": "goal",
-        "text": "# Contract goal\n\nOne deterministic goal document for the contract corpus.\n"
+        "text": "# Contract goal\n\nOne deterministic goal document for the contract corpus.\n",
+        "maxLanes": 4
       }
     ]
   }

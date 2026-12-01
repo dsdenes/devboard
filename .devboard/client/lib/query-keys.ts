@@ -94,6 +94,7 @@ const INVALIDATED_RESOURCES: Readonly<Record<string, readonly string[]>> = {
   stopLifecycle: ["getGoal"],
   pauseLifecycle: ["getGoal"],
   resumeLifecycle: ["getGoal"],
+  setGoalMaxLanes: ["getGoal"],
   resetImplementation: ["getGoal"],
   answer: ["getGoal"],
   prepareSkills: ["getSkills", "listRecords"],

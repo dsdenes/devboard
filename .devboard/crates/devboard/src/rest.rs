@@ -370,6 +370,14 @@ pub static ROUTES: &[Route] = &[
         false
     ),
     route!(
+        "setGoalMaxLanes",
+        PUT,
+        "/goal-lane-limit",
+        [body_field!("max_lanes", "maxLanes")],
+        200,
+        false
+    ),
+    route!(
         "reviseGoal",
         POST,
         "/goal-revisions",

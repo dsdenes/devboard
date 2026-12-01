@@ -143,6 +143,7 @@ const RESPONSE_TYPES: Record<string, string[]> = {
   stopLifecycle: ["goalCreationStopped", "skillsPreparationStopped", "implementationResetStopped", "error"],
   pauseLifecycle: ["goalCreationStarted", "goalCreationStopped", "goalRevisionStarted", "goalRevisionStopped", "error"],
   resumeLifecycle: ["goalCreationStarted", "goalCreationStopped", "goalRevisionStarted", "goalRevisionStopped", "error"],
+  setGoalMaxLanes: ["goalSettings", "error"],
   reviseGoal: ["goalRevisionStarted", "goalRevisionStopped", "error"],
   createGoal: ["goalCreationStarted", "goalCreationStopped", "error"],
   prepareSkills: ["skillsPreparationStarted", "skillsPreparationStopped", "error"],

@@ -3,6 +3,7 @@ import type {
   AdrRecord,
   Lane,
   LaneEpic,
+  GoalSettings,
   LifecycleStage,
   LifecycleState,
   RunAction,
@@ -172,6 +173,11 @@ export class GoalStore {
 
   lifecycle = $state<LifecycleState>({ stage: "goal", pass: 1, work: null, paused: false });
   lifecycleSeen = $state(false);
+  /** The saved maximum implementation lanes; the server frame is authoritative. */
+  maxLanes = $state<GoalSettings["maxLanes"]>(4);
+  maxLanesError = $state<string | null>(null);
+  /** Bumped by every accepted goalSettings frame, so a save can confirm. */
+  maxLanesRevision = $state(0);
   lanes = $state<Lane[]>([]);
   openEpics = $state(0);
   runningLanes = $state(0);
@@ -420,6 +426,24 @@ export class GoalStore {
     connection.send({ type: "stopLifecycle" });
   }
 
+  /**
+   * Saves the maximum concurrent implementation lanes. Empty, fractional,
+   * negative, and zero input is refused here with the visible message the page
+   * renders; a valid whole number is dispatched and the stored value changes
+   * only when the server's own settings frame carries it.
+   */
+  saveMaxLanes(input: string): boolean {
+    const text = input.trim();
+    const value = text.length === 0 ? Number.NaN : Number(text);
+    if (!Number.isSafeInteger(value) || value < 1) {
+      this.maxLanesError =
+        "Enter a whole number of at least 1 for the maximum implementation lanes.";
+      return false;
+    }
+    this.maxLanesError = null;
+    return connection.send({ type: "setGoalMaxLanes", maxLanes: value });
+  }
+
   armReset(): void {
     if (this.resetDisabled) return;
     this.resetArmed = true;
@@ -607,11 +631,32 @@ export class GoalStore {
 
     if (type === "error") {
       // The generic error frame is a command's refusal, and the REST layer
-      // names the refused command in it. Only a refused answer releases the
-      // answer controls here; every other control reads its own command's
-      // refusal revision, so another command's refusal leaves it busy. A
-      // refusal that names no command is the server-wide report, not an answer.
+      // names the refused command in it. A refused lane-limit save shows the
+      // server's reason beside its form and keeps the saved value; only a
+      // refused answer releases the answer controls here, and another
+      // command's refusal leaves it busy. A refusal that names no command is
+      // the server-wide report, not an answer.
+      if (message.command === "setGoalMaxLanes") {
+        this.maxLanesError =
+          typeof message.message === "string" && message.message.trim().length > 0
+            ? message.message
+            : "The server refused the maximum implementation lanes.";
+        return;
+      }
       if (message.command === undefined || message.command === "answer") this.settleAnswer();
+      return;
+    }
+
+    if (type === "goalSettings") {
+      if (
+        typeof message.maxLanes === "number" &&
+        Number.isSafeInteger(message.maxLanes) &&
+        message.maxLanes >= 1
+      ) {
+        if (message.maxLanes !== this.maxLanes) this.maxLanesError = null;
+        this.maxLanes = message.maxLanes;
+        this.maxLanesRevision += 1;
+      }
       return;
     }
 
@@ -624,6 +669,17 @@ export class GoalStore {
     if (type === "goal" && typeof message.text === "string") {
       this.goalText = message.text;
       this.goalReady = message.text.trim().length > 0;
+      // The goal read seeds the saved lane maximum on a fresh page. A changed
+      // value moves the field; a repeated poll of the same number is silent.
+      if (
+        typeof message.maxLanes === "number" &&
+        Number.isSafeInteger(message.maxLanes) &&
+        message.maxLanes >= 1 &&
+        message.maxLanes !== this.maxLanes
+      ) {
+        this.maxLanes = message.maxLanes;
+        this.maxLanesRevision += 1;
+      }
       return;
     }
 

@@ -104,6 +104,9 @@ pub enum Command {
     StopLifecycle,
     PauseLifecycle,
     ResumeLifecycle,
+    SetGoalMaxLanes {
+        max_lanes: Option<Value>,
+    },
     ReviseGoal {
         request: Option<Value>,
     },
@@ -268,6 +271,7 @@ impl Command {
             Self::StopLifecycle => "stopLifecycle",
             Self::PauseLifecycle => "pauseLifecycle",
             Self::ResumeLifecycle => "resumeLifecycle",
+            Self::SetGoalMaxLanes { .. } => "setGoalMaxLanes",
             Self::ReviseGoal { .. } => "reviseGoal",
             Self::CreateGoal => "createGoal",
             Self::PrepareSkills => "prepareSkills",
@@ -455,6 +459,9 @@ pub fn command_from_json(text: &str) -> Option<Command> {
         "stopLifecycle" => Command::StopLifecycle,
         "pauseLifecycle" => Command::PauseLifecycle,
         "resumeLifecycle" => Command::ResumeLifecycle,
+        "setGoalMaxLanes" => Command::SetGoalMaxLanes {
+            max_lanes: field("maxLanes"),
+        },
         "reviseGoal" => Command::ReviseGoal {
             request: field("request"),
         },

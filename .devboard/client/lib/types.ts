@@ -269,6 +269,11 @@ export interface LifecycleState {
   paused: boolean;
 }
 
+/** The goal run's saved lane-admission setting. */
+export interface GoalSettings {
+  maxLanes: number;
+}
+
 export type LaneKind = "generation" | "implementation" | "adr";
 export type LaneStatus = "running" | "paused" | "closed" | "failed" | "retrying" | "parked";
 

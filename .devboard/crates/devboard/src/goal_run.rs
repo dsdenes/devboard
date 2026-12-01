@@ -33,6 +33,8 @@ const EPIC_PROMPT: &str = "/epic-next";
 const IMPLEMENT_PROMPT: &str = "/implement-next-epic";
 /// The title the interface shows for a generation lane.
 const EPIC_GENERATION_TITLE: &str = "Epic generation";
+/// The maximum concurrent implementation lanes until an operator saves one.
+const DEFAULT_MAX_LANES: u64 = 4;
 /// Marker a peer prints on its own line when it cannot finish its work.
 const BLOCKER_MARKER: &str = "DEVBOARD-BLOCKED:";
 /// Total tracker reads per settle, including the first.
@@ -552,6 +554,7 @@ struct Inner {
     generation_active: bool,
     generation_queued: bool,
     generation_attempted: bool,
+    max_lanes: u64,
     manual_run: Option<Arc<ManualRun>>,
     last_manual_run: Option<Arc<FinishedManualRun>>,
     manual_sequencing: bool,
@@ -583,6 +586,7 @@ impl Default for Inner {
             generation_active: false,
             generation_queued: false,
             generation_attempted: false,
+            max_lanes: DEFAULT_MAX_LANES,
             manual_run: None,
             last_manual_run: None,
             manual_sequencing: false,
@@ -690,6 +694,7 @@ pub fn init(app: &Arc<App>) {
         ("knownEpics", Field::KnownEpics),
         ("generationQueued", Field::GenerationQueued),
         ("generationAttempted", Field::GenerationAttempted),
+        ("maxLanes", Field::MaxLanes),
         ("manualSequencing", Field::ManualSequencing),
         ("manualRun", Field::ManualRun),
         ("resetActive", Field::ResetActive),
@@ -778,6 +783,14 @@ pub fn set_reset_active(app: &Arc<App>, active: bool) {
     }
 }
 
+/// The saved maximum implementation lanes, for the `getGoal` frame that seeds
+/// the Implementation page when no lane frame has been published yet.
+pub fn max_lanes(app: &Arc<App>) -> u64 {
+    state_for(app)
+        .map(|owner| lock(&owner.inner).max_lanes)
+        .unwrap_or(DEFAULT_MAX_LANES)
+}
+
 /// True while an implementation reset is under way. Every command the reset
 /// does not let answer is refused in that window.
 pub fn reset_is_active(app: &Arc<App>) -> bool {
@@ -809,6 +822,15 @@ pub fn release_admission(app: &Arc<App>) {
     if let Some(owner) = state_for(app) {
         owner.admission.open.store(true, Ordering::SeqCst);
         owner.admission.released.notify_waiters();
+    }
+}
+
+/// Test seam: requests one epic-generation pass, so a test can prove the
+/// lane-limit gate without waiting for a lane to close.
+#[doc(hidden)]
+pub fn request_generation_for_test(app: &Arc<App>) {
+    if let Some(owner) = state_for(app) {
+        owner.request_generation(app);
     }
 }
 
@@ -908,6 +930,10 @@ pub async fn handle(app: &Arc<App>, conn: &Conn, command: &Command) -> bool {
             this.start_implementation_reset(app, &Target::Conn(conn.clone()));
             true
         }
+        Command::SetGoalMaxLanes { max_lanes } => {
+            this.set_max_lanes(app, &Target::Conn(conn.clone()), max_lanes.as_ref());
+            true
+        }
         Command::Answer { id, value, lane } => {
             this.answer_question(app, conn, id.as_ref(), value.as_ref(), lane.as_ref())
         }
@@ -932,6 +958,7 @@ enum Field {
     KnownEpics,
     GenerationQueued,
     GenerationAttempted,
+    MaxLanes,
     ManualSequencing,
     ManualRun,
     ResetActive,
@@ -1001,6 +1028,7 @@ impl GoalRun {
             }
             Field::GenerationQueued => json!(inner.generation_queued),
             Field::GenerationAttempted => json!(inner.generation_attempted),
+            Field::MaxLanes => json!(inner.max_lanes),
             Field::ManualSequencing => json!(inner.manual_sequencing),
             Field::ManualRun => inner
                 .manual_run
@@ -1117,6 +1145,13 @@ impl GoalRun {
             }
             Field::GenerationAttempted => {
                 inner.generation_attempted = value.as_bool() == Some(true);
+            }
+            Field::MaxLanes => {
+                if let Some(number) = value.as_u64() {
+                    if number > 0 {
+                        inner.max_lanes = number;
+                    }
+                }
             }
             Field::ManualSequencing => {
                 inner.manual_sequencing = value.as_bool() == Some(true);
@@ -1498,6 +1533,22 @@ fn send_finished_run(target: &Conn, run: &FinishedManualRun) {
         "status": run.status,
         "activity": run.activity,
     }));
+}
+
+/// The implementation lanes running right now. A paused lane is not running,
+/// and a retained lane its peer has left is not live.
+fn running_implementation_count(inner: &Inner) -> usize {
+    inner
+        .live
+        .values()
+        .filter(|lane| {
+            lane.kind == LaneKind::Implementation && lane.status() == LaneStatus::Running
+        })
+        .count()
+}
+
+fn parse_max_lanes(value: &Value) -> Option<u64> {
+    value.as_u64().filter(|number| *number > 0)
 }
 
 fn lane_snapshot(inner: &Inner) -> Value {
@@ -1939,6 +1990,37 @@ impl GoalRun {
         false
     }
 
+    fn publish_settings(self: &Arc<Self>, app: &Arc<App>) {
+        let max_lanes = lock(&self.inner).max_lanes;
+        app.shared
+            .broadcast(json!({"type": "goalSettings", "maxLanes": max_lanes}));
+    }
+
+    /// Saves the maximum concurrent implementation lanes. A whole number below
+    /// one is refused, so the previously saved value stays in effect; a saved
+    /// value neither stops a running lane nor starts one below the new limit.
+    fn set_max_lanes(self: &Arc<Self>, app: &Arc<App>, target: &Target, value: Option<&Value>) {
+        let Some(max_lanes) = value.and_then(parse_max_lanes) else {
+            target.send(error_event(
+                "The maximum implementation lanes must be a whole number of at least 1.",
+            ));
+            return;
+        };
+        {
+            let mut inner = lock(&self.inner);
+            if inner.max_lanes == max_lanes {
+                target.send(json!({"type": "goalSettings", "maxLanes": max_lanes}));
+                return;
+            }
+            inner.max_lanes = max_lanes;
+        }
+        self.publish_settings(app);
+        // Raising the limit admits waiting epics at once; lowering it never
+        // touches a running lane, and reconcile only starts while below.
+        self.reconcile_lanes(app);
+        self.wake_lifecycle();
+    }
+
     fn set_lifecycle(self: &Arc<Self>, app: &Arc<App>, stage: Stage, work: Option<Work>) {
         {
             let mut inner = lock(&self.inner);
@@ -2306,16 +2388,26 @@ impl GoalRun {
         if status != EpicStatus::Retrying || self.live_implementation_for(id) {
             return;
         }
-        self.start_implementation_lane(app, id, attempts + 1);
+        // A retry the lane limit refuses stays Retrying and is re-armed, so a
+        // later lane close admits it instead of leaving it stranded.
+        if !self.start_implementation_lane(app, id, attempts + 1) {
+            self.schedule_retry(id);
+        }
     }
 
-    fn start_implementation_lane(self: &Arc<Self>, app: &Arc<App>, id: &str, attempt: u64) {
+    /// Starts one implementation lane when the saved maximum admits it. The
+    /// claim and the lane limit are read under one lock, so two reconcilers
+    /// can never exceed the limit together. Returns false when the epic waits.
+    fn start_implementation_lane(self: &Arc<Self>, app: &Arc<App>, id: &str, attempt: u64) -> bool {
         // Claim the epic and its lane under one lock: two tasks reconciling at
         // once must never open two lanes for the same epic.
         let lane = {
             let mut inner = lock(&self.inner);
             if inner.lifecycle.paused {
-                return;
+                return false;
+            }
+            if running_implementation_count(&inner) as u64 >= inner.max_lanes {
+                return false;
             }
             let Some(epic) = inner
                 .known_epics
@@ -2323,11 +2415,11 @@ impl GoalRun {
                 .find(|epic| epic.id() == id)
                 .cloned()
             else {
-                return;
+                return false;
             };
             let live = live_implementation_in(&inner, id);
             if live {
-                return;
+                return false;
             }
             match inner.epic_states.get_mut(id) {
                 Some(state) => {
@@ -2376,6 +2468,7 @@ impl GoalRun {
         tokio::spawn(async move {
             this.continue_implementation_lane(&app, lane, &id).await;
         });
+        true
     }
 
     async fn continue_implementation_lane(
@@ -2537,7 +2630,9 @@ impl GoalRun {
                 Some((_, EpicStatus::Closed, attempts)) => {
                     self.start_implementation_lane(app, &id, attempts + 1);
                 }
-                None => self.start_implementation_lane(app, &id, 1),
+                None => {
+                    self.start_implementation_lane(app, &id, 1);
+                }
                 _ => {}
             }
         }
@@ -2569,6 +2664,13 @@ impl GoalRun {
         {
             let mut inner = lock(&self.inner);
             if !inner.lifecycle_running {
+                return;
+            }
+            // At or above the saved maximum, no generation lane starts. The
+            // check reads the live implementation lanes under the same lock
+            // that would record the attempt, so it is deterministic and a
+            // later lane close requests a fresh pass.
+            if running_implementation_count(&inner) as u64 >= inner.max_lanes {
                 return;
             }
             inner.generation_attempted = true;

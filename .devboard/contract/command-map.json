@@ -246,6 +246,12 @@
       "status": 200,
       "creation": false
     },
+    "setGoalMaxLanes": {
+      "method": "PUT",
+      "path": "/goal-lane-limit",
+      "status": 200,
+      "creation": false
+    },
     "reviseGoal": {
       "method": "POST",
       "path": "/goal-revisions",

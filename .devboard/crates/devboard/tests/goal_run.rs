@@ -1326,3 +1326,451 @@ async fn a_completed_reset_never_broadcasts_an_unreadable_goal() {
         "an unreadable document is never broadcast as the goal: {trailing:?}"
     );
 }
+
+/// Collects whatever frames arrive in a window, then returns them. Used to
+/// prove that a refused generation request starts no lane at all.
+async fn collect_for(inbox: &mut UnboundedReceiver<String>, millis: u64) -> Vec<Value> {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(millis);
+    let mut frames = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return frames;
+        }
+        match tokio::time::timeout(remaining, inbox.recv()).await {
+            Ok(Some(text)) => frames.push(parse(&text)),
+            _ => return frames,
+        }
+    }
+}
+
+fn running_implementations(state: &Value) -> usize {
+    state["lanes"]
+        .as_array()
+        .map(|lanes| {
+            lanes
+                .iter()
+                .filter(|lane| lane["kind"] == "implementation" && lane["status"] == "running")
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+fn frame_running_implementations(frame: &Value) -> usize {
+    frame["lanes"]
+        .as_array()
+        .map(|lanes| {
+            lanes
+                .iter()
+                .filter(|lane| lane["kind"] == "implementation" && lane["status"] == "running")
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+/// With more open epics than the default four-lane maximum, the lifecycle
+/// never runs more than four implementation lanes at once, the extra epics
+/// wait without a lane, and each starts only after a lane closes. The default
+/// is visible in the durable state.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lifecycle_admits_at_most_four_lanes_and_waits_open_epics() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("max-lanes");
+    let tracker_file = scratch.path().join("tracker.json");
+    let epics: Vec<Value> = (1..=6)
+        .map(|number| {
+            json!({
+                "number": number,
+                "title": format!("Epic {number}"),
+                "url": format!("https://gitea.test/{number}")
+            })
+        })
+        .collect();
+    std::fs::write(
+        &tracker_file,
+        serde_json::to_string(&json!(epics)).expect("tracker JSON"),
+    )
+    .expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+
+    let command = stub_command(
+        &scratch,
+        &[
+            &format!("--fixture-tracker={}", tracker_file.display()),
+            "--lane-delay-ms=1000",
+        ],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+
+    // Mid-run, the durable state itself never holds more than four running
+    // implementation lanes, and the two extra epics are still open.
+    until(
+        || {
+            let state = state_value(&scratch);
+            running_implementations(&state) == 4
+                && state["knownEpics"]
+                    .as_array()
+                    .is_some_and(|known| known.len() == 6)
+        },
+        15_000,
+    )
+    .await;
+    let mid_run = state_value(&scratch);
+    assert_eq!(mid_run["maxLanes"], 4, "{mid_run:?}");
+    assert_eq!(running_implementations(&mid_run), 4, "{mid_run:?}");
+
+    let frames = collect_until(
+        &mut inbox,
+        |frame| frame["type"] == "lifecycleState" && frame["stage"] == "finished",
+        60_000,
+    )
+    .await;
+
+    let lane_states: Vec<&Value> = frames
+        .iter()
+        .filter(|frame| frame["type"] == "laneState")
+        .collect();
+    for frame in &lane_states {
+        assert!(
+            frame_running_implementations(frame) <= 4,
+            "the lane frames never exceed the default maximum: {frame:?}"
+        );
+    }
+    assert!(
+        lane_states
+            .iter()
+            .any(|frame| frame_running_implementations(frame) == 4),
+        "four lanes run together under the default maximum"
+    );
+
+    let started: Vec<String> = frames
+        .iter()
+        .filter(|frame| frame["type"] == "runStarted" && frame["kind"] == "implementation")
+        .map(|frame| frame["title"].as_str().unwrap_or_default().to_string())
+        .collect();
+    for number in 1..=6 {
+        assert!(
+            started
+                .iter()
+                .any(|title| title == &format!("Epic {number}")),
+            "every open epic is implemented: {started:?}"
+        );
+    }
+
+    // The fifth and sixth epics start only after an implementation lane has
+    // closed, never in the first round.
+    let first_close = frames
+        .iter()
+        .position(|frame| {
+            frame["type"] == "runStopped"
+                && frame["status"] == "closed"
+                && frame["title"]
+                    .as_str()
+                    .is_some_and(|title| title.starts_with("Epic "))
+        })
+        .expect("an implementation lane closes");
+    for waiting in ["Epic 5", "Epic 6"] {
+        let start = frames
+            .iter()
+            .position(|frame| {
+                frame["type"] == "runStarted"
+                    && frame["kind"] == "implementation"
+                    && frame["title"] == waiting
+            })
+            .expect("a waiting epic starts");
+        assert!(start > first_close, "{waiting} waited for a lane to close");
+    }
+
+    let final_state = state_value(&scratch);
+    assert_eq!(final_state["maxLanes"], 4, "{final_state:?}");
+    assert!(
+        final_state["knownEpics"]
+            .as_array()
+            .is_some_and(|known| known.is_empty()),
+        "the lifecycle finished with no open epics: {final_state:?}"
+    );
+}
+
+/// Lowering the maximum never stops a running lane and admits no new one until
+/// the running count is below it; raising it admits a waiting epic with no
+/// lifecycle restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn raising_the_maximum_admits_a_waiting_epic_without_a_restart() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("max-lanes-raise");
+    let tracker_file = scratch.path().join("tracker.json");
+    let epics: Vec<Value> = (1..=6)
+        .map(|number| {
+            json!({
+                "number": number,
+                "title": format!("Epic {number}"),
+                "url": format!("https://gitea.test/{number}")
+            })
+        })
+        .collect();
+    std::fs::write(
+        &tracker_file,
+        serde_json::to_string(&json!(epics)).expect("tracker JSON"),
+    )
+    .expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+
+    let command = stub_command(
+        &scratch,
+        &[
+            &format!("--fixture-tracker={}", tracker_file.display()),
+            "--lane-delay-ms=4000",
+        ],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+    let first = collect_until(
+        &mut inbox,
+        |frame| frame["type"] == "laneState" && frame["runningLanes"] == 4,
+        15_000,
+    )
+    .await;
+    assert!(
+        first.iter().any(|frame| frame["type"] == "laneState"),
+        "four lanes are live"
+    );
+    // Drain the first round's own frames; the assertions below read only what
+    // the saved-limit change produced.
+    let _ = collect_for(&mut inbox, 150).await;
+
+    app.command(
+        &conn,
+        Command::SetGoalMaxLanes {
+            max_lanes: Some(json!(1)),
+        },
+    )
+    .await;
+    let lowered = frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalSettings" && frame["maxLanes"] == 1,
+        5_000,
+    )
+    .await;
+    assert_eq!(lowered["maxLanes"], 1);
+
+    // The running lanes are not stopped by the new limit; the two waiting
+    // epics start nothing while the count stays at or above it.
+    let after = collect_for(&mut inbox, 500).await;
+    assert_eq!(
+        running_implementations(&state_value(&scratch)),
+        4,
+        "the four running lanes survive a lowered maximum: {after:?}"
+    );
+    assert!(
+        !after.iter().any(|frame| {
+            frame["type"] == "runStopped"
+                && frame["title"]
+                    .as_str()
+                    .is_some_and(|title| title.starts_with("Epic "))
+        }),
+        "lowering the maximum stops no lane: {after:?}"
+    );
+    let immediate = after
+        .iter()
+        .filter(|frame| frame["type"] == "runStarted" && frame["kind"] == "implementation")
+        .count();
+    assert_eq!(
+        immediate, 0,
+        "no waiting epic starts above the new limit: {after:?}"
+    );
+
+    // Raising the limit admits the two waiting epics without a restart.
+    app.command(
+        &conn,
+        Command::SetGoalMaxLanes {
+            max_lanes: Some(json!(6)),
+        },
+    )
+    .await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalSettings" && frame["maxLanes"] == 6,
+        5_000,
+    )
+    .await;
+    let raised = collect_until(
+        &mut inbox,
+        |frame| frame["type"] == "laneState" && frame["runningLanes"] == 6,
+        10_000,
+    )
+    .await;
+    assert!(
+        has_frame(&raised, |frame| {
+            frame["type"] == "laneState"
+                && frame["runningLanes"] == 6
+                && frame["lanes"].as_array().is_some_and(|lanes| {
+                    lanes
+                        .iter()
+                        .any(|lane| lane["kind"] == "implementation" && lane["epic"]["number"] == 5)
+                        && lanes.iter().any(|lane| {
+                            lane["kind"] == "implementation" && lane["epic"]["number"] == 6
+                        })
+                })
+        }),
+        "the waiting epics start when the maximum is raised: {raised:?}"
+    );
+
+    app.command(&conn, Command::StopLifecycle).await;
+}
+
+/// At the saved maximum no generation lane starts; below it the same request
+/// starts one. The gate is the live lane count in the goal-run state.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_epic_generation_pass_above_the_maximum_starts_no_lane() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("max-lanes-generation");
+    let tracker_file = scratch.path().join("tracker.json");
+    std::fs::write(
+        &tracker_file,
+        serde_json::to_string(&json!([
+            {"number": 7, "title": "Epic seven", "url": "https://gitea.test/7"},
+            {"number": 8, "title": "Epic eight", "url": "https://gitea.test/8"}
+        ]))
+        .expect("tracker JSON"),
+    )
+    .expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+
+    let command = stub_command(
+        &scratch,
+        &[
+            &format!("--fixture-tracker={}", tracker_file.display()),
+            "--lane-delay-ms=5000",
+        ],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(
+        &conn,
+        Command::SetGoalMaxLanes {
+            max_lanes: Some(json!(2)),
+        },
+    )
+    .await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalSettings" && frame["maxLanes"] == 2,
+        5_000,
+    )
+    .await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "laneState" && frame["runningLanes"] == 2,
+        15_000,
+    )
+    .await;
+
+    devboard::goal_run::request_generation_for_test(&app);
+    let at_max = collect_for(&mut inbox, 750).await;
+    assert!(
+        !at_max
+            .iter()
+            .any(|frame| frame["type"] == "runStarted" && frame["kind"] == "generation"),
+        "a generation pass at the maximum starts no lane: {at_max:?}"
+    );
+
+    app.command(
+        &conn,
+        Command::SetGoalMaxLanes {
+            max_lanes: Some(json!(3)),
+        },
+    )
+    .await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalSettings" && frame["maxLanes"] == 3,
+        5_000,
+    )
+    .await;
+
+    devboard::goal_run::request_generation_for_test(&app);
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "runStarted" && frame["kind"] == "generation",
+        10_000,
+    )
+    .await;
+
+    app.command(&conn, Command::StopLifecycle).await;
+}
+
+/// The saved maximum starts at four, refuses zero, negatives, fractions, and
+/// empty input, persists in the goal-run durable state, and a replacement
+/// dashboard reading that state reports it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saving_the_maximum_refuses_invalid_values_and_restores() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("max-lanes-save");
+    prepare_repository(&scratch, None);
+    let app = app_with(&scratch, stub_command(&scratch, &[])).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::GetGoal).await;
+    let initial = frame_matching(&mut inbox, |frame| frame["type"] == "goal", 5_000).await;
+    assert_eq!(initial["maxLanes"], 4, "the default is four lanes");
+
+    app.command(
+        &conn,
+        Command::SetGoalMaxLanes {
+            max_lanes: Some(json!(6)),
+        },
+    )
+    .await;
+    let saved = frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalSettings" && frame["maxLanes"] == 6,
+        5_000,
+    )
+    .await;
+    assert_eq!(saved["maxLanes"], 6);
+    assert_eq!(state_value(&scratch)["maxLanes"], 6);
+
+    for invalid in [
+        Some(json!(0)),
+        Some(json!(-1)),
+        Some(json!(2.5)),
+        Some(json!("")),
+        None,
+    ] {
+        app.command(&conn, Command::SetGoalMaxLanes { max_lanes: invalid })
+            .await;
+        let error = frame_matching(&mut inbox, |frame| frame["type"] == "error", 5_000).await;
+        let message = error["message"].as_str().expect("an error message");
+        assert!(
+            message.contains("whole number of at least 1"),
+            "the refusal names the rule: {message}"
+        );
+        assert_eq!(
+            state_value(&scratch)["maxLanes"],
+            6,
+            "a refused value leaves the saved maximum in effect"
+        );
+    }
+
+    // A replacement dashboard restores the same state directory and reports
+    // the saved number instead of the default.
+    let replacement = app_with(&scratch, stub_command(&scratch, &[])).await;
+    let (second_conn, mut second_inbox) = connected(&replacement).await;
+    replacement.command(&second_conn, Command::GetGoal).await;
+    let restored = frame_matching(&mut second_inbox, |frame| frame["type"] == "goal", 5_000).await;
+    assert_eq!(restored["maxLanes"], 6, "the saved maximum restores");
+}

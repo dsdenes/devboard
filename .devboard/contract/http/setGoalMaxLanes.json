@@ -1,0 +1,15 @@
+{
+  "name": "setGoalMaxLanes",
+  "method": "PUT",
+  "path": "/goal-lane-limit",
+  "status": 200,
+  "body": {
+    "frames": [
+      {
+        "type": "error",
+        "message": "The maximum implementation lanes must be a whole number of at least 1.",
+        "command": "setGoalMaxLanes"
+      }
+    ]
+  }
+}

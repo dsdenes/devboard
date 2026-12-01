@@ -45,12 +45,32 @@
     evidence: () => goal.answerRevision,
     refusal: () => connection.refusalRevision("answer"),
   });
+  const maxLanesPending = createCommandBusy({
+    label: "Save",
+    evidence: () => goal.maxLanesRevision,
+    refusal: () => connection.refusalRevision("setGoalMaxLanes"),
+  });
 
   // The render only reads the latches; the answering frame settles them here.
   $effect(() => {
     answerPending.settle();
     laneAnswerPending.settle();
+    maxLanesPending.settle();
   });
+
+  // The saved maximum seeds the field; a repeated poll of the same value never
+  // erases what the operator is typing.
+  let maxLanesDraft = $state("4");
+  let seededMaxLanes = $state(4);
+  $effect(() => {
+    if (seededMaxLanes === goal.maxLanes) return;
+    seededMaxLanes = goal.maxLanes;
+    maxLanesDraft = String(goal.maxLanes);
+  });
+
+  function saveMaxLanes(): void {
+    if (!goal.saveMaxLanes(maxLanesDraft)) maxLanesPending.refuse();
+  }
 
   const createGoalTitle = $derived(
     goal.creationActive
@@ -457,6 +477,58 @@
             manual={goal.manualRunLive}
             testid="lifecycle-stages"
           />
+        </div>
+      </section>
+
+      <section class="panel" data-testid="lane-limit">
+        <div class="panel__header">
+          <h2 class="panel__title">Implementation lanes</h2>
+        </div>
+        <div class="panel__body stack-sm">
+          <div class="row-sm lane-limit__form">
+            <label class="muted" for="goal-max-lanes">
+              Maximum concurrently running implementation agents (lanes)
+            </label>
+            <Input
+              id="goal-max-lanes"
+              type="text"
+              inputmode="numeric"
+              aria-label="Maximum concurrently running implementation lanes"
+              data-testid="max-lanes-input"
+              value={maxLanesDraft}
+              oninput={(event) => (maxLanesDraft = event.currentTarget.value)}
+            />
+            <CommandButton
+              variant="secondary"
+              label="Save"
+              busyLabel="Saving…"
+              evidence={() => goal.maxLanesRevision}
+              refusal={() => connection.refusalRevision("setGoalMaxLanes")}
+              command={saveMaxLanes}
+              data-command="goal.lanes.save"
+              data-testid="max-lanes-save"
+              disabled={!connection.open}
+            >
+              Save
+            </CommandButton>
+          </div>
+          <p class="muted" data-testid="max-lanes-saved">
+            Saved maximum: {goal.maxLanes} implementation lane{goal.maxLanes === 1 ? "" : "s"}.
+          </p>
+          {#if goal.maxLanesError !== null}
+            <p
+              class="message"
+              data-severity="error"
+              role="alert"
+              data-testid="max-lanes-error"
+            >
+              {goal.maxLanesError}
+            </p>
+          {/if}
+          <p class="muted">
+            Lowering the maximum never stops a running lane; a waiting epic starts only once the
+            running count is below it. Raising it admits waiting epics without a restart.
+          </p>
         </div>
       </section>
 

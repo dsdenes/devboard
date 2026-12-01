@@ -53,6 +53,7 @@ export const REST_OPERATIONS: Record<string, RestOperation> = {
   "stopLifecycle": { method: "DELETE", path: "/lifecycles", pathParams: [] },
   "pauseLifecycle": { method: "POST", path: "/lifecycle-pauses", pathParams: [] },
   "resumeLifecycle": { method: "DELETE", path: "/lifecycle-pauses", pathParams: [] },
+  "setGoalMaxLanes": { method: "PUT", path: "/goal-lane-limit", pathParams: [] },
   "reviseGoal": { method: "POST", path: "/goal-revisions", pathParams: [] },
   "createGoal": { method: "POST", path: "/goal-creations", pathParams: [] },
   "prepareSkills": { method: "POST", path: "/skill-preparations", pathParams: [] },
