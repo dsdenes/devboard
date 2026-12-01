@@ -52,7 +52,7 @@
 </script>
 
 <script lang="ts">
-  import { busyWord } from "../../command-busy.svelte";
+  import { busyWord } from "../../busy-label";
   import { cn } from "../../utils";
 
   let {

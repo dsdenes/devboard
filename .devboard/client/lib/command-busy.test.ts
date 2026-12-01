@@ -1,5 +1,6 @@
 import { expect, jest, test } from "bun:test";
-import { COMMAND_CEILING_MS, busyWord, createCommandBusy } from "./command-busy.svelte";
+import { COMMAND_CEILING_MS, createCommandBusy } from "./command-busy.svelte";
+import { busyWord } from "./busy-label";
 
 const WORDS: Array<[string, string]> = [
   ["Start", "Starting…"],

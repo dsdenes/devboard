@@ -24,33 +24,10 @@
  * to its pre-command value once the confirmation was observed.
  */
 
+import { busyWord } from "./busy-label";
+
 /** Longest a control waits for a confirming frame before releasing its label. */
 export const COMMAND_CEILING_MS = 10_000;
-
-/**
- * Participles that a mechanical `-ing` rule would get wrong. The mechanical
- * rule handles every other verb this interface uses, including a phrase label
- * such as "Discover project", which becomes "Discovering…".
- */
-const PARTICIPLES: Record<string, string> = {
-  cancel: "cancelling",
-  commit: "committing",
-  plan: "planning",
-  reset: "resetting",
-  stop: "stopping",
-  submit: "submitting",
-};
-
-/** `Start` → `Starting…`, `Stop` → `Stopping…`, `Discover project` → `Discovering…`. */
-export function busyWord(label: string): string {
-  const verb = label.trim().split(/\s+/)[0] ?? "";
-  if (verb.length === 0) return "";
-  const lower = verb.toLowerCase();
-  const base =
-    PARTICIPLES[lower] ??
-    (lower.endsWith("e") ? `${lower.slice(0, -1)}ing` : `${lower}ing`);
-  return `${base.charAt(0).toUpperCase()}${base.slice(1)}…`;
-}
 
 export interface CommandBusyOptions<E> {
   /** The resting visible label the busy word is derived from. */

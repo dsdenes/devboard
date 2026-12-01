@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { Tooltip } from "bits-ui";
-  import { busyWord } from "../../command-busy.svelte";
+  import { busyWord } from "../../busy-label";
   import { cn } from "../../utils";
   import { buttonVariants } from "./button.svelte";
 
