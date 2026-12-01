@@ -79,8 +79,14 @@
     return () => clearInterval(timer);
   });
 
+  /**
+   * The issue's name on every agent surface. The open-issues queue drops an
+   * issue as soon as it closes, and a run that closed its own issue is still
+   * finishing after that: the title its record kept names the row instead of
+   * a bare `Issue <number>` placeholder.
+   */
   function issueTitle(number: number): string {
-    return issues.queue.find((issue) => issue.number === number)?.title ?? `Issue ${number}`;
+    return agentTitle(number) ?? `Issue ${number}`;
   }
 
   /**
@@ -92,6 +98,19 @@
   function trackerTitle(number: number): string | null {
     const title = issues.queue.find((issue) => issue.number === number)?.title?.trim();
     return title === undefined || title.length === 0 ? null : title;
+  }
+
+  /**
+   * The name a live run's issue keeps: the tracker's own while the open queue
+   * lists it, else the title the run started with. The queue drops an issue the
+   * moment it closes, and a run that closed its own issue is still finishing,
+   * so the agent's record is what keeps the row from going titleless.
+   */
+  function agentTitle(number: number): string | null {
+    const tracker = trackerTitle(number);
+    if (tracker !== null) return tracker;
+    const carried = issues.agents.find((agent) => agent.issueNumber === number)?.title?.trim();
+    return carried === undefined || carried.length === 0 ? null : carried;
   }
 
   function issueUrl(number: number): string {
@@ -293,7 +312,7 @@
           <ol class="issues-agent-summary" data-testid="issues-agent-summary">
             {#each agents as agent (agent.runId)}
               {@const issueHref = issueUrl(agent.issueNumber)}
-              {@const title = trackerTitle(agent.issueNumber)}
+              {@const title = agentTitle(agent.issueNumber)}
               <li class="issues-agent-summary__item">
                 <div
                   class="issues-agent-row"

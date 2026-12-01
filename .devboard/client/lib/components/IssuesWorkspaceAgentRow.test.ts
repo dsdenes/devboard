@@ -123,6 +123,22 @@ test("the row badges an open question and keeps its elapsed value ticking once a
   }
 });
 
+test("the row keeps its issue name after the closed issue leaves the queue", async () => {
+  const snapshot = state(null);
+  snapshot.queue = [];
+  const agents = snapshot.agents as Array<Record<string, unknown>>;
+  agents[0]!.title = "Keep the report form's column names";
+  issues.handleEvent(snapshot);
+  const view = render(IssuesWorkspace, { props: { tab: OVERVIEW } });
+  await Promise.resolve();
+
+  // The queue no longer lists the issue, so the row's number is plain text;
+  // the title its run started with is still the name the row shows.
+  const title = row(view.container).querySelector(".issues-agent-row__title");
+  expect(title?.textContent?.trim()).toBe("Keep the report form's column names");
+  expect(row(view.container).querySelector(".issues-agent-row__issue a")).toBeNull();
+});
+
 test("the Agents header and the Overview badge word the waiting count identically", async () => {
   for (const [count, wording] of [
     [1, "1 needs an answer"],

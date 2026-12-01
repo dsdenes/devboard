@@ -1414,6 +1414,12 @@ struct AcpChild {
 struct Agent {
     run_id: String,
     issue_number: u64,
+    /// The issue's title when this run started. The open-issues queue drops a
+    /// row as soon as its issue closes, while a run that closed its own issue
+    /// is still finishing: the title it carried is still the name the row
+    /// shows. Absent on records written before it was kept.
+    #[serde(default)]
+    title: String,
     started_at: String,
     question: Option<IssuesQuestion>,
     acp: Option<AcpChild>,
@@ -7338,6 +7344,7 @@ impl IssuesWorker {
                 active.run_id.clone()
             },
             issue_number: number,
+            title: issue.title.clone(),
             started_at: {
                 let active = &self.active[&number];
                 active.started_at.clone()
@@ -9128,6 +9135,7 @@ mod tests {
         document.agents.push(Agent {
             run_id: "orphan".to_string(),
             issue_number: 7,
+            title: "Orphaned peer".to_string(),
             started_at: iso_now(),
             question: None,
             acp: Some(peer),
@@ -9238,6 +9246,7 @@ mod tests {
         document.agents.push(Agent {
             run_id: "orphan".to_string(),
             issue_number: 7,
+            title: "Orphaned peer".to_string(),
             started_at: iso_now(),
             question: None,
             acp: Some(AcpChild {
@@ -9628,6 +9637,7 @@ mod tests {
         worker.state.agents.push(Agent {
             run_id: run_id.clone(),
             issue_number: 11,
+            title: "Operator close".to_string(),
             started_at: worker.active[&11].started_at.clone(),
             question: None,
             acp: None,

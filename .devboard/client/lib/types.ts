@@ -176,6 +176,12 @@ export interface RunQuestion {
 export interface IssuesAgent {
   runId: string;
   issueNumber: number;
+  /**
+   * The issue's title when the run started. The open-issues queue drops a row
+   * when its issue closes, so a run finishing after that close still names its
+   * issue from this record. Absent on a snapshot from an older server.
+   */
+  title?: string;
   startedAt: string;
   question: RunQuestion | null;
   acp: { pid: number; argv: string[]; cwd: string } | null;

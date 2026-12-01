@@ -4310,7 +4310,9 @@ that reason.
 Each agent has its own run directory, `run.json`, `activity.json`, first-stderr line, question,
 ACP child record, and retry gate keyed by issue number. No agent shares a run record or question
 slot with another. The published state carries `agents`, one entry per running issue with `runId`,
-`issueNumber`, `startedAt`, `question`, and `acp`; the worker's own queue document carries each
+`issueNumber`, `title`, `startedAt`, `question`, and `acp`; `title` is the issue title the run
+started with, so a row whose issue has already left the open queue still names it, and a record
+written before the field was kept parses without it. The worker's own queue document carries each
 issue's `handled`, last handling `runId`, and `agentRunId` for its bookkeeping, never for the Open
 issues snapshot; and `cooldowns` maps an issue number to its ISO 8601 retry
 time. A failed agent finishes its run as `failed` with its first stderr line, leaves its issue
@@ -4476,6 +4478,8 @@ panel and, directly after it, the running agents in
 `data-testid="issues-agent-summary"`: one row per agent carrying `data-run` and `data-issue`,
 sorted by issue number, with `aria-current="true"` on
 the selected agent, the issue title, a `needs answer` badge while it asks, and its elapsed time.
+The title is the tracker's own while the open queue lists the issue, else the title its run
+started with, so a run that closed its own issue still names the row after the queue drops it.
 The row's issue number is a tracker link (`data-testid="issues-agent-row-issue"`, opening the
 issue URL from the queue in a new tab) while the queue lists the issue and plain text without an
 `href` once it does not, next to a control that selects the agent's output.
@@ -4667,9 +4671,9 @@ for the worker and the worker's own poll can never add, remove, or restate a row
 open, unhandled issue gets its own concurrent peer: non-goal issues are prompted with exactly
 `/implement-issue <number>`, goal issues with exactly `/implement-goal-issue <number>`. Each has its
 own run record, activity, and question slot. The snapshot publishes
-`agents: [{ runId, issueNumber, startedAt, question, acp }]`, so the Agents page, the Overview, and
-the Runs page address each agent by issue number and run id while several are active, and an
-answer carries that `runId` so it routes only to its peer.
+`agents: [{ runId, issueNumber, title, startedAt, question, acp }]`, so the Agents page, the
+Overview, and the Runs page address each agent by issue number and run id while several are
+active, and an answer carries that `runId` so it routes only to its peer.
 
 `.devboard/extensions/implement-goal-issue.ts` implements the command and
 `.devboard/omp/extensions/implement-goal-issue.ts` is its host-side re-export copied by
