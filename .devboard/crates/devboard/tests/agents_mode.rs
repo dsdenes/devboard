@@ -2042,6 +2042,14 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         served.contains("- Everything this call needs is above. Do not read, search, list, or run"),
         "{served}"
     );
+    // A missing MCP manager is answered through the session-tool binding, never
+    // through the cancelled shell probes the family evidences.
+    assert!(
+        served.contains(
+            "- When a `read xd://mcp__devboard_<tool>` reports `No MCP manager available`, call the same\n  tool through the session-tool binding, `await tool.mcp__devboard_<tool>(args)` in `eval`,"
+        ),
+        "{served}"
+    );
     // The route rule spells the one tool whose catalog name already carries the
     // prefix, and the skip rule names the two argument fields a peer must send.
     assert!(
