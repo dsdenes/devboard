@@ -86,8 +86,8 @@ pub fn read_manifest(directory: &Path) -> Option<HarnessManifest> {
     None
 }
 
-/// Whether a directory is an unpacked harness source tree.
-pub fn is_harness_source(directory: &Path) -> bool {
+/// Whether the directory's manifest names the harness package.
+pub fn names_harness_package(directory: &Path) -> bool {
     read_manifest(directory)
         .map(|manifest| manifest.name.as_deref() == Some(HARNESS_NAME))
         .unwrap_or(false)
@@ -107,7 +107,7 @@ pub fn is_source_harness(directory: &Path) -> bool {
 /// prefix.
 pub fn is_harness_source_checkout(repo_dir: &Path) -> bool {
     let prefix = repo_dir.join(".devboard");
-    is_harness_source(&prefix) && !installed_harness_dir(&prefix).join("devboard").exists()
+    names_harness_package(&prefix) && !installed_harness_dir(&prefix).join("devboard").exists()
 }
 
 /// True when `harness_dir` is exactly the source harness of `repo_dir`. A
@@ -265,7 +265,7 @@ pub fn host_harness_dir(repo_dir: &Path) -> PathBuf {
         // `<prefix>/bin` is only where the binary lives.
         return prefix;
     }
-    if is_harness_source(&prefix) || prefix.join("Cargo.toml").exists() {
+    if names_harness_package(&prefix) || prefix.join("Cargo.toml").exists() {
         return prefix;
     }
     running_harness_dir()
