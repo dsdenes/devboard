@@ -128,7 +128,7 @@ test("every Issues page renders the shared page identity", () => {
     string,
     { id: string; kind: string; resourceId: string; title: string },
   ]> = [
-    ["Issue automation", tab("overview", "Overview")],
+    ["Overview", tab("overview", "Overview")],
     ["Agents", tab("agents", "Agents")],
     ["Open issues", tab("queue", "Open issues")],
     ["Runs", tab("runs", "Runs")],

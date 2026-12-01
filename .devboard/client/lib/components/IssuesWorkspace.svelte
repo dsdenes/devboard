@@ -127,7 +127,8 @@
   <section class="issues-overview" data-testid="issues-overview" aria-label="Issues overview">
     <PageHeader
       flat
-      title="Issue automation"
+      eyebrow="Issues"
+      title="Overview"
       subtitle={issues.repoLabel}
       testid="issues-overview-header"
     />
