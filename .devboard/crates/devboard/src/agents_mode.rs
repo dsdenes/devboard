@@ -2013,44 +2013,17 @@ fn github_runner(environment: HashMap<String, String>) -> crate::forge::GitHubCo
             env
         };
         Box::pin(async move {
-            let mut command = tokio::process::Command::new("gh");
-            command
-                .args(&argv)
-                .envs(&environment)
-                .env("GH_PROMPT_DISABLED", "1")
-                .env("GH_NO_UPDATE_NOTIFIER", "1")
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .env("NO_COLOR", "1")
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .kill_on_drop(true);
-            let child = match command.spawn() {
-                Ok(child) => child,
-                Err(error) => {
-                    return crate::forge::GitHubCommandOutcome {
-                        code: 1,
-                        stdout: String::new(),
-                        stderr: error.to_string(),
-                    }
-                }
-            };
-            let wait = child.wait_with_output();
-            match tokio::time::timeout(Duration::from_millis(20_000), wait).await {
-                Ok(Ok(output)) => crate::forge::GitHubCommandOutcome {
-                    code: output.status.code().unwrap_or(1),
-                    stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-                    stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            let arguments: Vec<&str> = argv.iter().map(String::as_str).collect();
+            match crate::forge::run_gh(&environment, &arguments, Some(20_000)).await {
+                Ok(outcome) => crate::forge::GitHubCommandOutcome {
+                    code: outcome.code,
+                    stdout: outcome.stdout,
+                    stderr: outcome.stderr,
                 },
-                Ok(Err(error)) => crate::forge::GitHubCommandOutcome {
+                Err(error) => crate::forge::GitHubCommandOutcome {
                     code: 1,
                     stdout: String::new(),
-                    stderr: error.to_string(),
-                },
-                Err(_) => crate::forge::GitHubCommandOutcome {
-                    code: 1,
-                    stdout: String::new(),
-                    stderr: "gh did not finish before its deadline".to_string(),
+                    stderr: error.message,
                 },
             }
         })
@@ -6835,7 +6808,7 @@ impl RepoFamily {
         self.require_path("gh")?;
         let environment =
             github_write_environment(&self.environment, &self.repo_dir, remote).await?;
-        let permission = gh_command(
+        let permission = crate::forge::run_gh(
             &environment,
             &[
                 "api",
@@ -6845,7 +6818,8 @@ impl RepoFamily {
             ],
             Some(budget.remaining_ms()),
         )
-        .await?;
+        .await
+        .map_err(|error| error.message)?;
         if permission.code != 0 || permission.stdout.trim() != "true" {
             let detail = first_line(&permission.stderr)
                 .or_else(|| first_line(&permission.stdout))
@@ -6912,7 +6886,7 @@ impl RepoFamily {
         }
         let environment =
             github_write_environment(&self.environment, &self.repo_dir, remote).await?;
-        let label_read = gh_command(
+        let label_read = crate::forge::run_gh(
             &environment,
             &[
                 "api",
@@ -6922,11 +6896,12 @@ impl RepoFamily {
             ],
             Some(budget.remaining_ms()),
         )
-        .await?;
+        .await
+        .map_err(|error| error.message)?;
         if label_read.code == 0 && label_read.stdout.trim() == label {
             return Ok(());
         }
-        let created = gh_command(
+        let created = crate::forge::run_gh(
             &environment,
             &[
                 "label",
@@ -6942,7 +6917,8 @@ impl RepoFamily {
             ],
             Some(budget.remaining_ms()),
         )
-        .await?;
+        .await
+        .map_err(|error| error.message)?;
         if created.code != 0 {
             return Err(format!(
                 "missing prerequisite: the \"{label}\" label could not be created in {}: {}",
@@ -7414,52 +7390,6 @@ async fn github_write_environment(
     )
     .await
     .map_err(|detail| format!("missing prerequisite: {detail}"))
-}
-
-fn gh_command(
-    environment: &HashMap<String, String>,
-    argv: &[&str],
-    timeout_ms: Option<u64>,
-) -> Pin<Box<dyn Future<Output = Result<GhOutcome, String>> + Send>> {
-    let environment = environment.clone();
-    let argv: Vec<String> = argv.iter().map(|value| (*value).to_string()).collect();
-    Box::pin(async move {
-        let mut command = tokio::process::Command::new("gh");
-        command
-            .args(&argv)
-            .envs(&environment)
-            .env("GH_PROMPT_DISABLED", "1")
-            .env("GH_NO_UPDATE_NOTIFIER", "1")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("NO_COLOR", "1")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        let child = match command.spawn() {
-            Ok(child) => child,
-            Err(error) => return Err(error.to_string()),
-        };
-        let wait = child.wait_with_output();
-        let output = match timeout_ms {
-            Some(ms) => match tokio::time::timeout(Duration::from_millis(ms.max(1)), wait).await {
-                Ok(result) => result.map_err(|error| error.to_string())?,
-                Err(_) => return Err("the command did not finish before its deadline".to_string()),
-            },
-            None => wait.await.map_err(|error| error.to_string())?,
-        };
-        Ok(GhOutcome {
-            code: output.status.code().unwrap_or(1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        })
-    })
-}
-
-struct GhOutcome {
-    code: i32,
-    stdout: String,
-    stderr: String,
 }
 
 /// One Gitea target for a preflight, built from the checkout's origin and the
@@ -9102,7 +9032,7 @@ impl WatchdogFamily {
             }
             let environment =
                 github_write_environment(&self.environment, &self.repo_dir, &remote).await?;
-            let permission = gh_command(
+            let permission = crate::forge::run_gh(
                 &environment,
                 &[
                     "api",
@@ -9112,7 +9042,8 @@ impl WatchdogFamily {
                 ],
                 None,
             )
-            .await?;
+            .await
+            .map_err(|error| error.message)?;
             if permission.code != 0 || permission.stdout.trim() != "true" {
                 let detail = first_line(&permission.stderr)
                     .or_else(|| first_line(&permission.stdout))
@@ -10213,7 +10144,7 @@ impl McpFamily {
             }
             let environment =
                 github_write_environment(&self.environment, &self.repo_dir, &remote).await?;
-            let permission = gh_command(
+            let permission = crate::forge::run_gh(
                 &environment,
                 &[
                     "api",
@@ -10223,7 +10154,8 @@ impl McpFamily {
                 ],
                 None,
             )
-            .await?;
+            .await
+            .map_err(|error| error.message)?;
             if permission.code != 0 || permission.stdout.trim() != "true" {
                 let detail = first_line(&permission.stderr)
                     .or_else(|| first_line(&permission.stdout))

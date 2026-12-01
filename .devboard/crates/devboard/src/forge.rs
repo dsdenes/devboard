@@ -5272,6 +5272,24 @@ fn gh_runner(timeout_ms: u64, exec: Exec) -> ForgeRunner {
     )
 }
 
+/// One bounded `gh` command on the shared command seam, with the CLI
+/// environment and the timeout mapping every forge command applies. A caller
+/// that needs no bound of its own gets the forge command budget.
+pub async fn run_gh(
+    environment: &Environment,
+    argv: &[&str],
+    timeout_ms: Option<u64>,
+) -> Result<ForgeCommandOutcome, ForgeTimeoutError> {
+    let bound = timeout_ms.unwrap_or(DEFAULT_COMMAND_TIMEOUT_MS).max(1);
+    let run = gh_runner(bound, default_exec());
+    run(
+        argv.iter().map(|value| (*value).to_string()).collect(),
+        String::new(),
+        environment.clone(),
+    )
+    .await
+}
+
 fn labels_of(value: Option<&Value>) -> Vec<String> {
     let Some(entries) = value.and_then(Value::as_array) else {
         return Vec::new();
