@@ -45,6 +45,7 @@ disappears, does the operator lose a decision or a journey step declared in `bri
 | C38 | Sidebar skills list inside a disclosure | `goal.skills` | 2 | Jump to the skills page with one skill selected | Keep | One disclosure, never a second section |
 | C39 | Reset keep/delete rule text | constant | 10 | Decide whether the loss is acceptable | Keep | Shown only while armed, next to the confirm control |
 | C40 | Goal creation and revision results | `goal.goalText` after stop | 1, 3 | Continue from the produced text | Keep | Merged into C1; no separate "result" surface |
+| C41 | Maximum implementation lanes, its draft, and its save/refusal | `goal.maxLanes`, `maxLanesDraft`, `goal.maxLanesError` | 4, 10 | Cap how many implementation lanes run at once | Keep | The one control for parallel work; it configures the primary action, so it sits in the header band beside the saved value |
 
 ## Conflicts resolved
 
@@ -56,6 +57,10 @@ disappears, does the operator lose a decision or a journey step declared in `bri
   stage track is the canonical "now"; a lane page repeats it only because it is that lane's name.
 - **Run state.** `goal.running` and `goal.runState` describe the same run. One derived label;
   `runState === "stopped"` is the only extra fact and is shown once as a notice.
+- **Manual run identity.** `goal.runTitle` and its verb appeared in the stage track detail and
+  again in a separate `Now` strip. The stage track keeps the canonical now line; the strip is gone.
+- **Lane limit.** `goal.maxLanes` is page configuration, not a lifecycle fact, so it lives in the
+  header's secondary band beside its save control instead of a body panel of its own.
 - **Skills.** `goal.skills.length` is in the sidebar and the skills header. The sidebar keeps the
   count for navigation; the page header states readiness and contradictions, not the count again.
 - **Project path.** Shown in the status bar and previously in the sidebar title block. The status bar

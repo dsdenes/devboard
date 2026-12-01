@@ -37,13 +37,11 @@ Sidebar sections, top to bottom:
 
 | Order | A2UI ID | Region | Journey | Items | Priority |
 |---|---|---|---|---|---|
-| 1 | region_notice | Error, upgrade, stopped, and operation notices | 13, 9, 1 | C26, C27, C2, C3, C8 | P1 |
-| 2 | region_header | Eyebrow `Goal`, title `Implementation`, stage summary, action group | 4, 5, 9 | C12, C16, C10 | P0 |
-| 3 | region_stage | Stage track: Goal → Epics → ADRs → Implementation → Finished, with pass, pause, current work link | 4, 5, 9 | C12, C13, C14, C15 | P0 |
-| 4 | region_question | The queued question with options and free text | 6, 4, 7 | C19 | P0 conditional |
-| 5 | region_now | What is running now: a manual run's identity and verb | 7, 9 | C17 | P1 |
-| 6 | region_activity | Current action terminal plus folded history | 1–9 | C18 | P1 |
-| 7 | region_danger | Reset disclosure: rule text, arm, confirm, result | 10, 13 | C25, C39 | P1 |
+| 1 | region_header | Bar layout: title, subtitle, pending count, action group, then the lane-limit band | 4, 5, 9, 10 | C11, C16, C10, C41 | P0 |
+| 2 | region_notice | Error, upgrade, stopped, and operation notices under the header | 13, 9, 1 | C26, C27, C2, C3, C8 | P1 |
+| 3 | region_question | The queued question with options and free text | 6, 4, 7 | C19 | P0 conditional |
+| 4 | region_stage | Stage track: Goal → Epics → ADRs → Implementation → Finished, with pass, pause, current work link | 4, 5, 9 | C12, C13, C14, C15 | P0 |
+| 5 | region_activity | The activity surface: a manual run's fact in its header, the live terminal with folded history, or the centered empty stack | 1–9 | C17, C18 | P1 |
 
 Primary action: `Start implementation` (filled) or `Stop implementation` (filled destructive) —
 never both. `Resolve next ADR` is an outline button beside it. `Pause`/`Resume` is one secondary
@@ -54,10 +52,16 @@ Goal page, because the run cannot advance until it is answered. The sidebar's Ru
 run-level question or any lane's, whether or not the lifecycle is paused. Only the answering
 surface renders a lane question's text; every other page carries the cue alone.
 
-Desktop layout: full-width header and stage track, then the activity panel fills the remaining
-height. The danger zone is the last panel of the scroll column, below the activity panel, so it is
-never adjacent to the primary action; its warning and confirm step appear only after the reset is
-armed.
+Desktop layout: one bar-layout header row (identity · pending count · action group) with the
+lane-limit band under a hairline inside the same surface, then the full-width stage track, then the
+activity panel filling the remaining height. There is no separate lanes panel and no danger panel:
+the lane limit configures the primary action, so it sits in the header's secondary band beside the
+state it qualifies, and `Reset implementation` stays an outline control in the action group that
+arms the confirmation dialog. The activity surface is the page's lead content whether or not a run
+is live: with no line yet it carries one centered stack (mark, `No activity yet`, one sentence
+naming the next step) instead of an empty frame or a page-height void. A live manual run appears
+once, in the stage track's detail line (`Manual run · Resolving <record>`); no second strip
+repeats it.
 
 ## ADRs page
 

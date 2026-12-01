@@ -36,11 +36,9 @@
   .row { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
   .title { font-size: 20px; font-weight: 650; margin: 0; }
   .subtitle { color: var(--muted); font-size: 12px; margin: 2px 0 0; }
-  .eyebrow { color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
   .button { border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font-size: 12px;
             background: #fff; white-space: nowrap; }
   .button--primary { border-color: var(--ink); background: var(--ink); color: #fff; }
-  .button--danger { border-color: #7a1c1c; color: #7a1c1c; }
   .track { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
   .step { flex: 1 1 90px; border: 1px solid var(--line); border-radius: 3px; padding: 4px 6px;
           font-size: 11px; color: var(--muted); }
@@ -48,11 +46,25 @@
   .meta { color: var(--muted); font-size: 11px; margin-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; }
   .field { border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; color: var(--muted);
            font-size: 12px; flex: 1; min-width: 120px; }
-  .terminal { border: 1px solid var(--line); border-radius: 3px; background: var(--fill); padding: 6px;
-              font: 11px/1.6 ui-monospace, monospace; color: var(--muted); flex: 1; min-height: 90px; }
+  .bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .bar__identity { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 260px; }
+  .row--actions { justify-content: flex-end; flex: 0 1 auto; }
+  .meta-line { color: var(--muted); font-size: 11px; }
+  .band { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+          border-top: 1px solid var(--fill); margin-top: 6px; padding-top: 6px; }
+  .band__field { display: flex; align-items: center; gap: 6px; }
+  .band__hint { flex: 1 1 240px; max-width: 620px; }
+  .box { border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; font: 11px ui-monospace, monospace;
+         min-width: 40px; text-align: center; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; font-size: 10px;
+          letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .empty-stack { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 gap: 4px; text-align: center; padding: 24px 16px; color: var(--muted); }
+  .mark { color: var(--muted); }
+  .empty-title { color: var(--ink); font-size: 13px; font-weight: 600; margin: 4px 0 0; }
+  .empty-copy { color: var(--muted); font-size: 12px; margin: 0; max-width: 360px; }
   .option { border: 1px solid var(--line); border-radius: 4px; padding: 5px 7px; font-size: 12px; }
   .option + .option { margin-top: 4px; }
-  .disclosure { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 4px; }
   .status { grid-column: 1 / 4; grid-row: 3; border-top: 1px solid var(--line); padding: 4px 8px;
             display: flex; gap: 16px; color: var(--muted); font-size: 10px; overflow: hidden; }
   @media (max-width: 768px) {
@@ -111,16 +123,22 @@
     <span class="anno">region_workspace · P0</span>
     <section class="panel" aria-labelledby="impl-title">
       <span class="anno">region_header · P0</span>
-      <div class="row">
-        <div>
-          <p class="eyebrow">Goal</p>
+      <div class="bar">
+        <div class="bar__identity">
           <h1 class="title" id="impl-title">Implementation</h1>
-          <p class="subtitle">Not started · pass 1 · 3 ADRs pending</p>
+          <p class="subtitle">Drive the lifecycle, or resolve a single decision record by hand.</p>
         </div>
-        <div class="row">
-          <span class="button button--primary">Start implementation</span>
+        <span class="meta-line">3 ADRs pending</span>
+        <div class="row row--actions">
           <span class="button">Resolve next ADR</span>
+          <span class="button">Reset implementation</span>
+          <span class="button button--primary">Start implementation</span>
         </div>
+      </div>
+      <div class="band" aria-label="Lane limit">
+        <span class="band__field"><span class="meta-line">Max lanes</span><span class="box">4</span><span class="button">Save</span></span>
+        <span class="meta-line">Saved: 4 lanes</span>
+        <span class="meta-line band__hint">Lowering the limit never stops a running lane; a waiting epic starts once the running count drops below it.</span>
       </div>
     </section>
 
@@ -134,7 +152,7 @@
         <span class="step">Implementation</span>
         <span class="step">Finished</span>
       </div>
-      <div class="meta"><span>Pass 1</span><span>No work item yet</span><span>Ready to start</span></div>
+      <div class="meta"><span>Not started</span></div>
     </section>
 
     <section class="panel" aria-labelledby="question-title">
@@ -151,14 +169,15 @@
 
     <section class="panel panel--grow" aria-labelledby="activity-title">
       <span class="anno">region_activity · P1</span>
-      <h2 class="group-label" id="activity-title">Activity · idle</h2>
-      <div class="terminal">No activity yet.<br><br>Current action and folded history render here.</div>
-    </section>
-
-    <section class="panel" aria-labelledby="danger-title">
-      <span class="anno">region_danger · P1</span>
-      <h2 class="group-label" id="danger-title">Danger zone</h2>
-      <div class="disclosure"><span class="button button--danger">Reset implementation</span></div>
+      <div class="bar">
+        <h2 class="group-label" id="activity-title">Activity</h2>
+        <span class="pill">idle</span>
+      </div>
+      <div class="empty-stack">
+        <span class="mark" aria-hidden="true">▭</span>
+        <p class="empty-title">No activity yet</p>
+        <p class="empty-copy">The running action appears here. Start the implementation, or resolve a single decision record from the header.</p>
+      </div>
     </section>
   </main>
 

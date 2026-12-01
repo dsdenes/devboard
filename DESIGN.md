@@ -779,6 +779,21 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   confirmation dialog that names what is deleted and confirms with the `destructive` variant; no
   permanent danger panel exists. Progress and the result render as one warning message under the
   header.
+- **Goal implementation console** (`.goal-page--console` in `GoalWorkspace.svelte`) — the Goal
+  mode's Implementation page: one `bar`-layout page header whose footer band carries the lane
+  limit, then the full-width stage track, then the activity panel filling the remaining height.
+  The header row holds the page title with its subtitle, the pending-ADR count as meta, and the
+  action group: `Resolve next ADR`, `Reset implementation`, the single filled `Start
+  implementation` (destructive `Stop implementation` while the lifecycle is live), and
+  `Pause`/`Resume` only while it runs. The footer band is one field group — an 11px/600 `Max
+  lanes` label, a 64px centered numeric input, and a secondary `Save` — then the saved fact
+  `Saved: <n> lane(s)` and one 11px hint line; a refusal renders its message under the field group
+  so the control keeps its own state. The activity panel is the page's lead surface: with no line
+  yet it centers the shared empty stack (a 20px `muted-foreground` `SquareTerminal` mark above a
+  13px/600 `No activity yet` and one 12px sentence naming the next step, 24px 16px padding, 4px
+  rhythm, 360px cap, no frame or focus stop), and while a run reports lines it holds the
+  current-action terminal with the folded history disclosure. A manual run is named once, in the
+  stage track's detail line; no second strip repeats it.
 - **Flow goal header** (`.flow-goal__header`) — the lead surface's header: one 44px row
   with an 18px `section-title` word and a 10px status badge (`No goal yet` muted, `Saved`
   success, `Interview running` accent), then a right-aligned action group that stays on one

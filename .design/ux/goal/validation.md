@@ -93,3 +93,48 @@
   - Automated axe scanning: not configured in this repository. Keyboard, focus, contrast, and
     reduced-motion contracts are covered by `verify:interface`.
 - Verdict: pass for the structural, visual, interaction, and accessibility checks listed above.
+
+## Implementation console redesign (issue #2242)
+
+- Scope: the Goal mode Implementation page (`#workspace-goal > div.mode-body`,
+  `data-testid="goal-overview"`), only its console composition. Other Goal pages, the rail, the
+  sidebar, and the status bar are unchanged.
+- Base: `origin/main` at `6fc8be8f`, worktree `.worktree/issue-2242`.
+- Commands (all inside the worktree):
+  - `cd .devboard && bun install --frozen-lockfile` → 206 packages installed.
+  - `verification_run {check: build, worktree: issue-2242}` → exit 0; `vite build` plus
+    `embed-client` rewrote `.devboard/crates/devboard/assets`.
+  - `verification_run {check: check, worktree: issue-2242}` → exit 0, 1842 files, 0 errors,
+    0 warnings.
+  - `verification_run {check: test, worktree: issue-2242}` → exit 0, 890 pass, 0 fail.
+  - `verification_run {check: typecheck, worktree: issue-2242}` → exit 2 with four `TS7006`
+    errors in `client/lib/components/Sidebar.test.ts` (implicit `any` in test callbacks). The
+    same check on the integration checkout (same file, unmodified by this change) reports the
+    identical four errors, so the failure predates the redesign and is not caused by it.
+  - Targeted `bun run test:client client/lib/components/GoalWorkspace*.test.ts` → 16 pass.
+- Fixture: the live dashboard on `127.0.0.1:8080` served the WebSocket/REST backend; the Vite dev
+  client (`bun run dev --port 5199`) rendered the worktree's changed client against it. No
+  dashboard was started, stopped, or restarted, and no lifecycle, run, or setting was changed in
+  the served checkout.
+- Browser: omp's headless WebKit session; viewports 2101×1017, 1440×900, and 1024×720; dark and
+  light themes.
+- States exercised: the idle console at all three viewports, plus 1440×900 in the light theme.
+- Checked in the live page: the header is one bar row with the pending count and the action group;
+  the lane-limit band sits inside the header surface and the body renders no separate lane panel;
+  the activity panel fills the remaining height with its empty stack centered (24px 16px padding,
+  4px rhythm); `Saved: 4 lanes` and the 64px lane field render the seeded value; the surface has no
+  `now` strip; no horizontal document overflow.
+- Console and network: the page console recorded no error or warning beyond the Vite dev-client
+  connection lines; 200 requests, none failed and none with an HTTP status ≥ 400.
+- Screenshots (`.design/ux/goal/screenshots/redesign-2242/`):
+  `implementation-console-2101-dark.png`, `implementation-console-1440-dark.png`,
+  `implementation-console-1440-light.png`, `implementation-console-1024-dark.png`.
+  The standalone wireframe is `.design/a2ui/goal-implementation.wireframe.html`.
+- Not run / gaps: the live-activity, manual-run, queued-question, and lane-refusal states were not
+  captured in a browser, because producing them against the served checkout would start real
+  implementation work or change the repository's saved lane limit. Their structure is covered by
+  the component tests (`GoalWorkspaceLifecycle`, `GoalWorkspaceManualRun`, `GoalWorkspaceLanes`,
+  `GoalWorkspaceRefusal`) and by `goal-implementation.a2ui.jsonl`. The manual-run test now checks
+  that the stage track names the manual run's record and drops the paused lifecycle's; the removed
+  duplicate `now` strip no longer exists to assert against.
+- Verdict: pass for the structure, layout, empty state, and the states that were exercised.

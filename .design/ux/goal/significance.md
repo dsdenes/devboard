@@ -19,16 +19,17 @@ Bands: P0 80–100, P1 60–79, P2 40–59, P3 20–39, drop below 20.
 | C14 | Lifecycle paused | 4 | 5 | 2 | 5 | 2 | 78 | P1 | Stage track state + Resume control |
 | C22 | Lane activity and lane question | 4 | 5 | 2 | 5 | 2 | 78 | P1 | Lane page |
 | C5 | Prepared skills | 4 | 4 | 3 | 5 | 2 | 76 | P1 | Skills page body + sidebar disclosure |
-| C17 | Manual run title, action, state | 4 | 4 | 3 | 5 | 2 | 76 | P1 | "Now" summary on the implementation page |
+| C17 | Manual run title, action, state | 4 | 4 | 3 | 5 | 2 | 76 | P1 | The stage track's detail line, once |
 | C7 | Skill contradictions | 4 | 4 | 1 | 5 | 4 | 74 | P1 | Skills page warning list, counted in the sidebar meta |
 | C3 | Revision running | 4 | 4 | 2 | 4 | 2 | 70 | P1 | Document header operation state + notice |
 | C4 | Revision guidance | 4 | 4 | 2 | 4 | 2 | 70 | P1 | Document footer field |
-| C25 | Reset armed, running, result | 2 | 5 | 1 | 5 | 5 | 67 | P1 | Danger zone at the end of the implementation page |
+| C25 | Reset armed, running, result | 2 | 5 | 1 | 5 | 5 | 67 | P1 | Outline header action, then the confirmation dialog and one result line |
 | C26 | Last connection error | 3 | 4 | 2 | 4 | 3 | 65 | P1 | Notice stack top |
 | C2 | Goal creation running | 3 | 4 | 2 | 4 | 2 | 63 | P1 | Notice + document header operation state |
 | C8 | Skills preparation running | 3 | 4 | 2 | 4 | 2 | 63 | P1 | Notice + skills header operation state |
 | C37 | Sidebar ADR navigation | 3 | 4 | 5 | 1 | 2 | 63 | P1 | Compact group: progress, next record, pending records, all-records entry |
 | C13 | Lifecycle pass | 3 | 3 | 2 | 4 | 1 | 56 | P2 | Secondary text in the stage track |
+| C41 | Maximum lanes, saved value, refusal | 3 | 4 | 1 | 3 | 1 | 55 | P2 | Header secondary band: field + Save, saved fact, one hint line |
 | C21 | Lane epic link | 3 | 3 | 1 | 5 | 1 | 56 | P2 | Lane identity row |
 | C34 | Command palette | 3 | 3 | 4 | 2 | 1 | 56 | P2 | Rail footer affordance, `Ctrl+K` |
 | C28 | Connection state | 2 | 3 | 5 | 1 | 2 | 51 | P2 | Status bar dot and word |

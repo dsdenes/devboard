@@ -89,12 +89,11 @@ test("a manual run that paused the lifecycle names its own record", async () => 
   expect(goal.lifecycleActive).toBe(true);
 
   await waitFor(() => expect(view.getByTestId("stage-state").textContent).toBe("Manual run"));
+  // The stage track is the console's one "now" line: it names the manual run's
+  // record and drops the paused lifecycle's.
   const track = view.getByTestId("lifecycle-stages").textContent ?? "";
   expect(track).toContain(MANUAL_RUN.title);
   expect(track).not.toContain(LIFECYCLE_RECORD.title);
-
-  const now = view.getByTestId("now").textContent ?? "";
-  expect(now).toContain(MANUAL_RUN.title);
 });
 
 test("a paused lifecycle with no manual run still reports Paused and its work item", async () => {
@@ -106,5 +105,4 @@ test("a paused lifecycle with no manual run still reports Paused and its work it
   await waitFor(() => expect(view.getByTestId("stage-state").textContent).toBe("Paused"));
   const track = view.getByTestId("lifecycle-stages").textContent ?? "";
   expect(track).toContain(LIFECYCLE_RECORD.title);
-  expect(view.queryByTestId("now")).toBeNull();
 });

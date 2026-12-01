@@ -3,6 +3,7 @@
   import { connection } from "../connection.svelte";
   import { goal } from "../goal.svelte";
   import { layout } from "../layout.svelte";
+  import SquareTerminal from "lucide-svelte/icons/square-terminal";
   import Trash2 from "lucide-svelte/icons/trash-2";
   import type { WorkspaceTab } from "../layout.svelte";
   import { recordStatusTone } from "../record-status";
@@ -151,14 +152,6 @@
   );
 
   const documentState = $derived(goal.goalReady ? "Read-only" : "Not written yet");
-
-  const runActionLabel = $derived(
-    goal.runAction === "implementing"
-      ? "implementing"
-      : goal.runAction === "generating"
-        ? "generating an epic"
-        : "resolving",
-  );
 
   function openAdr(entry: AdrRecord): void {
     openTab({ id: `adr:${entry.file}`, kind: "adr", resourceId: entry.file, title: entry.title });
@@ -353,41 +346,8 @@
     </div>
   {:else if tab.kind === "overview"}
     <div class="goal-page goal-page--console" data-testid="goal-overview">
-      {#if connection.lastError !== null || connection.upgradePending || operationText !== null || goal.runState === "stopped"}
-        <div class="goal-notices" data-testid="goal-notices">
-          {#if connection.lastError !== null}
-            <p class="message" data-severity="error" role="alert">{connection.lastError}</p>
-          {/if}
-          {#if goal.creationActive}
-            <p class="message" data-testid="goal-creation-active" data-severity="notice" role="status">
-              Creating the goal. The document is being written by the agent.
-            </p>
-          {/if}
-          {#if goal.revisionActive}
-            <p class="message" data-testid="goal-revision-active" data-severity="notice" role="status">
-              Revising the goal with your guidance.
-            </p>
-          {/if}
-          {#if goal.skillsPrepActive}
-            <p class="message" data-testid="skills-preparation-active" data-severity="notice" role="status">
-              Preparing skills from the goal.
-            </p>
-          {/if}
-          {#if goal.runState === "stopped" && !goal.lifecycleActive}
-            <p class="message" data-testid="run-stopped" data-severity="notice" role="status">
-              Run stopped. The last action is kept below.
-            </p>
-          {/if}
-          {#if connection.upgradePending}
-            <p class="message" data-testid="upgrade-pending" data-severity="notice" role="status">
-              An update is waiting for the current work to finish. This dashboard restarts when it
-              ends.
-            </p>
-          {/if}
-        </div>
-      {/if}
-
       <PageHeader
+        layout="bar"
         title="Implementation"
         subtitle="Drive the lifecycle, or resolve a single decision record by hand."
         testid="implementation-header"
@@ -447,7 +407,90 @@
             {goal.lifecycleActive ? "Stop implementation" : "Start implementation"}
           </CommandButton>
         {/snippet}
+        {#snippet footer()}
+          <div class="goal-lanes" data-testid="lane-limit">
+            <div class="goal-lanes__field">
+              <div class="goal-lanes__control">
+                <label class="goal-lanes__label" for="goal-max-lanes">Max lanes</label>
+                <Input
+                  id="goal-max-lanes"
+                  type="text"
+                  inputmode="numeric"
+                  aria-label="Max lanes: maximum concurrently running implementation lanes"
+                  data-testid="max-lanes-input"
+                  value={maxLanesDraft}
+                  style="width: 64px; text-align: center;"
+                  oninput={(event) => (maxLanesDraft = event.currentTarget.value)}
+                />
+                <CommandButton
+                  variant="secondary"
+                  label="Save"
+                  busyLabel="Saving…"
+                  evidence={() => goal.maxLanesRevision}
+                  refusal={() => connection.refusalRevision("setGoalMaxLanes")}
+                  command={saveMaxLanes}
+                  data-command="goal.lanes.save"
+                  data-testid="max-lanes-save"
+                  disabled={!connection.open}
+                >
+                  Save
+                </CommandButton>
+              </div>
+              {#if goal.maxLanesError !== null}
+                <p
+                  class="message"
+                  data-severity="error"
+                  role="alert"
+                  data-testid="max-lanes-error"
+                >
+                  {goal.maxLanesError}
+                </p>
+              {/if}
+            </div>
+            <p class="goal-lanes__saved" data-testid="max-lanes-saved">
+              Saved: <span class="mono">{goal.maxLanes}</span> lane{goal.maxLanes === 1 ? "" : "s"}
+            </p>
+            <p class="goal-lanes__hint">
+              Lowering the limit never stops a running lane; a waiting epic starts once the running
+              count drops below it.
+            </p>
+          </div>
+        {/snippet}
       </PageHeader>
+
+      {#if connection.lastError !== null || connection.upgradePending || operationText !== null || goal.runState === "stopped"}
+        <div class="goal-notices" data-testid="goal-notices">
+          {#if connection.lastError !== null}
+            <p class="message" data-severity="error" role="alert">{connection.lastError}</p>
+          {/if}
+          {#if goal.creationActive}
+            <p class="message" data-testid="goal-creation-active" data-severity="notice" role="status">
+              Creating the goal. The document is being written by the agent.
+            </p>
+          {/if}
+          {#if goal.revisionActive}
+            <p class="message" data-testid="goal-revision-active" data-severity="notice" role="status">
+              Revising the goal with your guidance.
+            </p>
+          {/if}
+          {#if goal.skillsPrepActive}
+            <p class="message" data-testid="skills-preparation-active" data-severity="notice" role="status">
+              Preparing skills from the goal.
+            </p>
+          {/if}
+          {#if goal.runState === "stopped" && !goal.lifecycleActive}
+            <p class="message" data-testid="run-stopped" data-severity="notice" role="status">
+              Run stopped. The last action is kept below.
+            </p>
+          {/if}
+          {#if connection.upgradePending}
+            <p class="message" data-testid="upgrade-pending" data-severity="notice" role="status">
+              An update is waiting for the current work to finish. This dashboard restarts when it
+              ends.
+            </p>
+          {/if}
+        </div>
+      {/if}
 
       {#if goal.resetting || goal.resetStatus !== null}
         <p
@@ -480,71 +523,8 @@
         </div>
       </section>
 
-      <section class="panel" data-testid="lane-limit">
-        <div class="panel__header">
-          <h2 class="panel__title">Implementation lanes</h2>
-        </div>
-        <div class="panel__body stack-sm">
-          <div class="row-sm lane-limit__form">
-            <label class="muted" for="goal-max-lanes">
-              Maximum concurrently running implementation agents (lanes)
-            </label>
-            <Input
-              id="goal-max-lanes"
-              type="text"
-              inputmode="numeric"
-              aria-label="Maximum concurrently running implementation lanes"
-              data-testid="max-lanes-input"
-              value={maxLanesDraft}
-              oninput={(event) => (maxLanesDraft = event.currentTarget.value)}
-            />
-            <CommandButton
-              variant="secondary"
-              label="Save"
-              busyLabel="Saving…"
-              evidence={() => goal.maxLanesRevision}
-              refusal={() => connection.refusalRevision("setGoalMaxLanes")}
-              command={saveMaxLanes}
-              data-command="goal.lanes.save"
-              data-testid="max-lanes-save"
-              disabled={!connection.open}
-            >
-              Save
-            </CommandButton>
-          </div>
-          <p class="muted" data-testid="max-lanes-saved">
-            Saved maximum: {goal.maxLanes} implementation lane{goal.maxLanes === 1 ? "" : "s"}.
-          </p>
-          {#if goal.maxLanesError !== null}
-            <p
-              class="message"
-              data-severity="error"
-              role="alert"
-              data-testid="max-lanes-error"
-            >
-              {goal.maxLanesError}
-            </p>
-          {/if}
-          <p class="muted">
-            Lowering the maximum never stops a running lane; a waiting epic starts only once the
-            running count is below it. Raising it admits waiting epics without a restart.
-          </p>
-        </div>
-      </section>
-
-      {#if goal.manualRunLive}
-        <section class="panel" data-testid="now">
-          <div class="panel__body row-sm">
-            <span class="muted">Manual run</span>
-            <strong>{goal.runTitle ?? "ADR"}</strong>
-            <span class="muted">{runActionLabel}</span>
-          </div>
-        </section>
-      {/if}
-
       <section
         class="panel goal-activity"
-        class:goal-activity--idle={goal.activity.length === 0 && !goal.activityActive}
         data-testid="activity"
       >
         <div class="panel__header">
@@ -554,9 +534,12 @@
           </span>
         </div>
         {#if goal.activity.length === 0 && !goal.activityActive}
-          <div class="panel__body" data-testid="activity-current-empty">
-            <p class="empty" style="padding: 0;">
-              The next action appears here. Start the lifecycle or resolve a record.
+          <div class="panel__body goal-activity__empty" data-testid="activity-current-empty">
+            <SquareTerminal size={20} aria-hidden="true" />
+            <h3 class="goal-activity__empty-title">No activity yet</h3>
+            <p class="goal-activity__empty-copy">
+              The running action appears here. Start the implementation, or resolve a single
+              decision record from the header.
             </p>
           </div>
         {:else}
