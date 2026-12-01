@@ -1277,12 +1277,6 @@ pub fn generated_config(provider: ProviderId, model: &str) -> String {
 /// The MCP server name every peer's generated agent directory registers.
 pub const DEVBOARD_MCP_SERVER: &str = "devboard";
 
-/// The harness executable that answers this protocol's `mcp` subcommand,
-/// resolved through the same rule as every other harness child.
-fn harness_executable(repo_dir: &Path) -> Result<PathBuf, String> {
-    crate::relaunch::harness_program(repo_dir)
-}
-
 /// The generated peer's MCP registration: this harness's own stdio server.
 ///
 /// The executable is absolute, so a peer whose cwd is a worktree, a temporary
@@ -1305,7 +1299,7 @@ pub struct AgentMcp {
 
 /// The peer registration resolved against a known repository root.
 pub fn default_agent_mcp_for(repo_dir: &Path) -> Result<AgentMcp, String> {
-    let program = harness_executable(repo_dir)?;
+    let program = crate::relaunch::harness_program(repo_dir)?;
     Ok(AgentMcp {
         servers: json!({ DEVBOARD_MCP_SERVER: devboard_mcp_entry(&program) }),
     })
@@ -3119,7 +3113,10 @@ mod tests {
         assert_eq!(entry["type"], json!("stdio"));
         assert_eq!(
             entry["command"],
-            json!(harness_executable(repo).unwrap().display().to_string())
+            json!(crate::relaunch::harness_program(repo)
+                .unwrap()
+                .display()
+                .to_string())
         );
         assert_eq!(entry["args"], json!(["mcp"]));
     }
