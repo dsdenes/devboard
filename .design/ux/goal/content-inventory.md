@@ -13,7 +13,7 @@ disappears, does the operator lose a decision or a journey step declared in `bri
 | C6 | Selected skill | `goal.selectedSkill` | 2 | Read one skill in the skills page | Keep | Navigation state for the skills page |
 | C7 | Skill contradictions | `goal.contradictions` | 2 | Decide whether skills must be fixed before implementation | Keep | The only warning that two policies disagree |
 | C8 | Skills preparation running | `goal.skillsPrepActive` | 2, 13 | Know why the goal is read-only and the start control is off | Keep | Exclusive slot |
-| C9 | ADR title, file, document status, implementation state, summary | `goal.records` | 7, 11, 12 | Find the record, decide whether it is resolved, read the decision | Keep | The unit of the mode's work |
+| C9 | ADR title, file, record status, implementation state, summary | `goal.records` | 7, 11, 12 | Find the record, decide whether it is resolved, read the decision | Keep | The unit of the mode's work |
 | C10 | Next record | `goal.next` | 7, 11, 12 | Start the right record without scanning | Keep | One record is the server's canonical next |
 | C11 | Pending ADR count and per-set progress | derived from `goal.records` | 4, 11 | Know how much decision work is left | Keep | The progress signal for the whole mode; shown once per page family |
 | C12 | Lifecycle stage | `goal.lifecycle.stage` | 4, 5, 9 | Decide whether to start, pause, answer, or stop | Keep | The primary state of the lifecycle |

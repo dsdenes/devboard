@@ -25,7 +25,7 @@ the changes are geometry, semantic color use, and one relocated control.
   `--error` / `--error-surface` pair: tinted header, error border, error title, and the word
   "Destructive" kept as a badge so color never carries meaning alone.
 - **Status badges (#194).** Command Center's status badges show one word with one tone. Devboard
-  already has `data-tone` tones; the record header therefore shows the document status once,
+  already has `data-tone` tones; the record header therefore shows the record status once,
   colored by its meaning, instead of a second "Resolved/Pending" badge that repeats it.
 - **Navigation icons (#192).** Both kits use icons for a control's own affordance, not as a
   leading decoration on a navigation item; decorative chevrons are dropped, the disclosure

@@ -20,7 +20,7 @@
 
   const columns = [
     { id: "title", header: "Title", accessorKey: "title" },
-    { id: "status", header: "Document status", accessorKey: "status" },
+    { id: "status", header: "Record status", accessorKey: "status" },
     { id: "state", header: "Implementation", accessorKey: "pending" },
     { id: "file", header: "File", accessorKey: "file" },
     { id: "summary", header: "Decision summary", accessorKey: "summary" },

@@ -961,7 +961,7 @@
             <dl class="kv-grid">
               <dt>File</dt>
               <dd><code data-testid="record-file">{record.file}</code></dd>
-              <dt>Document status</dt>
+              <dt>Record status</dt>
               <dd>{record.status || "Unknown"}</dd>
               <dt>Implementation</dt>
               <dd>{record.pending ? "Pending" : "Resolved"}</dd>

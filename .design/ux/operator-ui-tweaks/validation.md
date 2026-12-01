@@ -9,7 +9,7 @@ new information architecture: each report corrects a specific surface the operat
   level count, happy-path share, the whole-suite invocation, and the command per level. Decision:
   whether the suite is worth trusting and which command runs the level under review.
 - **Resume work on one decision record.** Goal → ADRs → open a record. The header must state the
-  document status once, in color and in words, without a duplicate resolved/pending badge and
+  record status once, in color and in words, without a duplicate resolved/pending badge and
   without a "Next" fact that repeats the header marker.
 - **Reset an implementation.** Goal → Implementation → Danger zone. The panel must read as
   destructive before the button is pressed.

@@ -80,8 +80,8 @@ record page repeats the file only because it is the record's raw identity.
 
 | Order | A2UI ID | Region | Journey | Items | Priority |
 |---|---|---|---|---|---|
-| 1 | region_record_header | Back to records, title, document status, implementation state, Next badge | 12 | C9, C10 | P0 |
-| 2 | region_record_meta | File, document status, implementation state | 12 | C9 | P1 |
+| 1 | region_record_header | Back to records, title, record status, implementation state, Next badge | 12 | C9, C10 | P0 |
+| 2 | region_record_meta | File, record status, implementation state | 12 | C9 | P1 |
 | 3 | region_record_decision | Decision summary | 12 | C9 | P0 |
 | 4 | region_record_action | Start, only while pending | 12, 7 | C9, C10 | P0 conditional |
 

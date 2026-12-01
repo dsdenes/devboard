@@ -197,7 +197,7 @@ the text the operator last saved; every started lane ends `closed` or is explici
 - Trigger: the operator needs the decision landscape, or which record is next.
 - Steps: open ADRs, read the progress line, filter to pending, scan titles, open one record.
 - Decision points: whether the set is complete; which record is blocking the lifecycle.
-- Success: every record is listed with its document status and implementation state, and the next
+- Success: every record is listed with its record status and implementation state, and the next
   record is marked.
 - Failure routes: no records shows an empty state that says how records arrive; a filter with no
   match shows a reset action.
