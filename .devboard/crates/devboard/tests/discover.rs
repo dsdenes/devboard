@@ -631,7 +631,7 @@ async fn remote_targets_clone_switch_and_refuse() {
     assert!(scratch_root.join("acme~fresh/project.json").is_file());
     assert!(
         !scratch_root.join("acme~fresh/.omp/discover").exists(),
-        "entering a saved target forgets its results"
+        "a newly saved target has no published results yet"
     );
     let persisted = app.shared.state_value();
     assert_eq!(
@@ -1587,10 +1587,10 @@ async fn a_late_clone_failure_reaches_the_next_workspace_read() {
     devboard::discover_mode::set_clone_runner(None);
 }
 
-/// Entering a saved target forgets its published results and starts every card
-/// idle, while the served checkout's own results and cards stay untouched.
+/// A saved target keeps its published results when it is entered or re-saved,
+/// while the served checkout's own results and cards stay untouched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn entering_a_saved_target_clears_its_results_and_keeps_the_host_scope() {
+async fn a_saved_target_keeps_its_results_on_entry_and_resave() {
     let _clone_guard = CLONE_LOCK.lock().await;
     let scratch = Scratch::new("saved-entry");
     let repo = fixture_repo(&scratch, "repo", true);
@@ -1657,8 +1657,6 @@ async fn entering_a_saved_target_clears_its_results_and_keeps_the_host_scope() {
     assert!(host_payload["sheet"].is_object());
 
     let scratch_root = state.join("discover-remote");
-    // Saving the target starts it empty; write stale results into it to prove
-    // that entering the target deletes them.
     app.command(
         &conn,
         Command::SaveDiscoverRemote {
@@ -1677,14 +1675,40 @@ async fn entering_a_saved_target_clears_its_results_and_keeps_the_host_scope() {
     )
     .await;
     let target = scratch_root.join("acme~fresh");
-    write(
-        &target.join(".omp/discover/manifest.json"),
-        "{\"schemaVersion\":1}\n",
+
+    // The target publishes its own sheet; that publication is what a later
+    // entry into the target must still show.
+    app.command(
+        &conn,
+        Command::DiscoverAgent {
+            agent: Some(json!("sheet")),
+            count: None,
+        },
+    )
+    .await;
+    let frames = frames_until(
+        &mut inbox,
+        |frame| frame.get("type").and_then(Value::as_str) == Some("discoverStopped"),
+        Duration::from_secs(120),
+    )
+    .await;
+    assert!(by_type(&frames, "discoverError").is_empty(), "{frames:?}");
+    let target_manifest = target.join(".omp/discover/manifest.json");
+    assert!(
+        target_manifest.is_file(),
+        "the target publishes its own sheet"
     );
-    write(
-        &target.join(".omp/skills/discover-glossary/SKILL.md"),
-        "# Stale target skill\n",
-    );
+    let target_record =
+        std::fs::read_to_string(target.join("project.json")).expect("the saved target record");
+    let target_completed = serde_json::from_str::<Value>(&target_record)
+        .expect("the saved target record is JSON")["completedAt"]
+        .clone();
+
+    // Entering the served checkout and the target again keeps the target's
+    // published results instead of starting the UI empty.
+    app.command(&conn, Command::ClearDiscoverRemote).await;
+    let cleared = next_frame(&mut inbox, Duration::from_secs(10)).await;
+    assert_eq!(state_of(&cleared)["target"]["kind"], json!("host"));
 
     app.command(
         &conn,
@@ -1696,20 +1720,60 @@ async fn entering_a_saved_target_clears_its_results_and_keeps_the_host_scope() {
     let entered = next_frame(&mut inbox, Duration::from_secs(10)).await;
     let payload = state_of(&entered);
     assert!(
-        !target.join(".omp/discover").exists(),
-        "entering deletes the target's Discover results"
+        target_manifest.is_file(),
+        "entering keeps the target's Discover results"
     );
     assert!(
-        !target.join(".omp/skills").exists(),
-        "entering deletes the target's published skills"
+        target.join(".omp/discover/sheet.json").is_file(),
+        "entering keeps the target's sheet"
     );
-    assert_eq!(payload["sheet"], Value::Null);
-    assert_eq!(payload["manifest"], Value::Null);
+    assert!(payload["manifest"].is_object(), "{payload:?}");
+    assert!(payload["sheet"].is_object(), "{payload:?}");
     assert_eq!(payload["interrupted"], json!(false));
-    for agent in payload["agents"].as_array().expect("the agent cards") {
-        assert_eq!(agent["state"], json!("idle"), "{agent:?}");
-        assert_eq!(agent["error"], Value::Null, "{agent:?}");
-    }
+    let target_sheet = payload["agents"]
+        .as_array()
+        .expect("the agent cards")
+        .iter()
+        .find(|agent| agent["id"] == json!("sheet"))
+        .expect("the target's sheet card");
+    assert_eq!(
+        target_sheet["state"],
+        json!("succeeded"),
+        "the published sheet dates the target's card"
+    );
+
+    // Saving the same URL again refreshes the checkout and still keeps the
+    // target's publication and its completion record.
+    app.command(
+        &conn,
+        Command::SaveDiscoverRemote {
+            url: "https://github.com/acme/fresh".to_string(),
+        },
+    )
+    .await;
+    frames_until(
+        &mut inbox,
+        |frame| {
+            frame.get("type").and_then(Value::as_str) == Some("discoverState")
+                && frame["state"]["target"]["url"] == json!("https://github.com/acme/fresh")
+                && frame["state"]["cloning"].is_null()
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    assert!(
+        target_manifest.is_file(),
+        "a re-save keeps the target's Discover results"
+    );
+    let resaved_record =
+        std::fs::read_to_string(target.join("project.json")).expect("the re-saved target record");
+    assert_eq!(
+        serde_json::from_str::<Value>(&resaved_record).expect("the re-saved target record is JSON")
+            ["completedAt"],
+        target_completed,
+        "a re-save keeps the target's completion date"
+    );
+
     assert!(host_manifest.is_file(), "the host's publication survives");
     assert!(host_skill.is_file(), "the host's skills survive");
 
@@ -3684,35 +3748,9 @@ async fn a_shown_remote_target_publishes_no_overview_links() {
     let switched = next_frame(&mut inbox, Duration::from_secs(10)).await;
     let payload = state_of(&switched);
     assert_eq!(payload["target"]["kind"], json!("remote"));
-    assert_eq!(
-        payload["sheet"],
-        Value::Null,
-        "entering the target forgets its published results"
-    );
-    // A discovery of this target would retain the publication; write it into
-    // the saved project to prove the shown target's link map stays empty.
-    for relative in [
-        "package.json",
-        "src/order.ts",
-        ".omp/discover/manifest.json",
-        ".omp/discover/sheet.json",
-    ] {
-        copy_fixture(&repo.join(relative), &project.join(relative));
-    }
-    app.command(&conn, Command::GetDiscover).await;
-    let published = frames_until(
-        &mut inbox,
-        |frame| {
-            frame.get("type").and_then(Value::as_str) == Some("discoverState")
-                && frame["state"]["sheet"].is_object()
-        },
-        Duration::from_secs(10),
-    )
-    .await;
-    let payload = state_of(published.last().expect("the target's state"));
     assert!(
         payload["sheet"].is_object(),
-        "the target's publication is shown: {payload:?}"
+        "entering the target keeps its published results: {payload:?}"
     );
     // Unguarded, the same sheet over the retained root resolves every path.
     let unguarded =

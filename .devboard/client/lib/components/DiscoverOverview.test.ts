@@ -565,6 +565,16 @@ test("the scope strip names its field, its scope, and each row's action", () => 
   );
 });
 
+test("the URL field shows the active target after a reload", () => {
+  discover.handleEvent({ type: "discoverState", state: remoteState() });
+  const view = renderWorkspace();
+
+  const input = view.container.querySelector('[data-testid="discover-remote-url"]');
+  expect(input?.getAttribute("value") ?? (input as HTMLInputElement | null)?.value).toBe(
+    "https://github.com/acme/retained",
+  );
+});
+
 test("Run all disables the remote strip's switch, remove, and clear", () => {
   const previous = connection.state;
   connection.state = "open";

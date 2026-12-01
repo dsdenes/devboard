@@ -158,7 +158,7 @@ describe("discover remote start", () => {
     expect(discover.remoteUrl).toBe("  https://github.com/acme/fresh  ");
   });
 
-  test("the field clears only when the snapshot names that clone", () => {
+  test("the field keeps the submitted URL and adopts the active target", () => {
     const { discover } = recording();
     const url = "https://github.com/acme/fresh";
     discover.remoteUrl = url;
@@ -171,7 +171,68 @@ describe("discover remote start", () => {
     expect(discover.remoteUrl).toBe(url);
 
     discover.handleEvent({ type: "discoverState", state: payload({ cloning: { url } }) });
-    expect(discover.remoteUrl).toBe("");
+    expect(discover.remoteUrl).toBe(url);
+
+    discover.handleEvent({
+      type: "discoverState",
+      state: payload({
+        cloning: null,
+        target: { kind: "remote", url, owner: "acme", repo: "fresh", checkout: false },
+      }),
+    });
+    expect(discover.remoteUrl).toBe(url);
+  });
+
+  test("the first snapshot fills the field with the active target", () => {
+    const url = "https://github.com/acme/retained";
+    const { discover } = recording({
+      target: { kind: "remote", url, owner: "acme", repo: "retained", checkout: false },
+    });
+
+    expect(discover.remoteUrl).toBe(url);
+  });
+
+  test("a poll never overwrites a draft for another repository", () => {
+    const url = "https://github.com/acme/retained";
+    const draft = "https://github.com/acme/other";
+    const { discover } = recording({
+      target: { kind: "remote", url, owner: "acme", repo: "retained", checkout: false },
+    });
+    discover.remoteUrl = draft;
+
+    discover.handleEvent({
+      type: "discoverState",
+      state: payload({
+        target: { kind: "remote", url, owner: "acme", repo: "retained", checkout: false },
+      }),
+    });
+
+    expect(discover.remoteUrl).toBe(draft);
+  });
+
+  test("switching a saved target fills the field with that target", () => {
+    const url = "https://github.com/acme/retained";
+    const other = "https://github.com/acme/other";
+    const { discover, socket } = recording({
+      target: { kind: "remote", url, owner: "acme", repo: "retained", checkout: false },
+    });
+
+    discover.switchRemote(other);
+
+    expect(discover.remoteUrl).toBe(other);
+    expect(socket.sent).toEqual([{ type: "switchDiscoverRemote", url: other }]);
+  });
+
+  test("the active target's URL cannot be saved again", () => {
+    const url = "https://github.com/acme/retained";
+    const { discover, socket } = recording({
+      target: { kind: "remote", url, owner: "acme", repo: "retained", checkout: false },
+    });
+
+    expect(discover.remoteStartTitle).toBe("This repository is already the active scope");
+    expect(discover.remoteStartDisabled).toBe(true);
+    expect(discover.saveRemote()).toBe(false);
+    expect(socket.sent).toEqual([]);
   });
 
   test("a refused submission sends nothing and reports it", () => {

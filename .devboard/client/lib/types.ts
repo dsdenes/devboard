@@ -661,7 +661,7 @@ export interface DiscoverStatePayload {
   error: string | null;
   /** True only when the dashboard serves a harness source checkout. */
   remoteAvailable: boolean;
-  /** Saved manual targets, newest save or discovery first. */
+  /** Saved manual targets, newest completed discovery first. */
   retained: RetainedRemoteProject[];
   /** `owner/name` of the repository being read, or null outside a GitHub remote. */
   repository: string | null;

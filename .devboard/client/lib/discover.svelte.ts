@@ -224,7 +224,9 @@ export class DiscoverStore {
   get remoteStartTitle(): string | undefined {
     const refusal = this.startRefusal();
     if (refusal !== undefined) return refusal;
-    if (this.remoteUrl.trim().length === 0) return "Enter a GitHub repository URL";
+    const url = this.remoteUrl.trim();
+    if (url.length === 0) return "Enter a GitHub repository URL";
+    if (url === this.remoteTarget?.url) return "This repository is already the active scope";
     return undefined;
   }
 
@@ -439,8 +441,8 @@ export class DiscoverStore {
 
   /**
    * Sends exactly one `saveDiscoverRemote` for the trimmed URL, and reports
-   * whether it sent it. The field keeps its value until the server's snapshot
-   * names this URL as the clone, so a refused URL is still there to correct.
+   * whether it sent it. The field keeps the URL through the clone, so a refused
+   * URL is still there to correct and the saved scope stays visible.
    */
   saveRemote(): boolean {
     const url = this.remoteUrl.trim();
@@ -458,6 +460,7 @@ export class DiscoverStore {
   /** Switches to a saved target; never clones or crawls. */
   switchRemote(url: string): void {
     if (url.length === 0 || url === this.remoteTarget?.url) return;
+    this.remoteUrl = url;
     this.socket.send({ type: "switchDiscoverRemote", url });
   }
 
@@ -563,11 +566,15 @@ export class DiscoverStore {
       ? payload.warnings.filter((warning): warning is string => typeof warning === "string")
       : [];
     this.interrupted = payload.interrupted === true;
-    // The accepted submission is the field's answer: the server names the URL
-    // it is cloning, so the operator's typed value clears only then. A refusal
-    // sends no snapshot and leaves the value for the operator to correct.
-    const cloningUrl = this.cloning?.url;
-    if (cloningUrl !== undefined && cloningUrl === this.remoteUrl.trim()) {
+    // The active target is the remembered scope: the field shows its URL, so a
+    // reload never looks like the setup was forgotten. A draft the operator is
+    // typing for another repository stays until they save, switch, or clear.
+    const activeUrl = payload.target?.kind === "remote" ? payload.target.url : null;
+    const previousUrl = previousTarget?.kind === "remote" ? previousTarget.url : null;
+    const typed = this.remoteUrl.trim();
+    if (activeUrl !== null) {
+      if (typed.length === 0 || typed === previousUrl) this.remoteUrl = activeUrl;
+    } else if (previousUrl !== null && typed === previousUrl) {
       this.remoteUrl = "";
     }
   }

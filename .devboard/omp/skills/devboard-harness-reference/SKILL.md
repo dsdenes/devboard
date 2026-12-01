@@ -2256,10 +2256,11 @@ the retained root as its working directory, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPAS
 and holds the stderr pipe: the child's process group is killed, the staging checkout is removed,
 and the next Discover command is accepted. On success the staging clone is moved to
 `<owner>~<repo>/.checkout` and kept for every later run, and the saved target directory is created
-or refreshed: any previous `.omp/discover` and `.omp/skills` are deleted, `project.json` records the
-URL and save time, every card starts idle, the previous run's error and interrupted notice are
-cleared, and the repository becomes the active scope. Saving the same URL again clones once more
-and replaces that checkout, so a save is also how a stale checkout is refreshed. A save starts no
+or refreshed: its published `.omp/discover` and `.omp/skills` are kept, `project.json` records the
+URL and keeps the completion time a published run recorded (a newly saved target records the save
+time), every card starts idle, the previous run's error and interrupted notice are cleared, and the
+repository becomes the active scope. Saving the same URL again clones once more and replaces that
+checkout, so a save is also how a stale checkout is refreshed. A save starts no
 agent, no run, and no sequence. A malformed URL is refused before any clone, and a failed
 clone reports exactly one `discoverError` while the previously active scope and the saved-target
 list stay unchanged. A failure raised after the HTTP answer window closed — a clone that fails
@@ -2292,8 +2293,9 @@ way. A clone is never resumed.
 
 Every saved target is listed, so the list holds exactly one entry per lowercased `owner/repo`:
 saving the same repository again in any letter case, with a trailing slash, or with a `.git` suffix
-updates that entry's URL and save time and moves it to the top. A target with no published results
-stays listed, because entering a target always forgets its results. `discoverState` carries this
+updates that entry's URL and keeps its completion time; a newly saved target is listed first. A
+target with no published results stays listed, because entering a target keeps whatever it
+published. `discoverState` carries this
 list as `retained` (`{url, owner, repo, completedAt}[]`) and `target.checkout`, which is true only
 while a run holds the active target's saved checkout.
 
@@ -2353,8 +2355,10 @@ submit control (`data-testid="discover-remote-start"`) labelled `Save URL`. A so
 with nothing published still learns the gate: the server replays one `discoverState` on connect
 when `remoteAvailable` is true, even with no artifacts and no run. The submit control is disabled
 while the socket is closed, `cloning` is non-null, a run is active, or `discoverState.busy` is set,
-and its `title` names the reason; it is also disabled for empty or whitespace-only input.
-Submitting sends exactly one `saveDiscoverRemote` frame with the trimmed URL and starts no
+and its `title` names the reason; it is also disabled for empty or whitespace-only input and for
+the active target's own URL. The field shows the active target's URL, so the scope you saved is
+visible after a reload; a draft typed for another repository stays until you save, switch, or
+clear. Submitting sends exactly one `saveDiscoverRemote` frame with the trimmed URL and starts no
 discovery; pressing a saved row sends exactly one `switchDiscoverRemote` and starts nothing else;
 removing sends exactly one `removeDiscoverRemote`; pressing the served row sends exactly one
 `clearDiscoverRemote`. While a scope change is refused every row button and every remove control
@@ -2364,8 +2368,9 @@ cloning URL and the activity area shows no run; errors reach the Discover error 
 surfaces only, where a failure is rendered as a loud red alert carrying git's own concrete reason
 and exit status. The alert does not depend on the request that started the work still being open:
 the next workspace read delivers it. A scope
-change clears the previous run's local error, so entering a saved target shows its empty state
-rather than the last failure.
+change clears the previous run's local error, so entering a saved target shows its previously
+published results rather than the last failure. Entering a saved target, and re-saving its URL,
+keeps that target's published `.omp/discover` and `.omp/skills`; only Remove deletes them.
 
 `server/discover.test.ts` proves with the stub ACP peer and a fixture host under `.devboard/.tmp`
 that each of the seven triggers sends exactly its own command and staging path, that a successful
@@ -2415,7 +2420,8 @@ confirm the completed sequence, the checkout gone, the target's `.omp/discover` 
 publication, and a skill save landing under the saved target.
 Press `Clear`, confirm the served checkout's own results return. Restart the server, reload, and
 confirm the saved target list survives. Save a second repository, switch between the two from the
-dropdown, and confirm each entry starts empty and no clone appears before a run. Remove one entry
+dropdown, and confirm each entry shows the results it published (a newly saved one is empty) and
+no clone appears before a run. Remove one entry
 and confirm only its directory disappears. Hash `.omp` from the repository root before and after;
 the two hashes match.
 

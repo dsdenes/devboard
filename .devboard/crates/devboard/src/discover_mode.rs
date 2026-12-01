@@ -3077,28 +3077,9 @@ fn reusable_remote_checkout(scratch_root: &Path, target: &RemoteRepository) -> O
     checkout.join(".git").is_dir().then_some(checkout)
 }
 
-/// Forgets one saved target's published artifacts. The record that keeps the
-/// target in the saved list and the active selection stays untouched.
-pub fn clear_saved_target_results(directory: &Path) -> Result<(), String> {
-    let published = directory.join(".omp");
-    for tree in ["discover", "skills"] {
-        match fs::remove_dir_all(published.join(tree)) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(format!(
-                    "the saved Discover artifacts at {} could not be removed: {error}",
-                    published.join(tree).display()
-                ))
-            }
-        }
-    }
-    let _ = fs::remove_dir(&published);
-    Ok(())
-}
-
-/// Saves one validated repository as the manual target: its published results
-/// are forgotten and the record that survives a restart is written.
+/// Saves one validated repository as the manual target: the record that
+/// survives a restart is written, and a target that is already saved keeps its
+/// published artifacts.
 pub fn save_target_record(directory: &Path, target: &RemoteRepository) -> Result<(), String> {
     fs::create_dir_all(directory).map_err(|error| {
         format!(
@@ -3106,7 +3087,11 @@ pub fn save_target_record(directory: &Path, target: &RemoteRepository) -> Result
             directory.display()
         )
     })?;
-    clear_saved_target_results(directory)?;
+    // A completed discovery dates the target, so re-saving an existing target
+    // keeps that date instead of reordering the saved list.
+    let completed_at = read_retained_project(directory)
+        .map(|record| record.completed_at)
+        .unwrap_or_else(iso_now);
     fs::write(
         directory.join(REMOTE_RECORD_NAME),
         format!(
@@ -3115,7 +3100,7 @@ pub fn save_target_record(directory: &Path, target: &RemoteRepository) -> Result
                 "url": target.url,
                 "owner": target.owner,
                 "repo": target.repo,
-                "completedAt": iso_now(),
+                "completedAt": completed_at,
             }))
             .unwrap_or_else(|_| "{}".to_string())
         ),
@@ -8833,17 +8818,6 @@ fn switch_discover_remote(app: &Arc<App>, mode: &Arc<Mode>, conn: &Conn, url: &s
         );
         return;
     };
-    let remote_root = lock(&mode.state).remote_root.clone();
-    let directory = remote_project_directory(&remote_root, &retained.owner, &retained.repo);
-    // Entering a target forgets the results published under it, so every
-    // discovery function starts from an empty UI before the scope switches.
-    if let Err(error) = clear_saved_target_results(&directory) {
-        notify_discover_failure(
-            Some(conn),
-            &format!("The saved Discover target could not be entered: {error}."),
-        );
-        return;
-    }
     {
         let mut state = lock(&mode.state);
         enter_saved_target(
