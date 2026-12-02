@@ -1155,9 +1155,21 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
         2
     );
 
-    let decisions_file =
-        std::fs::read_to_string(directory.join("decision-board.md")).expect("decision-board.md");
-    assert!(decisions_file.contains("The caller contract is the observable one."));
+    // The board document is written by the dashboard after it reads the
+    // registration the MCP server wrote, so it lags the file the loop above
+    // proves. Wait for the board under the same deadline instead of sampling it
+    // once.
+    loop {
+        let raw = std::fs::read_to_string(directory.join("decision-board.md")).unwrap_or_default();
+        if raw.contains("The caller contract is the observable one.") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "decision-board.md holds the registered decisions"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 
     let steering_lines: Vec<Value> = std::fs::read_to_string(directory.join("steering.jsonl"))
         .expect("steering.jsonl")
