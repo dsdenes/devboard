@@ -553,10 +553,10 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   header carries one status badge, colored by meaning: `accepted` success, `proposed` pending,
   `superseded`/`deprecated` stale, `rejected` error; the implementation state is never repeated
   as a second resolved/pending badge.
-- **Source-only marker** (`SourceOnlyBadge.svelte`) — the one treatment for a control that exists
+- **Source-only marker** (`SourceOnlyMarker.svelte`) — the one treatment for a control that exists
   only while Devboard serves its own harness source checkout: the `.badge` primitive with the word
   `devboard`, the tooltip `Only available when Devboard serves a harness source checkout`, test id
-  `source-only-badge`, and no tone. It sits in its region header immediately after the region title
+  `source-only-marker`, and no tone. It sits in its region header immediately after the region title
   and stays visible while the disclosure that owns it is closed; any trailing count or subtitle
   stays on the header's trailing edge. No source-only surface may use another treatment.
 - **Delivery mode switch** (`.sidebar-delivery` in `Sidebar.svelte`, rules in `app.css`) — the

@@ -26,7 +26,7 @@
 | Check | Command | Result |
 |---|---|---|
 | Client unit suite (all files) | `bun run test:client` from the worktree `.devboard` | 872 pass, 0 fail |
-| Touched suites | `bun run test:client client/lib/components/DiscoverOverview.test.ts client/lib/components/DiscoverWorkspace.test.ts client/lib/components/SourceOnlyBadge.test.ts` | 67 pass, 0 fail |
+| Touched suites | `bun run test:client client/lib/components/DiscoverOverview.test.ts client/lib/components/DiscoverWorkspace.test.ts client/lib/components/SourceOnlyMarker.test.ts` | 67 pass, 0 fail |
 | Client typecheck (svelte-check) | `bun run check` | 0 errors, 0 warnings, 1838 files |
 | Raw typecheck | `bunx tsc --noEmit` | 4 pre-existing errors in `client/lib/components/Sidebar.test.ts` (570, 891); the same 4 reproduce in the unmodified integration checkout, so the change introduces none |
 | Client build | `bun run build` | vite build OK; `crates/devboard/assets` refreshed from `dist` |

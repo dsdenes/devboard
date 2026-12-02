@@ -8,7 +8,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 // the testing library load after registration.
 const { cleanup, render, within } = await import("@testing-library/svelte");
 const { tick } = await import("svelte");
-const { default: SourceOnlyBadge } = await import("./SourceOnlyBadge.svelte");
+const { default: SourceOnlyMarker } = await import("./SourceOnlyMarker.svelte");
 const { default: AgentPromptSection } = await import("./AgentPromptSection.svelte");
 const { default: DiscoverAgentCard } = await import("./DiscoverAgentCard.svelte");
 const { default: DiscoverScopeStrip } = await import("./DiscoverScopeStrip.svelte");
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 function markers(container: HTMLElement): HTMLElement[] {
-  return within(container).queryAllByTestId("source-only-badge");
+  return within(container).queryAllByTestId("source-only-marker");
 }
 
 function prompt(text: string | null) {
@@ -96,13 +96,13 @@ function markerSources(): string[] {
 }
 
 test("the shared marker renders the one word, tooltip, class, and no tone", () => {
-  const view = render(SourceOnlyBadge);
-  const badge = within(view.container).getByTestId("source-only-badge");
+  const view = render(SourceOnlyMarker);
+  const marker = within(view.container).getByTestId("source-only-marker");
 
-  expect(badge.textContent).toBe(WORD);
-  expect(badge.getAttribute("title")).toBe(TOOLTIP);
-  expect(badge.className).toBe("badge");
-  expect(badge.hasAttribute("data-tone")).toBe(false);
+  expect(marker.textContent).toBe(WORD);
+  expect(marker.getAttribute("title")).toBe(TOOLTIP);
+  expect(marker.className).toBe("badge");
+  expect(marker.hasAttribute("data-tone")).toBe(false);
 });
 
 test("no background-agent prompt section carries the source-only marker", async () => {
@@ -154,11 +154,11 @@ test("the scope strip marks its header once and carries no saved count", () => {
 test("the marker has one definition and no retired source subtitle remains", () => {
   const offenders = markerSources().filter((path) => {
     const name = relative(join(import.meta.dir, "..", ".."), path);
-    if (name === join("lib", "components", "SourceOnlyBadge.svelte")) return false;
+    if (name === join("lib", "components", "SourceOnlyMarker.svelte")) return false;
     return !name.endsWith(".test.ts");
   });
   const withTestId = offenders.filter((path) =>
-    readFileSync(path, "utf8").includes("source-only-badge"),
+    readFileSync(path, "utf8").includes("source-only-marker"),
   );
   expect(withTestId).toEqual([]);
 

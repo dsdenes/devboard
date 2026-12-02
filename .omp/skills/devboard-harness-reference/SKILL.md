@@ -481,9 +481,9 @@ the full viewport with no application max-width.
 ### Source-only marker
 
 A control that exists only while Devboard serves its own harness source checkout carries one
-shared marker: `data-testid="source-only-badge"`, the word `devboard`, the tooltip
+shared marker: `data-testid="source-only-marker"`, the word `devboard`, the tooltip
 `Only available when Devboard serves a harness source checkout`, the `.badge` primitive with no
-tone, and `SourceOnlyBadge.svelte` as its only implementation. It is a child of its region header
+tone, and `SourceOnlyMarker.svelte` as its only implementation. It is a child of its region header
 immediately after the title, and a trailing count or subtitle stays on the header's trailing edge.
 Discover's manual-testing target panel header carries it; an installed host renders no marker
 anywhere. Agent prompt sections never carry it: they are read-only in every host.

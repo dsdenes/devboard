@@ -196,7 +196,7 @@
   - `bun install --frozen-lockfile` — 206 packages;
   - `bun run check` — `0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS`;
   - `bun run build` — client bundle rebuilt and embedded into `crates/devboard/assets`;
-  - `bun run test:client client/lib/components/SourceOnlyBadge.test.ts` — 5 pass, 0 fail.
+  - `bun run test:client client/lib/components/SourceOnlyMarker.test.ts` — 5 pass, 0 fail.
 - Not run: no token, color, type, spacing, or radius value changed, so `design/tokens.json`, the
   OpenUI catalog, and Storybook stories are untouched; `designmd` research was not required because
   no design-system artifact was mutated.

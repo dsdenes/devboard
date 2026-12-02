@@ -6,7 +6,7 @@
   import CommandButton from "./CommandButton.svelte";
   import CommandNotice from "./CommandNotice.svelte";
   import Input from "./ui/input.svelte";
-  import SourceOnlyBadge from "./SourceOnlyBadge.svelte";
+  import SourceOnlyMarker from "./SourceOnlyMarker.svelte";
 
   interface Props {
     /**
@@ -90,7 +90,7 @@
   <div class="panel__header">
     <h2 class="panel__title">Discover scope</h2>
     {#if discover.remoteAvailable}
-      <SourceOnlyBadge />
+      <SourceOnlyMarker />
     {/if}
   </div>
   <div class="panel__body stack-sm">
