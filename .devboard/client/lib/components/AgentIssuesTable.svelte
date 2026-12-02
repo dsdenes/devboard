@@ -16,7 +16,7 @@
   let { issues, agentLabel, sync }: Props = $props();
 
   /** A local clock reading; the raw ISO value stays in the cell tooltip. */
-  function filedLabel(value: string): string {
+  function instantLabel(value: string): string {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
     return date.toLocaleString([], {
@@ -36,7 +36,7 @@
    * as a current table.
    */
   const read = $derived(sync.state === "ok");
-  const lastRead = $derived(sync.at === null ? "never" : filedLabel(sync.at));
+  const lastRead = $derived(sync.at === null ? "never" : instantLabel(sync.at));
   /** Why a read that is not fresh cannot prove its rows, in its own words. */
   const unreadTitle = $derived(
     sync.error !== null
@@ -135,7 +135,7 @@
               <td class="mono" data-testid="agent-issue-category">{row.category ?? "—"}</td>
               <td class="mono" title={row.createdAt}>
                 <time data-testid="agent-issue-filed" datetime={row.createdAt}>
-                  {filedLabel(row.createdAt)}
+                  {instantLabel(row.createdAt)}
                 </time>
               </td>
               <td>
