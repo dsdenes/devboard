@@ -20,7 +20,6 @@ use super::store::{
     complexity_directory, read_snapshots, snapshot_file, write_snapshot, ComplexityFrame,
     SnapshotSummary,
 };
-use crate::app::Conn;
 
 /// One minute is enough for a midnight rollover to land within a minute.
 pub const COMPLEXITY_CHECK_INTERVAL_MS: u64 = 60_000;
@@ -36,6 +35,9 @@ pub type Analyze = Arc<dyn Fn(OffsetDateTime) -> Result<ComplexitySnapshot, Stri
 
 /// Where a failed measurement or write is reported.
 pub type ReportError = Arc<dyn Fn(String) + Send + Sync>;
+
+/// Where a recorded day's `complexityState` event goes.
+pub type Broadcast = Arc<dyn Fn(Value) + Send + Sync>;
 
 /// The working files the analyzer measures: the harness source tree of the
 /// served repository when it ships one, otherwise the running harness package.
@@ -115,7 +117,7 @@ pub struct ComplexitySnapshots {
     report_error: ReportError,
     history: Mutex<ComplexityFrame>,
     pending: tokio::sync::Mutex<()>,
-    subscribers: Mutex<HashMap<u64, Conn>>,
+    broadcast: Mutex<Option<Broadcast>>,
     started: AtomicBool,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -134,7 +136,7 @@ impl ComplexitySnapshots {
             report_error: options.report_error,
             history: Mutex::new(history),
             pending: tokio::sync::Mutex::new(()),
-            subscribers: Mutex::new(HashMap::new()),
+            broadcast: Mutex::new(None),
             started: AtomicBool::new(false),
             task: Mutex::new(None),
         }
@@ -165,17 +167,11 @@ impl ComplexitySnapshots {
         json!({ "type": "complexityState", "state": self.state() })
     }
 
-    /// Registers one page that asked for the history.
-    pub fn subscribe(&self, conn: &Conn) {
-        if let Ok(mut subscribers) = self.subscribers.lock() {
-            subscribers.insert(conn.id(), conn.clone());
-        }
-    }
-
-    /// Drops one disconnected page.
-    pub fn unsubscribe(&self, id: u64) {
-        if let Ok(mut subscribers) = self.subscribers.lock() {
-            subscribers.remove(&id);
+    /// Routes a recorded day through the dashboard's broadcast; without a
+    /// sink the tick records the day and sends nothing.
+    pub fn set_broadcast(&self, broadcast: Broadcast) {
+        if let Ok(mut slot) = self.broadcast.lock() {
+            *slot = Some(broadcast);
         }
     }
 
@@ -260,24 +256,12 @@ impl ComplexitySnapshots {
     }
 
     async fn check_and_publish(&self) {
-        if self.check().await.is_some() {
-            self.publish();
-        }
-    }
-
-    /// Sends the current history to every page that asked for it.
-    fn publish(&self) {
-        let subscribers: Vec<Conn> = self
-            .subscribers
-            .lock()
-            .map(|subscribers| subscribers.values().cloned().collect())
-            .unwrap_or_default();
-        if subscribers.is_empty() {
+        if self.check().await.is_none() {
             return;
         }
-        let event = self.state_event();
-        for conn in subscribers {
-            conn.send(event.clone());
+        let sink = self.broadcast.lock().ok().and_then(|sink| sink.clone());
+        if let Some(sink) = sink {
+            sink(self.state_event());
         }
     }
 }

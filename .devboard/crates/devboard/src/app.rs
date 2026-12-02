@@ -688,6 +688,14 @@ impl App {
                 }
             }));
         }
+        {
+            let weak = Arc::downgrade(&app);
+            app.complexity.set_broadcast(Arc::new(move |event| {
+                if let Some(app) = weak.upgrade() {
+                    app.broadcast(event);
+                }
+            }));
+        }
         crate::goal_authoring::init(&app);
         crate::goal_run::init(&app);
         crate::flow_mode::init(&app);
@@ -903,10 +911,6 @@ impl App {
         crate::ask_mode::replay(&self.arc_self(), conn);
     }
 
-    pub async fn close(&self, conn: &Conn) {
-        self.complexity.unsubscribe(conn.id());
-    }
-
     /// Applies one client command.
     pub async fn command(&self, conn: &Conn, command: Command) {
         if let Err(error) = self.dispatch(conn, command).await {
@@ -979,7 +983,6 @@ impl App {
         }
         drop(incoming);
         self.unregister(id).await;
-        self.complexity.unsubscribe(id);
         frames
     }
 
@@ -1086,7 +1089,6 @@ impl App {
                 Ok(())
             }
             Command::GetComplexity => {
-                self.complexity.subscribe(conn);
                 conn.send(self.complexity.state_event());
                 Ok(())
             }
