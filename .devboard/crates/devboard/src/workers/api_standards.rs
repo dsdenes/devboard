@@ -247,7 +247,7 @@ pub fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-pub fn json_text(value: &Value) -> String {
+pub fn pretty_json_text(value: &Value) -> String {
     let mut text = serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".to_string());
     text.push('\n');
     text
@@ -753,7 +753,7 @@ pub fn quarantine(path: &Path) -> Option<PathBuf> {
 }
 
 pub fn write_state(path: &Path, state: &State) -> std::io::Result<()> {
-    write_atomic(path, &json_text(&state.to_json()))
+    write_atomic(path, &pretty_json_text(&state.to_json()))
 }
 
 pub fn read_settings(path: &Path) -> Option<Settings> {
@@ -779,7 +779,7 @@ pub fn parse_settings(text: &str) -> Option<Settings> {
 pub fn write_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
     write_atomic(
         path,
-        &json_text(&json!({
+        &pretty_json_text(&json!({
             "maxPerHour": settings.max_per_hour,
             "maxPending": settings.max_pending,
             "intervalMinutes": settings.interval_minutes,
@@ -2605,8 +2605,11 @@ pub fn write_cycle(
             {"path": options.input.skill.rules_path, "text": options.input.skill.rules_text},
         ],
     });
-    write_atomic(&input_path(directory), &json_text(&input))?;
-    write_atomic(&request_path(directory), &json_text(&request.to_json()))?;
+    write_atomic(&input_path(directory), &pretty_json_text(&input))?;
+    write_atomic(
+        &request_path(directory),
+        &pretty_json_text(&request.to_json()),
+    )?;
     Ok(request)
 }
 

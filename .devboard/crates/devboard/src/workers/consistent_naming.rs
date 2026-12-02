@@ -35,9 +35,9 @@ use crate::workers::startup::{inherited_notice, inherited_state_path, versioned_
 
 use super::api_standards::run_peer_until_idle;
 use super::api_standards::{
-    absolute, append_activity_line, default_connect, iso_from_millis, json_text, parse_iso_millis,
-    write_activity, write_atomic, Clock, ConnectFn, CycleHeartbeat, Peer, PeerCallbacks,
-    PeerOptions,
+    absolute, append_activity_line, default_connect, iso_from_millis, parse_iso_millis,
+    pretty_json_text, write_activity, write_atomic, Clock, ConnectFn, CycleHeartbeat, Peer,
+    PeerCallbacks, PeerOptions,
 };
 use super::dead_code::{pick_entry_point_for, read_draft_goal_headings};
 use super::mcp_optimizer::now_iso;
@@ -695,7 +695,7 @@ pub fn quarantine(path: &Path) -> Option<PathBuf> {
 }
 
 pub fn write_state(path: &Path, state: &State) -> std::io::Result<()> {
-    write_atomic(path, &json_text(&state.to_json()))
+    write_atomic(path, &pretty_json_text(&state.to_json()))
 }
 
 pub fn parse_settings(text: &str) -> Option<Settings> {
@@ -721,7 +721,7 @@ pub fn read_settings(path: &Path) -> Option<Settings> {
 pub fn write_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
     write_atomic(
         path,
-        &json_text(&json!({
+        &pretty_json_text(&json!({
             "maxPerHour": settings.max_per_hour,
             "maxPending": settings.max_pending,
             "intervalMinutes": settings.interval_minutes,
@@ -1958,8 +1958,11 @@ pub fn write_cycle(
         max_pending: options.max_pending,
         created_at: iso_from_millis(options.now_millis),
     };
-    write_atomic(&request_path(directory), &json_text(&request.to_json()))
-        .map_err(|error| error.to_string())?;
+    write_atomic(
+        &request_path(directory),
+        &pretty_json_text(&request.to_json()),
+    )
+    .map_err(|error| error.to_string())?;
     Ok(request)
 }
 
