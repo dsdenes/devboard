@@ -33,6 +33,13 @@ impl Transport {
 }
 
 impl Stub {
+    /// The session store beside the log. The original interview writes it and
+    /// a resumed process loads it.
+    pub(super) fn session_store_path(&self) -> Option<PathBuf> {
+        let log = self.log_path.as_ref()?;
+        Some(PathBuf::from(format!("{}.sessions", log.display())))
+    }
+
     /// Reads protocol lines until stdin closes; prompt turns run in order on
     /// one worker so a queued message answers in order.
     pub(super) fn serve(self: &Arc<Self>) {
@@ -67,6 +74,7 @@ impl Stub {
                 match method {
                     "initialize" => self.handle_initialize(id, &params),
                     "session/new" => self.handle_session_new(id),
+                    "session/load" => self.handle_session_load(id, &params),
                     "session/prompt" => {
                         let text = prompt_text(&params).unwrap_or_default();
                         if self.take_busy(id, &text) {
@@ -138,6 +146,59 @@ impl Stub {
             "jsonrpc": "2.0",
             "id": id,
             "result": { "sessionId": SESSION_ID },
+        }));
+    }
+
+    /// Loads the session the original interview opened. The goal directory
+    /// the session wrote is recorded beside the log, exactly as the agent's
+    /// own store remembers the conversation it is loading.
+    fn handle_session_load(&self, id: &Value, params: &Value) {
+        let session_id = params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let cwd = params.get("cwd").and_then(Value::as_str).unwrap_or("");
+        self.log(&format!("session-load {session_id} {cwd}"));
+        let refused_once = || {
+            if !self.resume_refuse_once {
+                return false;
+            }
+            let Some(log) = &self.log_path else {
+                return false;
+            };
+            let marker = PathBuf::from(format!("{}.resume-refused", log.display()));
+            if marker.exists() {
+                return false;
+            }
+            let _ = std::fs::write(&marker, format!("{session_id}\n"));
+            true
+        };
+        if !session_id.is_empty() {
+            let remaining = self.resume_refusals.load(Ordering::SeqCst);
+            let refuse = refused_once() || remaining > 0;
+            if remaining > 0 {
+                self.resume_refusals.fetch_sub(1, Ordering::SeqCst);
+            }
+            if refuse {
+                self.log(&format!("session-load-refused {session_id}"));
+                self.write_error(id, -32000, &format!("Session {session_id} was not found."));
+                return;
+            }
+        }
+        let Some(directory) = self.session_directory(&session_id) else {
+            self.log(&format!("session-load-missing {session_id}"));
+            self.write_error(id, -32000, &format!("Session {session_id} was not found."));
+            return;
+        };
+        *self
+            .resumed_goal_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(directory);
+        self.write_frame(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": { "sessionId": session_id },
         }));
     }
 

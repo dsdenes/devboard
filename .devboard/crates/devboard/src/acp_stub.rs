@@ -120,6 +120,13 @@ struct Stub {
     logged_exit: AtomicBool,
     ask_turns: AtomicU64,
     busy_remaining: AtomicU64,
+    /// The goal directory of the session this process loaded, so a resumed
+    /// answer writes the goal the original interview was writing.
+    resumed_goal_dir: std::sync::Mutex<Option<PathBuf>>,
+    /// How many `session/load` requests this process still refuses.
+    resume_refusals: AtomicU64,
+    /// Refuse the first load once across every process that shares the log.
+    resume_refuse_once: bool,
 }
 
 impl Stub {
@@ -131,6 +138,11 @@ impl Stub {
             .argument("busy-continuations")
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(0);
+        let resume_refusals = arguments
+            .argument("refuse-resume")
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        let resume_refuse_once = arguments.argument("refuse-resume") == Some("once");
         let stub = Self {
             cwd,
             arguments,
@@ -140,6 +152,9 @@ impl Stub {
             logged_exit: AtomicBool::new(false),
             ask_turns: AtomicU64::new(0),
             busy_remaining: AtomicU64::new(busy_remaining),
+            resumed_goal_dir: std::sync::Mutex::new(None),
+            resume_refusals: AtomicU64::new(resume_refusals),
+            resume_refuse_once,
         };
         if stub.arguments.contains("ask") {
             stub.log(&format!("ask-start {}", std::process::id()));
@@ -214,6 +229,11 @@ impl Stub {
         if self.arguments.contains("flow-goal") && first_line.starts_with("/flow-goal ") {
             self.log(&format!("prompt {first_line}"));
             return self.run_flow_goal(first_line["/flow-goal ".len()..].trim());
+        }
+        if self.arguments.contains("flow-goal") {
+            if let Some(directory) = self.resumed_goal_directory() {
+                return self.run_flow_goal_resumed(&directory, text.as_deref().unwrap_or(""));
+            }
         }
         if self.arguments.contains("flow-implement") && first_line.starts_with("/flow-implement ") {
             self.log(&format!("prompt {first_line}"));

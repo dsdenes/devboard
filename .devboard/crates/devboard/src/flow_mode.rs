@@ -486,7 +486,8 @@ fn blocker_id() -> String {
 // ---------------------------------------------------------------------------
 // In-memory controller state
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GoalCreationRestore {
     session: Option<Session>,
     persisted_goal: Option<String>,
@@ -502,6 +503,52 @@ struct GoalCreation {
     question: Option<FlowQuestion>,
     agent: Option<Arc<DetachedPeer>>,
     restore: GoalCreationRestore,
+    /// Why the interview could not resume its OMP session, if it could not.
+    error: Option<String>,
+    /// True while a resume owner is being started or awaited, so a second
+    /// retry can never start a second owner.
+    resuming: bool,
+}
+
+/// The durable restore record beside a goal interview's session. It names the
+/// session that held the goal before the interview opened and the exact goal
+/// bytes, so Cancel after a restart restores them byte for byte.
+const GOAL_INTERVIEW_FILE: &str = "goal-interview.json";
+
+fn goal_interview_path(directory: &Path) -> PathBuf {
+    directory.join(GOAL_INTERVIEW_FILE)
+}
+
+fn write_goal_interview(directory: &Path, restore: &GoalCreationRestore) {
+    let value = json!({"version": 1, "restore": restore});
+    if let Err(error) = write_json(&goal_interview_path(directory), &value) {
+        eprintln!("flow: could not write the goal interview record: {error}");
+    }
+}
+
+fn read_goal_interview(directory: &Path) -> Option<GoalCreationRestore> {
+    let value = read_json(&goal_interview_path(directory))?;
+    serde_json::from_value(value.get("restore")?.clone()).ok()
+}
+
+fn remove_goal_interview(directory: &Path) {
+    let _ = std::fs::remove_file(goal_interview_path(directory));
+}
+
+/// The activity a journal holds, with append entries folded into their line
+/// exactly as the live callback appends them.
+fn merged_activity(entries: Vec<crate::detached_run::DetachedRunActivity>) -> Vec<String> {
+    let mut activity: Vec<String> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if entry.append {
+            if let Some(last) = activity.last_mut() {
+                last.push_str(&entry.text);
+                continue;
+            }
+        }
+        activity.push(entry.text);
+    }
+    activity
 }
 
 struct Implementation {
@@ -837,6 +884,7 @@ pub fn handles(command: &Command) -> bool {
         Command::GetFlow
             | Command::CreateFlowGoal { .. }
             | Command::CancelFlowGoal
+            | Command::RetryFlowGoal
             | Command::StartFlowImplementation
             | Command::StopFlowImplementation
             | Command::RetryFlowPr
@@ -870,6 +918,7 @@ pub async fn handle(app: &Arc<App>, _conn: &Conn, command: &Command) -> bool {
         }
         Command::CreateFlowGoal { text } => mode.create_goal(text.clone()).await,
         Command::CancelFlowGoal => mode.cancel_goal(),
+        Command::RetryFlowGoal => mode.retry_goal_resume(),
         Command::StartFlowImplementation => mode.start_implementation().await,
         Command::StopFlowImplementation => mode.stop_implementation(),
         Command::RetryFlowPr => mode.retry_pr().await,
@@ -1194,6 +1243,7 @@ impl FlowMode {
                 "question": creation.question.as_ref()
                     .map(|question| serde_json::to_value(question).unwrap_or(Value::Null))
                     .unwrap_or(Value::Null),
+                "error": creation.error,
             })
         });
         let conversation_json = conversation.map(|conversation| {
@@ -1569,6 +1619,114 @@ impl FlowMode {
         }
     }
 
+    /// Restores the goal interview a stopped dashboard left behind: the same
+    /// question, activity, and restore record. A live owner is adopted; an
+    /// owner that is gone is resumed from its recorded OMP session, never
+    /// replaced by a fresh interview.
+    async fn restore_goal_interview(self: &Arc<Self>, session: &Session, directory: &Path) {
+        let run_directory = crate::detached_run::detached_run_directory(
+            &self.state_dir(),
+            &self.repo_dir(),
+            "flow-goal",
+            &session.id,
+        );
+        if crate::detached_run::detached_run_closed_path(&run_directory).exists() {
+            return;
+        }
+        let Some(state) = crate::detached_run::read_detached_run_state(&run_directory) else {
+            return;
+        };
+        let liveness = crate::detached_run::detached_run_liveness(&state);
+        let failed_resume = state.status == crate::detached_run::DetachedRunStatus::Failed
+            && state.session_id.is_some()
+            && state.question.is_some();
+        if state.status.terminal() && !liveness.live && !failed_resume {
+            return;
+        }
+        let question = state.question.as_ref().map(flow_question);
+        if question.is_none() && !liveness.live {
+            return;
+        }
+        let activity = merged_activity(crate::detached_run::read_detached_run_activity(
+            &run_directory,
+        ));
+        let restore = read_goal_interview(directory).unwrap_or_else(|| GoalCreationRestore {
+            session: Some(session.clone()),
+            persisted_goal: self.lock().persisted_goal.clone(),
+            goal_text: Some(session.goal.clone()),
+            session_created: false,
+        });
+        let token = next_token();
+        {
+            let mut inner = self.lock();
+            inner.goal_creation = Some(GoalCreation {
+                token,
+                activity: activity.clone(),
+                question: question.clone(),
+                agent: None,
+                restore,
+                error: None,
+                resuming: false,
+            });
+        }
+        self.broadcast(json!({"type": "flowGoalStarted"}));
+        for text in &activity {
+            self.broadcast(json!({"type": "flowActivity", "text": text}));
+        }
+        if let Some(question) = &question {
+            self.broadcast(json!({
+                "type": "flowQuestion",
+                "target": "goal",
+                "id": question.id,
+                "message": question.message,
+                "options": question.options,
+            }));
+        }
+        self.publish();
+        if liveness.live {
+            if let Some(creation) = self.lock().goal_creation.as_mut() {
+                if creation.token == token {
+                    creation.resuming = true;
+                }
+            }
+            let mode = Arc::clone(self);
+            tokio::spawn(async move {
+                mode.run_goal_attachment(token).await;
+            });
+            return;
+        }
+        let Some(session_id) = state.session_id else {
+            let message = "The goal interview cannot resume because its OMP session id was not \
+                           recorded. Cancel the interview and create the goal again.";
+            self.set_goal_failure(token, message);
+            return;
+        };
+        if failed_resume {
+            let detail = state
+                .error
+                .clone()
+                .unwrap_or_else(|| "the agent rejected the session".to_string());
+            let message = format!(
+                "The goal interview could not resume OMP session {session_id}: {detail} The \
+                 question and activity are kept; retry to continue this interview."
+            );
+            self.set_goal_failure(token, &message);
+            return;
+        }
+        {
+            let mut inner = self.lock();
+            if let Some(creation) = inner.goal_creation.as_mut() {
+                if creation.token == token {
+                    creation.resuming = true;
+                }
+            }
+        }
+        let mode = Arc::clone(self);
+        tokio::spawn(async move {
+            mode.run_goal_resume(token, session_id).await;
+        });
+    }
+
     async fn restore_sessions(self: &Arc<Self>) {
         let Some(root) = self.live_flow_root() else {
             return;
@@ -1707,6 +1865,9 @@ impl FlowMode {
             inner.persisted_goal = missing_goal;
         }
         self.persist();
+
+        self.restore_goal_interview(&session_snapshot, &directory)
+            .await;
 
         if adopted {
             let activity: Vec<String> = Vec::new();
@@ -1864,8 +2025,13 @@ impl FlowMode {
                 activity: Vec::new(),
                 question: None,
                 agent: None,
-                restore,
+                restore: restore.clone(),
+                error: None,
+                resuming: false,
             });
+        }
+        if let Some(directory) = self.session_dir() {
+            write_goal_interview(&directory, &restore);
         }
         self.broadcast(json!({"type": "flowGoalStarted"}));
         self.publish();
@@ -1937,6 +2103,14 @@ impl FlowMode {
         if let Some(agent) = &creation.agent {
             agent.close();
         }
+        if let Some(session) = current.as_ref() {
+            self.stop_goal_run(&session.id);
+        }
+        if let Some(root) = self.live_flow_root() {
+            if let Some(session) = current.as_ref() {
+                remove_goal_interview(&root.join(&session.id));
+            }
+        }
         self.restore_canceled_goal(&restore, current.as_ref());
         self.broadcast(json!({"type": "flowGoalStopped", "completed": false}));
         self.publish();
@@ -1998,36 +2172,16 @@ impl FlowMode {
         }
     }
 
-    async fn run_goal_creation(self: &Arc<Self>, token: u64) {
-        let Some(directory) = self.session_dir() else {
-            return;
-        };
-        // Drop the previous interview's goal first: only a file this turn
-        // writes may be accepted, never a draft an interrupted peer or an
-        // earlier interview left behind.
-        let goal_path = directory.join("goal.md");
-        let _ = std::fs::remove_file(&goal_path);
-
-        let environment = match self.peer_environment().await {
-            Ok(environment) => environment,
-            Err(message) => {
-                if self.goal_creation_current(token) {
-                    self.error(&message);
-                    self.finish_goal_creation(false);
-                }
-                return;
-            }
-        };
-        // A disposal during provider selection clears the interview; no peer
-        // may be constructed for an owner that is gone.
-        if !self.goal_creation_current(token) {
-            return;
-        }
-        let repo_dir = self.repo_dir();
-        let command = match self.agent_command() {
-            Some(command) => command,
-            None => return,
-        };
+    /// The activity, question, and stderr callbacks one goal interview's
+    /// peer publishes through, shared by a fresh, attached, or resumed owner.
+    fn goal_callbacks(
+        self: &Arc<Self>,
+        token: u64,
+    ) -> (
+        crate::detached_run::ActivityCallback,
+        crate::detached_run::QuestionCallback,
+        crate::detached_run::StderrCallback,
+    ) {
         let mode = Arc::clone(self);
         let on_activity: crate::detached_run::ActivityCallback =
             Arc::new(move |activity: crate::acp::AcpActivity| {
@@ -2090,63 +2244,322 @@ impl FlowMode {
                 app.shared.journal.write("acp-stderr", &text, None);
             }
         });
-        let skip_activity = self
+        (on_activity, on_question, on_stderr)
+    }
+
+    /// The peer options one goal interview owner starts, attaches, or resumes
+    /// with. The run key is the Flow session id, so a stale interview can
+    /// never be restored into another session.
+    async fn goal_options(
+        self: &Arc<Self>,
+        token: u64,
+        skip_activity: usize,
+    ) -> Result<DetachedPeerOptions, String> {
+        let environment = self.peer_environment().await?;
+        let command = self.agent_command().ok_or_else(|| {
+            "The goal interview cannot start because no agent command is configured.".to_string()
+        })?;
+        let session = self
             .lock()
-            .goal_creation
-            .as_ref()
-            .filter(|creation| creation.token == token)
-            .map(|creation| creation.activity.len())
-            .unwrap_or(0);
+            .session
+            .clone()
+            .ok_or_else(|| "No Flow session exists.".to_string())?;
+        let repo_dir = self.repo_dir();
+        let (activity, question, stderr) = self.goal_callbacks(token);
         let mut options = DetachedPeerOptions::new(
             repo_dir.clone(),
             self.state_dir(),
             "flow-goal",
-            "goal",
+            session.id,
             self.instance(),
             command,
             repo_dir.to_string_lossy().into_owned(),
         )
         .env(environment)
         .skip_activity(skip_activity)
-        .activity(on_activity)
-        .question(on_question)
-        .stderr(on_stderr);
+        .activity(activity)
+        .question(question)
+        .stderr(stderr);
         options.harness_version = self.harness_version();
-        let agent = DetachedPeer::new(options);
-        {
-            let mut inner = self.lock();
-            match inner.goal_creation.as_mut() {
-                Some(creation) if creation.token == token => {
-                    creation.agent = Some(Arc::clone(&agent));
-                }
-                _ => {
-                    drop(inner);
-                    agent.close();
-                    return;
-                }
+        Ok(options)
+    }
+
+    fn claim_goal_agent(&self, token: u64, agent: &Arc<DetachedPeer>) -> bool {
+        let mut inner = self.lock();
+        match inner.goal_creation.as_mut() {
+            Some(creation) if creation.token == token => {
+                creation.agent = Some(Arc::clone(agent));
+                creation.resuming = false;
+                true
             }
+            _ => false,
+        }
+    }
+
+    fn goal_current_activity(self: &Arc<Self>, token: u64) -> usize {
+        self.lock()
+            .goal_creation
+            .as_ref()
+            .filter(|creation| creation.token == token)
+            .map(|creation| creation.activity.len())
+            .unwrap_or(0)
+    }
+
+    async fn run_goal_creation(self: &Arc<Self>, token: u64) {
+        let Some(directory) = self.session_dir() else {
+            return;
+        };
+        // Drop the previous interview's goal first: only a file this turn
+        // writes may be accepted, never a draft an interrupted peer or an
+        // earlier interview left behind.
+        let goal_path = directory.join("goal.md");
+        let _ = std::fs::remove_file(&goal_path);
+
+        let options = match self
+            .goal_options(token, self.goal_current_activity(token))
+            .await
+        {
+            Ok(options) => options,
+            Err(message) => {
+                if self.goal_creation_current(token) {
+                    self.error(&message);
+                    self.finish_goal_creation(false);
+                }
+                return;
+            }
+        };
+        // A disposal during provider selection clears the interview; no peer
+        // may be constructed for an owner that is gone.
+        if !self.goal_creation_current(token) {
+            return;
+        }
+        let agent = DetachedPeer::new(options);
+        if !self.claim_goal_agent(token, &agent) {
+            agent.close();
+            return;
         }
 
         // The interview runs until the agent finishes, fails, or the operator
         // cancels it; no wall-clock limit ends it.
         let prompt = format!("/flow-goal {}", directory.display());
         let outcome = agent.run(&prompt).await;
+        self.settle_goal_outcome(token, outcome);
+    }
+
+    /// Reattaches to the live owner a replacement found, keeping its journal
+    /// and its pending question instead of starting a second interview.
+    async fn run_goal_attachment(self: &Arc<Self>, token: u64) {
+        let skip = self.goal_current_activity(token);
+        let mut options = match self.goal_options(token, skip).await {
+            Ok(options) => options,
+            Err(message) => {
+                self.goal_failure(token, &message);
+                return;
+            }
+        };
+        options.attach_only = true;
+        let agent = DetachedPeer::new(options);
+        if !self.claim_goal_agent(token, &agent) {
+            agent.close();
+            return;
+        }
+        let outcome = agent.run("").await;
+        self.settle_goal_outcome(token, outcome);
+    }
+
+    /// Resumes the interview's own OMP session once its owner is gone. The
+    /// run keeps its question and journal; only the peer is new.
+    async fn run_goal_resume(self: &Arc<Self>, token: u64, session_id: String) {
+        let skip = self.goal_current_activity(token);
+        let options = match self.goal_options(token, skip).await {
+            Ok(options) => options,
+            Err(message) => {
+                self.goal_resume_failure(token, &session_id, &message);
+                return;
+            }
+        };
+        let agent = DetachedPeer::new(options);
+        if !self.claim_goal_agent(token, &agent) {
+            agent.close();
+            return;
+        }
+        let outcome = agent.resume_loaded(&session_id).await;
         if !self.goal_creation_current(token) {
             return;
         }
         match outcome {
             Ok(DetachedRunOutcome::Completed) => self.finish_goal_creation(true),
-            Ok(DetachedRunOutcome::Preserved) => {}
-            Ok(DetachedRunOutcome::Attached)
-            | Ok(DetachedRunOutcome::Stopped)
-            | Ok(DetachedRunOutcome::Cancelled) => {
+            Ok(DetachedRunOutcome::Preserved) | Ok(DetachedRunOutcome::Attached) => {}
+            Ok(DetachedRunOutcome::Stopped) | Ok(DetachedRunOutcome::Cancelled) => {
+                self.finish_goal_creation(false);
+            }
+            Err(error) => self.goal_resume_failure(token, &session_id, &error),
+        }
+    }
+
+    fn settle_goal_outcome(
+        self: &Arc<Self>,
+        token: u64,
+        outcome: Result<DetachedRunOutcome, String>,
+    ) {
+        if !self.goal_creation_current(token) {
+            return;
+        }
+        match outcome {
+            Ok(DetachedRunOutcome::Completed) => self.finish_goal_creation(true),
+            Ok(DetachedRunOutcome::Preserved) | Ok(DetachedRunOutcome::Attached) => {}
+            Ok(DetachedRunOutcome::Stopped) | Ok(DetachedRunOutcome::Cancelled) => {
                 self.finish_goal_creation(false);
             }
             Err(error) => {
-                self.error(&error);
-                self.finish_goal_creation(false);
+                let session = self
+                    .lock()
+                    .session
+                    .as_ref()
+                    .map(|session| session.id.clone());
+                match session.and_then(|id| {
+                    crate::detached_run::read_detached_run_state(
+                        &crate::detached_run::detached_run_directory(
+                            &self.state_dir(),
+                            &self.repo_dir(),
+                            "flow-goal",
+                            &id,
+                        ),
+                    )
+                    .and_then(|state| state.session_id)
+                }) {
+                    Some(session_id) => self.goal_resume_failure(token, &session_id, &error),
+                    None => self.goal_failure(token, &error),
+                }
             }
         }
+    }
+
+    fn goal_failure(self: &Arc<Self>, token: u64, error: &str) {
+        let message = format!(
+            "The goal interview was interrupted: {error} Retry to resume it; the question and \
+             activity are kept."
+        );
+        self.set_goal_failure(token, &message);
+    }
+
+    fn goal_resume_failure(self: &Arc<Self>, token: u64, session_id: &str, error: &str) {
+        let message = format!(
+            "The goal interview could not resume OMP session {session_id}: {error} The question \
+             and activity are kept; retry to continue this interview."
+        );
+        self.set_goal_failure(token, &message);
+    }
+
+    fn set_goal_failure(self: &Arc<Self>, token: u64, message: &str) {
+        let accepted = {
+            let mut inner = self.lock();
+            match inner.goal_creation.as_mut() {
+                Some(creation) if creation.token == token => {
+                    creation.error = Some(message.to_string());
+                    creation.resuming = false;
+                    if let Some(agent) = creation.agent.take() {
+                        agent.detach();
+                    }
+                    true
+                }
+                _ => false,
+            }
+        };
+        if accepted {
+            self.broadcast(json!({"type": "flowError", "message": message}));
+            self.publish();
+        }
+    }
+
+    /// Retries a failed resume with the session id the run recorded. It never
+    /// opens a new session and never starts a second owner.
+    fn retry_goal_resume(self: &Arc<Self>) {
+        let session = self
+            .lock()
+            .session
+            .as_ref()
+            .map(|session| session.id.clone());
+        let Some(session) = session else {
+            self.error("No Flow session exists.");
+            return;
+        };
+        let state = crate::detached_run::read_detached_run_state(
+            &crate::detached_run::detached_run_directory(
+                &self.state_dir(),
+                &self.repo_dir(),
+                "flow-goal",
+                &session,
+            ),
+        );
+        let Some(session_id) = state.and_then(|state| state.session_id) else {
+            let message = "The goal interview cannot resume because its OMP session id was not \
+                           recorded. Cancel the interview and create the goal again.";
+            {
+                let mut inner = self.lock();
+                match inner.goal_creation.as_mut() {
+                    Some(creation) => {
+                        creation.error = Some(message.to_string());
+                        creation.resuming = false;
+                    }
+                    None => {
+                        drop(inner);
+                        self.error("No Flow goal interview is active.");
+                        return;
+                    }
+                }
+            }
+            self.broadcast(json!({"type": "flowError", "message": message}));
+            self.publish();
+            return;
+        };
+        let token = {
+            let mut inner = self.lock();
+            let Some(creation) = inner.goal_creation.as_mut() else {
+                drop(inner);
+                self.error("No Flow goal interview is active.");
+                return;
+            };
+            if creation.resuming {
+                drop(inner);
+                self.error("The goal interview is already resuming its OMP session.");
+                return;
+            }
+            if creation.agent.as_ref().is_some_and(|agent| !agent.closed()) {
+                drop(inner);
+                self.error("The goal interview is already attached to a live owner.");
+                return;
+            }
+            creation.resuming = true;
+            creation.error = None;
+            creation.token
+        };
+        self.publish();
+        let mode = Arc::clone(self);
+        tokio::spawn(async move {
+            mode.run_goal_resume(token, session_id).await;
+        });
+    }
+
+    /// Ends the run a canceled interview owned, so no later restore revives it.
+    fn stop_goal_run(&self, session_id: &str) {
+        let directory = crate::detached_run::detached_run_directory(
+            &self.state_dir(),
+            &self.repo_dir(),
+            "flow-goal",
+            session_id,
+        );
+        if !directory.exists() {
+            return;
+        }
+        let _ = std::fs::write(
+            crate::detached_run::detached_run_closed_path(&directory),
+            format!("{}\n", crate::providers::now_millis()),
+        );
+        crate::detached_run::write_detached_run_command(
+            &crate::detached_run::detached_run_control_directory(&directory),
+            &crate::detached_run::DetachedRunCommand::Stop,
+        );
     }
 
     fn goal_creation_current(&self, token: u64) -> bool {
@@ -2173,6 +2586,7 @@ impl FlowMode {
         let Some(root) = self.live_flow_root() else {
             return;
         };
+        remove_goal_interview(&root.join(&session.id));
         let goal_path = root.join(&session.id).join("goal.md");
         let text = if read_file {
             read_text(&goal_path)
@@ -4873,43 +5287,54 @@ impl FlowMode {
         }
 
         if target.as_ref().and_then(Value::as_str) == Some("goal") {
-            let (question, agent, token) = {
-                let inner = self.lock();
-                match inner.goal_creation.as_ref() {
-                    Some(creation) => (
-                        creation.question.clone(),
-                        creation.agent.clone(),
-                        creation.token,
-                    ),
-                    None => (None, None, 0),
+            // A restored interview publishes its question before its
+            // attachment or resume owner has been created. The answer waits
+            // for that owner instead of refusing the operator's answer.
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                let (question, agent, token, waiting) = {
+                    let inner = self.lock();
+                    match inner.goal_creation.as_ref() {
+                        Some(creation) => (
+                            creation.question.clone(),
+                            creation.agent.clone(),
+                            creation.token,
+                            creation.resuming,
+                        ),
+                        None => (None, None, 0, false),
+                    }
+                };
+                let Some(question) = question else {
+                    self.error("No pending Flow goal question with that id.");
+                    return;
+                };
+                if question.id.as_key() != wanted {
+                    self.error("No pending Flow goal question with that id.");
+                    return;
                 }
-            };
-            let Some(question) = question else {
-                self.error("No pending Flow goal question with that id.");
-                return;
-            };
-            if question.id.as_key() != wanted {
-                self.error("No pending Flow goal question with that id.");
+                let Some(agent) = agent else {
+                    if waiting && tokio::time::Instant::now() < deadline {
+                        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                        continue;
+                    }
+                    self.error("No pending Flow goal question with that id.");
+                    return;
+                };
+                if !agent.answer(&question.id, &value) {
+                    self.error("No pending Flow goal question with that id.");
+                    return;
+                }
+                let mut inner = self.lock();
+                if let Some(creation) = inner.goal_creation.as_mut().filter(|c| c.token == token) {
+                    creation.question = None;
+                }
+                drop(inner);
+                // The answered question is the confirming frame the client
+                // reads: its snapshot no longer carries that goal question, so
+                // the operator's draft leaves only once the server took it.
+                self.publish();
                 return;
             }
-            let Some(agent) = agent else {
-                self.error("No pending Flow goal question with that id.");
-                return;
-            };
-            if !agent.answer(&question.id, &value) {
-                self.error("No pending Flow goal question with that id.");
-                return;
-            }
-            let mut inner = self.lock();
-            if let Some(creation) = inner.goal_creation.as_mut().filter(|c| c.token == token) {
-                creation.question = None;
-            }
-            drop(inner);
-            // The answered question is the confirming frame the client reads:
-            // its snapshot no longer carries that goal question, so the
-            // operator's draft leaves only once the server took the answer.
-            self.publish();
-            return;
         }
 
         let (session_question, agent, session_id, token) = {

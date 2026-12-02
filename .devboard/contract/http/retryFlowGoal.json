@@ -1,0 +1,15 @@
+{
+  "name": "retryFlowGoal",
+  "method": "POST",
+  "path": "/flows/goal-resumes",
+  "status": 201,
+  "body": {
+    "frames": [
+      {
+        "type": "flowError",
+        "message": "No Flow session exists.",
+        "command": "retryFlowGoal"
+      }
+    ]
+  }
+}
