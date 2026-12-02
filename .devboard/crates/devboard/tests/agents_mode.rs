@@ -2064,7 +2064,7 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     );
     // Each `--help` mention rejects the bash forms as arguments; the prompt
     // never renders a shell flag or a `--help` probe for those names.
-    assert_eq!(served.matches("--help").count(), 2, "{served}");
+    assert_eq!(served.matches("--help").count(), 3, "{served}");
     assert!(
         served.contains(
             "`--help`, `--state`,\n  `--limit`, `2>&1`, `| head`, and `| jq` are never valid on it"
@@ -2105,6 +2105,14 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     assert!(
         served.contains(
             "call `mcp_optimizer_proposal_skip` once with the family key and one reason sentence\n  that names the concrete blocking fact: the filing room or cap number, or the number of the\n  open issue that owns this family"
+        ),
+        "{served}"
+    );
+    // A zero-room turn skips first: no repository read, open-issue read, or
+    // probe costs a call it cannot use, and filing room restores the reads.
+    assert!(
+        served.contains(
+            "- When `filingRoom` is 0, make no repository read, no `issues_list`, `issue_get`, or\n  `journal_search` call, and no `--help` probe first: your first and only call for this\n  family is `mcp_optimizer_proposal_skip` with the family key and a reason that names the\n  zero `filingRoom` and the cap that produced it. The open-issue reads are required only\n  when `filingRoom` is greater than zero."
         ),
         "{served}"
     );
