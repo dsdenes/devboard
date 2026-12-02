@@ -7,7 +7,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 // registers above, so they load after registration.
 const { cleanup, render, waitFor } = await import("@testing-library/svelte");
 const { default: GoalWorkspace } = await import("./GoalWorkspace.svelte");
-const { goal } = await import("../goal.svelte");
+const { goal, goalSkills } = await import("../goal.svelte");
 
 /** The console tab that holds the lifecycle panel and its stage track. */
 const OVERVIEW = {
@@ -51,14 +51,14 @@ beforeEach(() => {
   goal.goalReady = true;
   goal.creationActive = false;
   goal.revisionActive = false;
-  goal.skillsPrepActive = false;
+  goalSkills.skillsPrepActive = false;
   goal.runFile = null;
   goal.runTitle = null;
   goal.runState = "idle";
   goal.manualRunActive = false;
   goal.lifecycle = { stage: "goal", pass: 1, work: null, paused: false };
   goal.lifecycleSeen = false;
-  goal.skills = [];
+  goalSkills.skills = [];
 });
 
 afterEach(() => cleanup());

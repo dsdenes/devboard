@@ -17,7 +17,7 @@
   import { DEVBOARD_SIDEBAR } from "../devboard.svelte";
   import { discover } from "../discover.svelte";
   import { flow } from "../flow.svelte";
-  import { goal } from "../goal.svelte";
+  import { goal, goalSkills } from "../goal.svelte";
   import { goalDrafts } from "../goal-drafts.svelte";
   import { issues } from "../issues.svelte";
   import { queueCounts, queueSummary } from "../issues-queue";
@@ -291,12 +291,12 @@
           aria-current={isActive("skills")}
           data-command="goal.skills.open"
           data-testid="goal-skills-open"
-          data-run-state={goal.skillsPrepActive ? "running" : "idle"}
+          data-run-state={goalSkills.skillsPrepActive ? "running" : "idle"}
           onclick={() => open("goal", "skills", "skills", "skills", "Skills")}
         >
           <span class="sidebar-item__label">Skills</span>
-          <span class="sidebar-item__meta">{goal.preparedSkills.length}</span>
-          {#if goal.skillsPrepActive}
+          <span class="sidebar-item__meta">{goalSkills.preparedSkills.length}</span>
+          {#if goalSkills.skillsPrepActive}
             <span class="badge" data-tone={runStateTone("running")} data-testid="run-state-badge">
               running
             </span>

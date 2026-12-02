@@ -7,6 +7,7 @@ import {
   DEVBOARD_TAB,
 } from "./devboard.svelte";
 import type { GoalStore } from "./goal.svelte";
+import type { GoalSkillsStore } from "./goal-skills.svelte";
 import type { FlowStore } from "./flow.svelte";
 import type { DiscoverStore } from "./discover.svelte";
 import type { IssuesStore } from "./issues.svelte";
@@ -34,6 +35,7 @@ export interface CommandDef {
 
 export interface CommandContext {
   goal: GoalStore;
+  goalSkills: GoalSkillsStore;
   flow: FlowStore;
   discover: DiscoverStore;
   issues: IssuesStore;
@@ -70,7 +72,8 @@ function tabId(kind: string, resourceId: string): string {
 
 /** Every palette entry; buttons use the same ids through `data-command`. */
 export function buildCommands(ctx: CommandContext): CommandDef[] {
-  const { goal, flow, discover, issues, goalDrafts, layout, connection, notifications } = ctx;
+  const { goal, goalSkills, flow, discover, issues, goalDrafts, layout, connection, notifications } =
+    ctx;
   const commands: CommandDef[] = [];
 
   const add = (command: CommandDef): void => {
@@ -426,8 +429,9 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     id: "goal.skills.prepare",
     title: "Prepare skills",
     group: "Goal",
-    disabled: () => disabledWhen(goal.prepareDisabled, "A goal and an idle session are required."),
-    run: () => goal.prepareSkills(),
+    disabled: () =>
+      disabledWhen(goalSkills.prepareDisabled, "A goal and an idle session are required."),
+    run: () => goalSkills.prepare(),
   });
   add({
     id: "goal.adr.start-next",
@@ -522,7 +526,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
       run: () => goal.startRecord(record),
     });
   }
-  for (const skill of goal.skills) {
+  for (const skill of goalSkills.skills) {
     add({
       id: `goal.skill.open.${skill.name}`,
       title: `Show skill ${skill.name}`,

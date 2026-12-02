@@ -8,7 +8,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 const { cleanup, fireEvent, render } = await import("@testing-library/svelte");
 const { default: GoalWorkspace } = await import("./GoalWorkspace.svelte");
 const { connection } = await import("../connection.svelte");
-const { goal } = await import("../goal.svelte");
+const { goal, goalSkills } = await import("../goal.svelte");
 
 /** The pending record whose page carries the Start control. */
 const RECORD = {
@@ -83,9 +83,9 @@ beforeEach(() => {
   goal.goalReady = false;
   goal.creationActive = false;
   goal.revisionActive = false;
-  goal.skillsPrepActive = false;
+  goalSkills.skillsPrepActive = false;
   goal.revisionRequest = "";
-  goal.skills = [];
+  goalSkills.skills = [];
   goal.resetting = false;
   goal.resetStatus = null;
   goal.resetArmed = false;
@@ -324,7 +324,7 @@ test("a refused Prepare skills again settles at once on the Skills page", async 
   jest.useFakeTimers();
   try {
     goal.goalReady = true;
-    goal.skills = [
+    goalSkills.skills = [
       { name: "fixture-conventions", description: "Fixture.", family: "prepare", state: "generated" },
     ];
     idleLifecycle();

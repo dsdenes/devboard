@@ -6,7 +6,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/svelte");
 const { default: GoalWorkspace } = await import("./GoalWorkspace.svelte");
 const { connection } = await import("../connection.svelte");
-const { goal } = await import("../goal.svelte");
+const { goal, goalSkills } = await import("../goal.svelte");
 
 const OVERVIEW = {
   id: "overview",
@@ -60,11 +60,11 @@ beforeEach(() => {
   goal.goalReady = true;
   goal.creationActive = false;
   goal.revisionActive = false;
-  goal.skillsPrepActive = false;
+  goalSkills.skillsPrepActive = false;
   goal.maxLanes = 4;
   goal.maxLanesError = null;
   goal.maxLanesRevision = 0;
-  goal.skills = [];
+  goalSkills.skills = [];
   goal.resetting = false;
   goal.resetStatus = null;
 });

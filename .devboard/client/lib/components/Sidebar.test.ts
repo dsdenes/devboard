@@ -19,7 +19,7 @@ const { tick } = await import("svelte");
 const { default: Sidebar } = await import("./Sidebar.svelte");
 const { layout } = await import("../layout.svelte");
 const { discover } = await import("../discover.svelte");
-const { goal } = await import("../goal.svelte");
+const { goal, goalSkills } = await import("../goal.svelte");
 const { goalDrafts } = await import("../goal-drafts.svelte");
 const { issues } = await import("../issues.svelte");
 const { flow } = await import("../flow.svelte");
@@ -134,10 +134,10 @@ function resetStores(): void {
   goal.runTitle = null;
   goal.manualRunActive = false;
   goal.question = null;
-  goal.skillsPrepActive = false;
+  goalSkills.skillsPrepActive = false;
   goal.lifecycle = { stage: "goal", pass: 1, work: null, paused: false };
   goal.lifecycleSeen = false;
-  goal.skills = [];
+  goalSkills.skills = [];
   goal.lanes = [];
   issues.snapshot = null;
   issues.agentActivity = {};
@@ -702,8 +702,8 @@ test("the Goal lane tablist keeps one roving tab stop and answers arrow, Home, a
 });
 
 test("the Goal entries read only the Goal store", async () => {
-  goal.skills = [{ name: "fixture-conventions", description: "Fixture.", state: "generated" }];
-  goal.skillsPrepActive = true;
+  goalSkills.skills = [{ name: "fixture-conventions", description: "Fixture.", state: "generated" }];
+  goalSkills.skillsPrepActive = true;
   layout.mode = "goal";
   mount();
   await tick();
@@ -718,7 +718,7 @@ test("the Goal entries read only the Goal store", async () => {
     "answer",
   );
   goal.question = null;
-  goal.skillsPrepActive = false;
+  goalSkills.skillsPrepActive = false;
   goal.runState = "active";
   goal.runFile = "0003-dense-tables.md";
   goal.runTitle = "Dense tables";

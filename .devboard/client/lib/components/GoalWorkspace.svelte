@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createCommandBusy } from "../command-busy.svelte";
   import { connection } from "../connection.svelte";
-  import { goal } from "../goal.svelte";
+  import { goal, goalSkills } from "../goal.svelte";
   import { layout } from "../layout.svelte";
   import SquareTerminal from "lucide-svelte/icons/square-terminal";
   import Trash2 from "lucide-svelte/icons/trash-2";
@@ -108,7 +108,7 @@
     tab?.kind === "adr" ? (goal.records.find((entry) => entry.file === tab?.resourceId) ?? null) : null,
   );
   const skillRecord = $derived(
-    tab?.kind === "skill" ? (goal.skills.find((entry) => entry.name === tab?.resourceId) ?? null) : null,
+    tab?.kind === "skill" ? (goalSkills.skills.find((entry) => entry.name === tab?.resourceId) ?? null) : null,
   );
   const skillDocument = $derived(
     skillRecord?.content === undefined ? "" : renderSkillDocument(skillRecord.content),
@@ -144,7 +144,7 @@
       ? "Creating the goal"
       : goal.revisionActive
         ? "Revising the goal"
-        : goal.skillsPrepActive
+        : goalSkills.skillsPrepActive
           ? "Preparing skills"
           : goal.running
             ? `Manual run: ${goal.runTitle ?? "ADR"}`
@@ -473,7 +473,7 @@
               Revising the goal with your guidance.
             </p>
           {/if}
-          {#if goal.skillsPrepActive}
+          {#if goalSkills.skillsPrepActive}
             <p class="message" data-testid="skills-preparation-active" data-severity="notice" role="status">
               Preparing skills from the goal.
             </p>
@@ -642,25 +642,25 @@
           {/if}
         {/snippet}
         {#snippet actions()}
-          {#if goal.preparedSkills.length > 0}
+          {#if goalSkills.preparedSkills.length > 0}
             <Button
               variant="outline"
               data-command="goal.skills.open"
               data-testid="show-skills"
               onclick={openSkills}
             >
-              Show skills ({goal.preparedSkills.length})
+              Show skills ({goalSkills.preparedSkills.length})
             </Button>
           {:else}
             <CommandButton
               variant="outline"
               label="Prepare skills"
-              evidence={() => goal.skillsPrepActive}
+              evidence={() => goalSkills.skillsPrepActive}
               refusal={() => connection.refusalRevision("prepareSkills")}
-              command={() => goal.prepareSkills()}
+              command={() => goalSkills.prepare()}
               data-command="goal.skills.prepare"
               data-testid="prepare-skills"
-              disabled={goal.prepareDisabled}
+              disabled={goalSkills.prepareDisabled}
             >
               Prepare skills
             </CommandButton>
@@ -719,9 +719,9 @@
     <div class="goal-page goal-page--fill">
       <PageHeader title="Skills" testid="skills-header">
         {#snippet meta()}
-          {#if goal.contradictions.length > 0}
+          {#if goalSkills.contradictions.length > 0}
             <span class="badge" data-tone="error">
-              {goal.contradictions.length} contradiction{goal.contradictions.length === 1 ? "" : "s"}
+              {goalSkills.contradictions.length} contradiction{goalSkills.contradictions.length === 1 ? "" : "s"}
             </span>
           {/if}
         {/snippet}
@@ -729,12 +729,12 @@
           <CommandButton
             variant="secondary"
             label="Prepare skills again"
-            evidence={() => goal.skillsPrepActive}
+            evidence={() => goalSkills.skillsPrepActive}
             refusal={() => connection.refusalRevision("prepareSkills")}
-            command={() => goal.prepareSkills()}
+            command={() => goalSkills.prepare()}
             data-command="goal.skills.prepare"
             data-testid="prepare-skills-overlay"
-            disabled={goal.prepareDisabled}
+            disabled={goalSkills.prepareDisabled}
           >
             Prepare skills again
           </CommandButton>
@@ -752,12 +752,12 @@
       <section class="panel goal-skills" data-testid="skills-overlay">
         <div class="panel__header">
           <h2 class="panel__title">
-            Prepared skills <span class="mono" data-testid="skills-count">{goal.preparedSkills.length}</span>
+            Prepared skills <span class="mono" data-testid="skills-count">{goalSkills.preparedSkills.length}</span>
           </h2>
           <span class="muted">Read by implementing agents</span>
         </div>
         <div class="panel__body stack-sm">
-          {#if goal.skills.length === 0}
+          {#if goalSkills.skills.length === 0}
             <p class="empty" style="padding: 0;">
               No skills prepared yet. Prepare them from the saved goal before starting implementation.
             </p>
@@ -771,7 +771,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each goal.skills as skill (skill.name)}
+                {#each goalSkills.skills as skill (skill.name)}
                   <tr
                     class="skill-table__row"
                     data-testid="skill"
@@ -804,7 +804,7 @@
                           data-name={skill.name}
                           aria-label={`Delete ${skill.name}`}
                           title={`Delete ${skill.name} from .omp/skills/`}
-                          disabled={goal.skillDeleteDisabled}
+                          disabled={goalSkills.skillDeleteDisabled}
                           onclick={() => (deleteTarget = skill.name)}
                         >
                           <Trash2 size={14} aria-hidden="true" />
@@ -817,9 +817,9 @@
             </table>
           {/if}
 
-          {#if goal.contradictions.length > 0}
+          {#if goalSkills.contradictions.length > 0}
             <ul class="history-list goal-contradictions" data-testid="skills-contradictions">
-              {#each goal.contradictions as contradiction}
+              {#each goalSkills.contradictions as contradiction}
                 <li class="message" data-severity="warning">
                   <strong>{contradiction.skills[0]}</strong> and
                   <strong>{contradiction.skills[1]}</strong> state opposite policies:
@@ -1182,10 +1182,10 @@
   testid="delete-skill-confirmation"
   confirmCommand="goal.skills.delete.confirm"
   cancelCommand="goal.skills.delete.cancel"
-  evidence={() => goal.skills}
+  evidence={() => goalSkills.skills}
   refusal={() => connection.refusalRevision("deleteSkill")}
   onconfirm={() => {
-    if (deleteTarget !== null) goal.deleteSkill(deleteTarget);
+    if (deleteTarget !== null) goalSkills.delete(deleteTarget);
     deleteTarget = null;
   }}
   oncancel={() => (deleteTarget = null)}

@@ -1,4 +1,5 @@
 import { connection } from "./connection.svelte";
+import { GoalSkillsStore } from "./goal-skills.svelte";
 import type {
   AdrRecord,
   Lane,
@@ -9,8 +10,6 @@ import type {
   RunAction,
   RunQuestion,
   RunQuestionOption,
-  SkillContradiction,
-  SkillSummary,
 } from "./types";
 
 type Message = Record<string, unknown>;
@@ -53,32 +52,6 @@ function isQuestion(value: unknown): value is RunQuestion {
     typeof value.message === "string" &&
     Array.isArray(value.options) &&
     value.options.every(isOption)
-  );
-}
-
-function isSkill(value: unknown): value is SkillSummary {
-  return (
-    isObject(value) &&
-    typeof value.name === "string" &&
-    typeof value.description === "string" &&
-    (value.family === undefined || value.family === "prepare" || value.family === "discover") &&
-    (value.state === undefined ||
-      value.state === "generated" ||
-      value.state === "edited" ||
-      value.state === "missing") &&
-    (value.content === undefined || typeof value.content === "string")
-  );
-}
-
-function isContradiction(value: unknown): value is SkillContradiction {
-  return (
-    isObject(value) &&
-    Array.isArray(value.skills) &&
-    value.skills.length === 2 &&
-    value.skills.every((name) => typeof name === "string") &&
-    Array.isArray(value.directives) &&
-    value.directives.length === 2 &&
-    value.directives.every((directive) => typeof directive === "string")
   );
 }
 
@@ -145,7 +118,6 @@ export class GoalStore {
   revisionActive = $state(false);
   /** Guidance typed for the next revision; one revision consumes the draft. */
   revisionRequest = $state("");
-  skillsPrepActive = $state(false);
 
   runFile = $state<string | null>(null);
   runTitle = $state<string | null>(null);
@@ -182,12 +154,20 @@ export class GoalStore {
   openEpics = $state(0);
   runningLanes = $state(0);
 
-  skills = $state<SkillSummary[]>([]);
-  contradictions = $state<SkillContradiction[]>([]);
+  /** The installed-skill subsystem: its rows, contradictions, and preparation. */
+  readonly skillsStore: GoalSkillsStore;
 
   resetArmed = $state(false);
   resetting = $state(false);
   resetStatus = $state<string | null>(null);
+
+  constructor() {
+    this.skillsStore = new GoalSkillsStore({
+      controlsDisabled: () => this.controlsDisabled,
+      goalReady: () => this.goalReady,
+      resetting: () => this.resetting,
+    });
+  }
 
   /**
    * Clears the operation flags before a reconnect's state requests are sent.
@@ -203,7 +183,7 @@ export class GoalStore {
   resetActiveOperations(): void {
     this.creationActive = false;
     this.revisionActive = false;
-    this.skillsPrepActive = false;
+    this.skillsStore.resetActiveOperations();
     this.resetting = false;
     this.runFile = null;
     this.runTitle = null;
@@ -259,7 +239,7 @@ export class GoalStore {
       this.lifecycleActive ||
       this.revisionActive ||
       this.creationActive ||
-      this.skillsPrepActive
+      this.skillsStore.skillsPrepActive
     );
   }
 
@@ -267,7 +247,7 @@ export class GoalStore {
     return (
       this.creationActive ||
       this.revisionActive ||
-      this.skillsPrepActive ||
+      this.skillsStore.skillsPrepActive ||
       this.manualRunActive ||
       (!this.lifecycleActive && this.running)
     );
@@ -276,7 +256,9 @@ export class GoalStore {
   get runStartTitle(): string | undefined {
     if (this.creationActive) return "Goal creation is active. Wait for it to finish.";
     if (this.revisionActive) return "The goal is being revised. Wait for it to finish.";
-    if (this.skillsPrepActive) return "Skills are being prepared. Wait for it to finish.";
+    if (this.skillsStore.skillsPrepActive) {
+      return "Skills are being prepared. Wait for it to finish.";
+    }
     if (this.manualRunActive || (!this.lifecycleActive && this.running)) {
       return "A run is active. Interrupt it before starting another.";
     }
@@ -287,46 +269,40 @@ export class GoalStore {
   get revisionDisabled(): boolean {
     return (
       this.creationActive ||
-      this.skillsPrepActive ||
+      this.skillsStore.skillsPrepActive ||
       this.manualRunActive ||
       (this.lifecycleActive ? !this.lifecycle.paused : this.running)
     );
   }
 
-  /**
-   * The rows whose `SKILL.md` is installed. A Discover row the manifest names
-   * while its file is absent carries `state: "missing"` and empty content, so
-   * it is a placeholder; it stays listed but never counts as prepared. An older
-   * server sends neither field for a skill it has on disk.
-   */
-  get preparedSkills(): SkillSummary[] {
-    return this.skills.filter((skill) => skill.state !== "missing");
-  }
-
-  get skillsPrepared(): boolean {
-    return this.preparedSkills.length > 0;
-  }
-
-  get prepareDisabled(): boolean {
-    return this.controlsDisabled || !this.goalReady;
+  /** The preparation flag lives in the installed-skill store. */
+  get skillsPrepActive(): boolean {
+    return this.skillsStore.skillsPrepActive;
   }
 
   get lifecycleButtonDisabled(): boolean {
     if (!connection.open) return true;
     if (this.lifecycleActive) {
-      return this.resetting || this.creationActive || this.revisionActive || this.skillsPrepActive;
+      return (
+        this.resetting ||
+        this.creationActive ||
+        this.revisionActive ||
+        this.skillsStore.skillsPrepActive
+      );
     }
     return (
       this.resetting ||
       this.controlsDisabled ||
       !this.goalReady ||
-      !this.skillsPrepared
+      !this.skillsStore.skillsPrepared
     );
   }
 
   get startLifecycleTitle(): string | undefined {
     if (!this.goalReady) return "Save a non-empty goal before starting the lifecycle.";
-    if (!this.skillsPrepared) return "Prepare skills before starting the lifecycle.";
+    if (!this.skillsStore.skillsPrepared) {
+      return "Prepare skills before starting the lifecycle.";
+    }
     return undefined;
   }
 
@@ -341,7 +317,12 @@ export class GoalStore {
   }
 
   get activityActive(): boolean {
-    return this.running || this.creationActive || this.revisionActive || this.skillsPrepActive;
+    return (
+      this.running ||
+      this.creationActive ||
+      this.revisionActive ||
+      this.skillsStore.skillsPrepActive
+    );
   }
 
   get currentAction(): string {
@@ -381,19 +362,6 @@ export class GoalStore {
   reviseGoal(): void {
     const request = this.revisionRequest.trim();
     connection.send(request.length > 0 ? { type: "reviseGoal", request } : { type: "reviseGoal" });
-  }
-
-  prepareSkills(): void {
-    connection.send({ type: "prepareSkills" });
-  }
-
-  get skillDeleteDisabled(): boolean {
-    return !connection.open || this.controlsDisabled || this.resetting;
-  }
-
-  deleteSkill(name: string): void {
-    if (this.skillDeleteDisabled) return;
-    connection.send({ type: "deleteSkill", name });
   }
 
   start(target?: string): void {
@@ -716,37 +684,20 @@ export class GoalStore {
       return;
     }
 
-    if (type === "skillsState") {
-      if (
-        !this.skillsPrepActive &&
-        Array.isArray(message.skills) &&
-        message.skills.every(isSkill) &&
-        Array.isArray(message.contradictions) &&
-        message.contradictions.every(isContradiction)
-      ) {
-        this.skills = message.skills;
-        this.contradictions = message.contradictions;
-      }
-      return;
-    }
-    if (type === "skillsPreparationStarted") {
-      this.skillsPrepActive = true;
-      this.activity = [];
-      this.applySnapshotQuestion(message.question);
-      return;
-    }
-    if (type === "skillsPreparationStopped") {
-      this.skillsPrepActive = false;
-      this.dropQuestion();
-      if (
-        message.completed === true &&
-        Array.isArray(message.skills) &&
-        message.skills.every(isSkill)
-      ) {
-        this.skills = message.skills;
-        this.contradictions = Array.isArray(message.contradictions)
-          ? message.contradictions.filter(isContradiction)
-          : [];
+    if (
+      type === "skillsState" ||
+      type === "skillsPreparationStarted" ||
+      type === "skillsPreparationStopped"
+    ) {
+      // The installed-skill store owns the rows, contradictions, and the
+      // preparation flag. A preparation still drives this store's activity
+      // panel and question, because it is one operation among the runs.
+      const effect = this.skillsStore.handleFrame(message);
+      if (effect === "started") {
+        this.activity = [];
+        this.applySnapshotQuestion(message.question);
+      } else if (effect === "stopped") {
+        this.dropQuestion();
       }
       return;
     }
@@ -920,3 +871,4 @@ export class GoalStore {
 }
 
 export const goal = new GoalStore();
+export const goalSkills = goal.skillsStore;

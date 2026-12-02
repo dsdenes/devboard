@@ -17,7 +17,7 @@ const { cleanup, render } = await import("@testing-library/svelte");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: AdrTable } = await import("./AdrTable.svelte");
 // The store reaches the connection module, so it loads after the DOM globals exist.
-const { goal } = await import("../goal.svelte");
+const { goal, goalSkills } = await import("../goal.svelte");
 
 afterEach(() => cleanup());
 
@@ -28,14 +28,14 @@ beforeEach(() => {
   goal.goalReady = true;
   goal.creationActive = false;
   goal.revisionActive = false;
-  goal.skillsPrepActive = false;
+  goalSkills.skillsPrepActive = false;
   goal.runFile = null;
   goal.runTitle = null;
   goal.runState = "idle";
   goal.manualRunActive = false;
   goal.lifecycle = { stage: "goal", pass: 1, work: null, paused: false };
   goal.lifecycleSeen = false;
-  goal.skills = [];
+  goalSkills.skills = [];
 });
 
 const record = {

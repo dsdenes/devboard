@@ -95,7 +95,7 @@ test("a reconnect clears a reset that ended while the page was away", () => {
     store.resetStatus = "Reset committed as abc1234.";
     expect(store.resetting).toBe(true);
     expect(store.resetDisabled).toBe(true);
-    expect(store.skillDeleteDisabled).toBe(true);
+    expect(store.skillsStore.skillDeleteDisabled).toBe(true);
 
     // The reset finished during the outage: its stop frame reached no page,
     // and the replay sends the started frame only for a reset still running,
@@ -103,7 +103,7 @@ test("a reconnect clears a reset that ended while the page was away", () => {
     store.resetActiveOperations();
     expect(store.resetting).toBe(false);
     expect(store.resetDisabled).toBe(false);
-    expect(store.skillDeleteDisabled).toBe(false);
+    expect(store.skillsStore.skillDeleteDisabled).toBe(false);
     expect(store.resetStatus).toBe("Reset committed as abc1234.");
 
     // A reset that is still live replays its started frame in that same

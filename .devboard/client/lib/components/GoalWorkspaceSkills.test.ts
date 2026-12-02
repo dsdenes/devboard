@@ -7,7 +7,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 // registers above, so they load after registration.
 const { cleanup, render } = await import("@testing-library/svelte");
 const { default: GoalWorkspace } = await import("./GoalWorkspace.svelte");
-const { goal } = await import("../goal.svelte");
+const { goal, goalSkills } = await import("../goal.svelte");
 import type { SkillContradiction } from "../types";
 
 /** One reported (skill pair, directive pair) contradiction. */
@@ -49,18 +49,18 @@ const INSTALLED = {
 
 afterEach(() => {
   cleanup();
-  goal.skills = [];
-  goal.contradictions = [];
-  goal.skillsPrepActive = false;
+  goalSkills.skills = [];
+  goalSkills.contradictions = [];
+  goalSkills.skillsPrepActive = false;
   goal.goalReady = false;
 });
 
 test("a Discover placeholder leaves the document page on Prepare skills", () => {
   goal.goalReady = true;
-  goal.skills = [PLACEHOLDER];
+  goalSkills.skills = [PLACEHOLDER];
   const view = mount("goal-document");
 
-  expect(goal.skillsPrepared).toBe(false);
+  expect(goalSkills.skillsPrepared).toBe(false);
   expect(goal.startLifecycleTitle).toBe("Prepare skills before starting the lifecycle.");
   expect(view.queryByTestId("show-skills")).toBeNull();
   expect(view.getByTestId("prepare-skills").textContent?.trim()).toBe("Prepare skills");
@@ -68,16 +68,16 @@ test("a Discover placeholder leaves the document page on Prepare skills", () => 
 
 test("one installed skill replaces Prepare skills with its count", () => {
   goal.goalReady = true;
-  goal.skills = [INSTALLED];
+  goalSkills.skills = [INSTALLED];
   const view = mount("goal-document");
 
-  expect(goal.skillsPrepared).toBe(true);
+  expect(goalSkills.skillsPrepared).toBe(true);
   expect(goal.startLifecycleTitle).toBeUndefined();
   expect(view.getByTestId("show-skills").textContent?.trim()).toBe("Show skills (1)");
 });
 
 test("the Skills page counts installed rows and still lists the placeholder", () => {
-  goal.skills = [PLACEHOLDER, INSTALLED];
+  goalSkills.skills = [PLACEHOLDER, INSTALLED];
   const view = mount("skills");
 
   expect(view.getByTestId("skills-count").textContent?.trim()).toBe("1");
@@ -85,8 +85,8 @@ test("the Skills page counts installed rows and still lists the placeholder", ()
 });
 
 test("two contradictions sharing one skill pair render two rows", () => {
-  goal.skills = [INSTALLED];
-  goal.contradictions = [
+  goalSkills.skills = [INSTALLED];
+  goalSkills.contradictions = [
     contradiction(["alpha", "beta"], ["use tabs", "use spaces"]),
     contradiction(["alpha", "beta"], ["commit often", "commit once"]),
   ];
@@ -99,8 +99,8 @@ test("two contradictions sharing one skill pair render two rows", () => {
 });
 
 test("contradictions with distinct skill pairs render in frame order", () => {
-  goal.skills = [INSTALLED];
-  goal.contradictions = [
+  goalSkills.skills = [INSTALLED];
+  goalSkills.contradictions = [
     contradiction(["alpha", "beta"], ["use tabs", "use spaces"]),
     contradiction(["gamma", "delta"], ["log freely", "log never"]),
   ];

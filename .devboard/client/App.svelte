@@ -25,7 +25,7 @@
   import { devboardSkills } from "./lib/devboard-skills.svelte";
   import { discover } from "./lib/discover.svelte";
   import { flow } from "./lib/flow.svelte";
-  import { goal } from "./lib/goal.svelte";
+  import { goal, goalSkills } from "./lib/goal.svelte";
   import { draftsPageWasOpen, goalDrafts } from "./lib/goal-drafts.svelte";
   import { issues } from "./lib/issues.svelte";
   import { agents } from "./lib/agents.svelte";
@@ -253,6 +253,7 @@
 
   const commandsContext = {
     goal,
+    goalSkills,
     flow,
     discover,
     issues,

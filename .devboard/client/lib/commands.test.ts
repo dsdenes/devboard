@@ -12,7 +12,6 @@ const context = {
   goal: {
     goalReady: false,
     revisionDisabled: false,
-    prepareDisabled: false,
     next: null,
     runStartDisabled: false,
     lifecycleActive: false,
@@ -23,8 +22,11 @@ const context = {
     resetArmed: false,
     question: null,
     records: [],
-    skills: [],
     lanes: [],
+  },
+  goalSkills: {
+    prepareDisabled: false,
+    skills: [],
   },
   flow: {
     goal: "",
@@ -166,6 +168,7 @@ function recordingContext(effect: () => void): CommandContext {
   return {
     ...context,
     goal: store({ ...context.goal }),
+    goalSkills: store({ ...context.goalSkills }),
     flow: store({ ...context.flow }),
     discover: store({ ...context.discover }),
     issues: store({ ...context.issues }),
