@@ -26,7 +26,12 @@ use crate::forge::{
     gitea_git_anonymous_environment, gitea_git_credential, gitea_git_environment,
     GiteaGitCredential,
 };
-use crate::publish::{MANIFEST_CHECKSUM_ASSET, RELEASE_INSTALLERS, RELEASE_TARGETS};
+use crate::publish::highest_version;
+pub use crate::publish::{
+    commit_level, compare_versions, is_merge_commit, lowest_version, next_release_version,
+    read_commits, release_level, CommitRecord, ReleaseLevel, MANIFEST_CHECKSUM_ASSET,
+    RELEASE_INSTALLERS, RELEASE_TARGETS,
+};
 use crate::release::MANIFEST_ASSET;
 
 use super::WorkerInvocation;
@@ -1770,7 +1775,7 @@ pub fn check_release_train(repo_dir: &Path, options: ReleaseTrainGateOptions) ->
         Ok(tags) => tags,
         Err(failure) => return failure,
     };
-    let newest = highest_release_version(tags.iter().map(|tag| tag.version.as_str()));
+    let newest = highest_version(tags.iter().map(|tag| tag.version.as_str()));
     let previous =
         newest.and_then(|version| tags.iter().find(|tag| tag.version == version).cloned());
     let range = match &previous {
@@ -1793,13 +1798,10 @@ pub fn check_release_train(repo_dir: &Path, options: ReleaseTrainGateOptions) ->
             range,
         };
     }
-    let version = match next_release_version(
+    let version = next_release_version(
         previous.as_ref().map(|tag| tag.version.as_str()),
         release_level(&commits),
-    ) {
-        Ok(version) => version,
-        Err(detail) => return ReleaseTrainGate::Error { detail },
-    };
+    );
     ReleaseTrainGate::Unreleased {
         target,
         previous,
@@ -1816,229 +1818,6 @@ fn describe_commit(commit: &CommitRecord) -> ReleaseTrainCommit {
         subject: commit.subject.clone(),
         merge: is_merge_commit(commit),
     }
-}
-
-/* ------------------------------------------------------------------------ */
-/* Commits and release versions                                              */
-/* ------------------------------------------------------------------------ */
-
-const BASELINE_VERSION: &str = "1.0.0";
-const RECORD_SEPARATOR: char = '\u{1e}';
-const FIELD_SEPARATOR: char = '\u{1f}';
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommitRecord {
-    pub sha: String,
-    pub subject: String,
-    pub body: String,
-    pub parents: Vec<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReleaseLevel {
-    Major,
-    Minor,
-    Patch,
-}
-
-fn subject_regex() -> &'static regex::Regex {
-    static PATTERN: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"^([A-Za-z]+)(?:\(([^)]*)\))?(!)?: ([\s\S]*)$")
-            .expect("a conventional subject pattern")
-    });
-    &PATTERN
-}
-
-fn breaking_regex() -> &'static regex::Regex {
-    static PATTERN: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"(?m)^BREAKING[ -]CHANGE:").expect("a breaking footer pattern")
-    });
-    &PATTERN
-}
-
-/// True for a merge commit. Git records two parents for a real merge; a
-/// synthetic merge keeps only one parent, so Git's generated `Merge …` subject
-/// is recognized too.
-pub fn is_merge_commit(commit: &CommitRecord) -> bool {
-    commit.parents.len() >= 2 || commit.subject.starts_with("Merge ")
-}
-
-/// The bump one commit contributes; none for a merge commit.
-pub fn commit_level(commit: &CommitRecord) -> Option<ReleaseLevel> {
-    if is_merge_commit(commit) {
-        return None;
-    }
-    let captures = subject_regex().captures(&commit.subject);
-    let breaking = captures
-        .as_ref()
-        .and_then(|captures| captures.get(3))
-        .is_some();
-    let kind = captures
-        .as_ref()
-        .and_then(|captures| captures.get(1))
-        .map(|entry| entry.as_str())
-        .unwrap_or("");
-    if breaking || breaking_regex().is_match(&commit.body) {
-        return Some(ReleaseLevel::Major);
-    }
-    if kind == "feat" {
-        Some(ReleaseLevel::Minor)
-    } else {
-        Some(ReleaseLevel::Patch)
-    }
-}
-
-/// The highest bump among the commits; none when there is no non-merge commit.
-pub fn release_level(commits: &[CommitRecord]) -> Option<ReleaseLevel> {
-    let mut level: Option<ReleaseLevel> = None;
-    for commit in commits {
-        match commit_level(commit) {
-            Some(ReleaseLevel::Major) => return Some(ReleaseLevel::Major),
-            Some(ReleaseLevel::Minor) => level = Some(ReleaseLevel::Minor),
-            Some(ReleaseLevel::Patch) if level.is_none() => level = Some(ReleaseLevel::Patch),
-            _ => {}
-        }
-    }
-    level
-}
-
-fn parse_version(value: &str) -> Option<[i64; 3]> {
-    let parts: Vec<&str> = value.split('.').collect();
-    if parts.len() != 3 {
-        return None;
-    }
-    let mut parsed = [0i64; 3];
-    for (index, part) in parts.iter().enumerate() {
-        if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        parsed[index] = part.parse().ok()?;
-    }
-    Some(parsed)
-}
-
-pub fn compare_release_versions(left: &str, right: &str) -> Option<i32> {
-    let left = parse_version(left)?;
-    let right = parse_version(right)?;
-    for index in 0..3 {
-        if left[index] != right[index] {
-            return Some(if left[index] > right[index] { 1 } else { -1 });
-        }
-    }
-    Some(0)
-}
-
-/// The highest release version among published tags; malformed tags are
-/// ignored.
-pub fn highest_release_version<'a>(versions: impl Iterator<Item = &'a str>) -> Option<String> {
-    let mut highest: Option<String> = None;
-    for version in versions {
-        if parse_version(version).is_none() {
-            continue;
-        }
-        if highest
-            .as_deref()
-            .map(|current| compare_release_versions(version, current).unwrap_or(0) > 0)
-            .unwrap_or(true)
-        {
-            highest = Some(version.to_string());
-        }
-    }
-    highest
-}
-
-/// The earliest release version among tags that contain a commit; malformed
-/// tags are ignored.
-pub fn lowest_release_version<'a>(versions: impl Iterator<Item = &'a str>) -> Option<String> {
-    let mut lowest: Option<String> = None;
-    for version in versions {
-        if parse_version(version).is_none() {
-            continue;
-        }
-        if lowest
-            .as_deref()
-            .map(|current| compare_release_versions(version, current).unwrap_or(0) < 0)
-            .unwrap_or(true)
-        {
-            lowest = Some(version.to_string());
-        }
-    }
-    lowest
-}
-
-/// The next release version: the 1.0.0 baseline first, then the bump.
-pub fn next_release_version(
-    previous: Option<&str>,
-    level: Option<ReleaseLevel>,
-) -> Result<String, String> {
-    let Some(previous) = previous else {
-        return Ok(BASELINE_VERSION.to_string());
-    };
-    let parsed =
-        parse_version(previous).ok_or_else(|| format!("unreadable release version: {previous}"))?;
-    let order = compare_release_versions(previous, BASELINE_VERSION)
-        .ok_or_else(|| format!("unreadable release version: {previous}"))?;
-    if order < 0 {
-        return Ok(BASELINE_VERSION.to_string());
-    }
-    match level {
-        None => Ok(previous.to_string()),
-        Some(ReleaseLevel::Major) => Ok(format!("{}.0.0", parsed[0] + 1)),
-        Some(ReleaseLevel::Minor) => Ok(format!("{}.{}.0", parsed[0], parsed[1] + 1)),
-        Some(ReleaseLevel::Patch) => Ok(format!("{}.{}.{}", parsed[0], parsed[1], parsed[2] + 1)),
-    }
-}
-
-fn parse_commit_records(text: &str) -> Vec<CommitRecord> {
-    let mut records = Vec::new();
-    for chunk in text.split(RECORD_SEPARATOR) {
-        let record = chunk.trim_start_matches('\n');
-        if record.trim().is_empty() {
-            continue;
-        }
-        let fields: Vec<&str> = record.split(FIELD_SEPARATOR).collect();
-        let sha = fields.first().copied().unwrap_or("");
-        let parents = fields.get(1).copied().unwrap_or("");
-        let subject = fields.get(2).copied().unwrap_or("");
-        let body = fields.get(3).copied().unwrap_or("");
-        records.push(CommitRecord {
-            sha: sha.to_string(),
-            subject: subject.to_string(),
-            body: body.to_string(),
-            parents: parents
-                .split_whitespace()
-                .filter(|parent| !parent.is_empty())
-                .map(str::to_string)
-                .collect(),
-        });
-    }
-    records
-}
-
-/// Every commit reachable from `range`, merges included.
-pub fn read_commits(repo_dir: &Path, range: &str) -> Result<Vec<CommitRecord>, String> {
-    let format = "%H\u{1f}%P\u{1f}%s\u{1f}%b\u{1e}";
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(repo_dir)
-        .arg("log")
-        .arg(format!("--format={format}"))
-        .arg(range)
-        .arg("--")
-        .output()
-        .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let reason = if stderr.is_empty() {
-            format!("exit {}", output.status.code().unwrap_or(1))
-        } else {
-            stderr
-        };
-        return Err(format!("could not read the commits of {range}: {reason}"));
-    }
-    Ok(parse_commit_records(&String::from_utf8_lossy(
-        &output.stdout,
-    )))
 }
 
 fn git_stdout(repo_dir: &Path, args: &[&str]) -> Option<String> {
@@ -2078,7 +1857,7 @@ pub fn release_version_at(repo_dir: &Path, sha: &str) -> Option<String> {
                 .map(|entry| entry.as_str())
         })
         .collect();
-    highest_release_version(versions.into_iter())
+    highest_version(versions)
 }
 
 /* ------------------------------------------------------------------------ */
@@ -2301,7 +2080,7 @@ pub async fn verify_shipped(options: ReleaseVerificationOptions) -> ReleaseVerif
         })
         .collect();
     let version = release_version_at(&options.repo_dir, &options.target)
-        .or_else(|| lowest_release_version(versions.into_iter()));
+        .or_else(|| lowest_version(versions));
     let Some(version) = version else {
         return version_failed(
             ReleaseVerificationPhase::Tag,

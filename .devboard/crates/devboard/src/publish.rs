@@ -702,6 +702,25 @@ pub fn highest_version<'a>(versions: impl IntoIterator<Item = &'a str>) -> Optio
     highest
 }
 
+/// The lowest valid release version among the candidates.
+pub fn lowest_version<'a>(versions: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut lowest: Option<String> = None;
+    for version in versions {
+        if compare_versions(version, version).is_none() {
+            continue;
+        }
+        let replace = lowest
+            .as_deref()
+            .and_then(|current| compare_versions(version, current))
+            .map(|order| order < 0)
+            .unwrap_or(true);
+        if replace {
+            lowest = Some(version.to_string());
+        }
+    }
+    lowest
+}
+
 /// The next release: the 1.0.0 baseline first, then the bump.
 pub fn next_release_version(previous: Option<&str>, level: Option<ReleaseLevel>) -> String {
     let Some(previous) = previous else {
@@ -742,7 +761,10 @@ fn previous_release_version(repo_dir: &Path, head: &str) -> Option<String> {
 }
 
 /// Every commit of `range`, read with its body and parents.
-fn read_commits(repo_dir: &Path, range: &str) -> std::result::Result<Vec<CommitRecord>, String> {
+pub fn read_commits(
+    repo_dir: &Path,
+    range: &str,
+) -> std::result::Result<Vec<CommitRecord>, String> {
     const FORMAT: &str = "%H\u{1f}%P\u{1f}%s\u{1f}%b\u{1e}";
     let output = std::process::Command::new("git")
         .arg("-C")
