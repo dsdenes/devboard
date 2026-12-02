@@ -25,7 +25,7 @@
 //! On macOS there is no cgroup: the cap and admission control still run, and
 //! the slice is a no-op.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -2088,6 +2088,26 @@ pub fn checkout_build_name(cwd: &Path) -> String {
     }
 }
 
+/// The configured build root read from `state_dir`, or `None` when every
+/// build stays in its checkout's own `target/`.
+///
+/// The saved value wins over `DEVBOARD_BUILD_DIR`, and a relative path is
+/// dropped rather than handed to cargo, which would resolve it against each
+/// child's directory. A process that starts builds without owning a governor —
+/// `devboard publish` and `devboard release-suite` — reads the operator's
+/// setting through this instead of [`Governor::build_directory`].
+pub fn build_root(state_dir: &Path, environment: &HashMap<String, String>) -> Option<PathBuf> {
+    let saved = read_saved_settings(&state_dir.join(RESOURCES_DIRECTORY))
+        .ok()
+        .flatten();
+    match saved.as_ref().and_then(|saved| saved.build_dir.as_deref()) {
+        Some(value) => normalize_build_dir(value),
+        None => environment
+            .get("DEVBOARD_BUILD_DIR")
+            .and_then(|value| normalize_build_dir(value)),
+    }
+}
+
 /// The `CARGO_TARGET_DIR` one child running in `cwd` gets, or `None` when the
 /// operator kept every build in its checkout's own `target/`.
 ///
@@ -2980,6 +3000,27 @@ Pages purgeable:                           250.\n";
             &SavedSettings::from_value(&json!({"buildDir": " /srv/shared "})).expect("a path"),
         );
         assert_eq!(effective.build_dir, Some(PathBuf::from("/srv/shared")));
+    }
+
+    #[test]
+    fn a_build_root_reads_the_saved_setting_and_the_environment_default() {
+        let directory = scratch("build-root");
+        assert_eq!(build_root(&directory, &HashMap::new()), None);
+        let environment =
+            HashMap::from([("DEVBOARD_BUILD_DIR".to_string(), "/env/shared".to_string())]);
+        assert_eq!(
+            build_root(&directory, &environment),
+            Some(PathBuf::from("/env/shared"))
+        );
+        // A saved path wins over the environment default, and a relative one
+        // is dropped rather than handed to cargo.
+        write_settings(&directory, r#"{"buildDir": "/saved/shared"}"#);
+        assert_eq!(
+            build_root(&directory, &environment),
+            Some(PathBuf::from("/saved/shared"))
+        );
+        write_settings(&directory, r#"{"buildDir": "relative/shared"}"#);
+        assert_eq!(build_root(&directory, &environment), None);
     }
 
     #[test]

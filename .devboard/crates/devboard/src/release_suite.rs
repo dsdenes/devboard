@@ -826,10 +826,38 @@ pub struct CommandAttempts<'a> {
 /// extracted source tree, so a relative suite directory — `devboard publish
 /// --repo .` hands one in — would name a directory that does not exist there.
 fn attempt_temp_directory(dir: &Path) -> PathBuf {
-    let root = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
-    root.join("target")
+    absolute_dir(dir)
+        .join("target")
         .join("tmp")
         .join(format!("release-suite-{}", std::process::id()))
+}
+
+/// One suite directory as an absolute path.
+///
+/// `rustc` resolves a relative `TMPDIR` against the crate directory it
+/// compiles, and `cargo` resolves a relative `CARGO_TARGET_DIR` against each
+/// child it starts, so the suite hands both only as absolute paths.
+fn absolute_dir(dir: &Path) -> PathBuf {
+    std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
+/// The state directory one suite resolves the build root from: the one the
+/// harness exported, or the harness directory's own `.tmp` when a caller
+/// started the suite by hand.
+fn attempt_state_directory(dir: &Path, environment: &HashMap<String, String>) -> PathBuf {
+    if let Some(value) = environment
+        .get("STATE_DIR")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    {
+        return PathBuf::from(value);
+    }
+    let root = absolute_dir(dir);
+    if root.file_name().is_some_and(|name| name == ".devboard") {
+        root.join(".tmp")
+    } else {
+        root.join(".devboard").join(".tmp")
+    }
 }
 
 impl SuiteAttempts for CommandAttempts<'_> {
@@ -875,13 +903,21 @@ impl SuiteAttempts for CommandAttempts<'_> {
             environment.insert(key.to_string(), temp_value.clone());
         }
         // The suite builds its own worktree, so it takes that checkout's
-        // directory rather than whatever the caller's environment carried.
-        if let Some(directory) = crate::resources::build_target_dir(self.dir) {
-            environment.insert(
-                crate::resources::BUILD_DIR_ENV.to_string(),
-                directory.to_string_lossy().into_owned(),
-            );
-        }
+        // directory rather than whatever the caller's environment carried: two
+        // checkouts never share a cargo lock or each other's fingerprints. A
+        // shared directory can hand this tree a test binary another checkout
+        // built, and with it a test this commit does not carry. The build root
+        // is read from the state directory the harness exported, the same one
+        // the build lane uses, so a suite that owns no governor resolves the
+        // operator's setting exactly as the dashboard that started it did.
+        let state_dir = attempt_state_directory(self.dir, self.environment);
+        let target = crate::resources::build_root(&state_dir, self.environment)
+            .map(|root| root.join(crate::resources::checkout_build_name(self.dir)))
+            .unwrap_or_else(|| absolute_dir(self.dir).join("target"));
+        environment.insert(
+            crate::resources::BUILD_DIR_ENV.to_string(),
+            target.to_string_lossy().into_owned(),
+        );
         let lane = BuildLane::for_checkout(self.dir, self.environment);
         let mut invocation = CommandInvocation {
             program: "cargo".to_string(),
@@ -1755,6 +1791,139 @@ Caused by:
         }
         assert!(!temp.exists(), "the run removes its temporary directory");
         let _ = std::fs::remove_dir_all(&workspace);
+    }
+
+    /// The target directory one recorded suite invocation exported.
+    fn recorded_target(invocations: &Arc<Mutex<Vec<CommandInvocation>>>) -> Vec<String> {
+        invocations
+            .lock()
+            .expect("recorded invocations")
+            .iter()
+            .map(|invocation| {
+                invocation
+                    .env
+                    .get(crate::resources::BUILD_DIR_ENV)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "the suite exports {} for its own build",
+                            crate::resources::BUILD_DIR_ENV
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    /// Records one passing whole-suite attempt over `dir` with `environment`.
+    async fn record_suite_attempt(dir: PathBuf, environment: &[(&str, &str)]) -> Vec<String> {
+        let invocations: Arc<Mutex<Vec<CommandInvocation>>> = Arc::new(Mutex::new(Vec::new()));
+        let mut options = ReleaseSuiteOptions::new(dir);
+        options.environment.remove("STATE_DIR");
+        options.environment.remove("DEVBOARD_BUILD_DIR");
+        options.environment.remove(crate::resources::BUILD_DIR_ENV);
+        for (key, value) in environment {
+            options
+                .environment
+                .insert(key.to_string(), value.to_string());
+        }
+        options.runner = Some(Arc::new(RecordingRunner {
+            outcome: CommandOutcome {
+                code: 0,
+                stdout: "running 1 test\ntest passes ... ok\n".to_string(),
+                stderr: "     Running unittests src/lib.rs (target/debug/deps/fixture-abc)\n"
+                    .to_string(),
+            },
+            invocations: invocations.clone(),
+        }));
+        options.file_issues = false;
+        let report = run_suite(options).await.expect("a suite report");
+        assert_eq!(report.code, 0);
+        recorded_target(&invocations)
+    }
+
+    #[tokio::test]
+    async fn release_suite_builds_its_own_checkout_under_the_exported_build_root() {
+        // The publish path exports the state directory of the dashboard that
+        // started the run; the suite takes its own checkout's directory under
+        // that root, never the caller's CARGO_TARGET_DIR. A shared directory
+        // can hand this tree a test binary another checkout built.
+        let harness = scratch_workspace("suite-build-root");
+        let state = scratch_workspace("suite-build-root-state");
+        let builds = state.join("builds");
+        std::fs::create_dir_all(&builds).expect("the build root");
+        std::fs::create_dir_all(state.join("resources")).expect("the resources directory");
+        std::fs::write(
+            state.join("resources").join("settings.json"),
+            serde_json::json!({"buildDir": builds.to_string_lossy()}).to_string(),
+        )
+        .expect("the settings file");
+        let expected = builds
+            .join(crate::resources::checkout_build_name(&harness))
+            .to_string_lossy()
+            .into_owned();
+
+        let state_text = state.to_string_lossy().into_owned();
+        let targets = record_suite_attempt(
+            harness.clone(),
+            &[
+                ("STATE_DIR", state_text.as_str()),
+                (crate::resources::BUILD_DIR_ENV, "/the/integration/checkout"),
+            ],
+        )
+        .await;
+        assert!(!targets.is_empty());
+        assert_eq!(targets, vec![expected; targets.len()]);
+
+        let _ = std::fs::remove_dir_all(&harness);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[tokio::test]
+    async fn release_suite_reads_the_build_root_from_its_own_harness_state_directory() {
+        // A suite a caller started by hand exports no STATE_DIR; the harness
+        // directory's own `.tmp` names the same setting.
+        let checkout = scratch_workspace("suite-own-state");
+        let harness = checkout.join(".devboard");
+        let builds = checkout.join("builds");
+        std::fs::create_dir_all(&builds).expect("the build root");
+        std::fs::create_dir_all(harness.join(".tmp/resources")).expect("the resources directory");
+        std::fs::write(
+            harness.join(".tmp/resources/settings.json"),
+            serde_json::json!({"buildDir": builds.to_string_lossy()}).to_string(),
+        )
+        .expect("the settings file");
+        let expected = builds
+            .join(crate::resources::checkout_build_name(&harness))
+            .to_string_lossy()
+            .into_owned();
+
+        let targets = record_suite_attempt(
+            harness.clone(),
+            &[(crate::resources::BUILD_DIR_ENV, "/the/integration/checkout")],
+        )
+        .await;
+        assert_eq!(targets, vec![expected; targets.len()]);
+
+        let _ = std::fs::remove_dir_all(&checkout);
+    }
+
+    #[tokio::test]
+    async fn release_suite_keeps_its_own_target_without_a_configured_build_root() {
+        let harness = scratch_workspace("suite-own-target");
+        let expected = std::path::absolute(&harness)
+            .expect("an absolute workspace")
+            .join("target")
+            .to_string_lossy()
+            .into_owned();
+
+        let targets = record_suite_attempt(
+            harness.clone(),
+            &[(crate::resources::BUILD_DIR_ENV, "/the/integration/checkout")],
+        )
+        .await;
+        assert_eq!(targets, vec![expected; targets.len()]);
+
+        let _ = std::fs::remove_dir_all(&harness);
     }
 
     #[tokio::test]
