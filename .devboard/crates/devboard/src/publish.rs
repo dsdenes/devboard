@@ -1902,12 +1902,18 @@ impl Api {
         Ok(())
     }
 
-    async fn github_runs(&self, workflow: &str, commit: &str) -> Result<Vec<WorkflowRun>> {
+    /// The release workflow's newest runs.
+    ///
+    /// The lookup reads the workflow's own page and lets [`choose_workflow_run`]
+    /// select the exact commit. GitHub's `head_sha` query filter answered with
+    /// no run for a freshly dispatched release while that page already carried
+    /// it, which left the asset wait with nothing to follow for the whole
+    /// bound. The newest page holds a run dispatched minutes ago.
+    async fn github_workflow_runs(&self, workflow: &str) -> Result<Vec<WorkflowRun>> {
         let path = format!(
-            "/repos/{}/actions/workflows/{}/runs?head_sha={}&per_page=50",
+            "/repos/{}/actions/workflows/{}/runs?per_page=50",
             github_repo_path(&self.github_repo),
-            encode_component(workflow),
-            encode_component(commit)
+            encode_component(workflow)
         );
         let document = self
             .github_json("GET", &path, None, "application/vnd.github+json")
@@ -3974,7 +3980,7 @@ async fn dispatch_release_when_needed(
     tag: &str,
     log: &Arc<dyn Fn(&str) + Send + Sync>,
 ) -> Result<DispatchAttempt> {
-    let runs = api.github_runs(BUILD_WORKFLOW, commit).await?;
+    let runs = api.github_workflow_runs(BUILD_WORKFLOW).await?;
     let matching: Vec<&WorkflowRun> = runs.iter().filter(|run| run.head_sha == commit).collect();
     let previous_ids: HashSet<u64> = matching.iter().map(|run| run.id).collect();
     if matching.iter().any(|run| !workflow_finished(run)) {
@@ -4020,7 +4026,7 @@ async fn follow_release_run(
     attempt: &DispatchAttempt,
     commit: &str,
 ) -> Result<Option<WorkflowRun>> {
-    let runs = api.github_runs(BUILD_WORKFLOW, commit).await?;
+    let runs = api.github_workflow_runs(BUILD_WORKFLOW).await?;
     let candidates: Vec<WorkflowRun> = if attempt.dispatched {
         runs.into_iter()
             .filter(|run| !attempt.previous_ids.contains(&run.id))
@@ -6296,6 +6302,35 @@ client error (Connect): tcp connect error: Connection refused (os error 111)"
             github_repo: "dsdenes/devboard".to_string(),
             github_token: None,
         }
+    }
+
+    #[tokio::test]
+    async fn the_release_run_is_read_from_the_workflow_page_not_a_head_sha_filter() {
+        // GitHub's `head_sha` query filter answered with no run for a freshly
+        // dispatched release while the workflow's own page carried it, so the
+        // lookup reads that page and selects the exact commit from it.
+        let body = r#"{"workflow_runs":[
+            {"id":2,"head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"completed","conclusion":"success"},
+            {"id":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"in_progress","conclusion":null}
+        ]}"#;
+        let transport = Arc::new(QueuedTransport {
+            responses: std::sync::Mutex::new(vec![(200, body)]),
+            requests: std::sync::Mutex::new(Vec::new()),
+        });
+        let api = test_api(transport.clone(), Arc::new(RecordingSleeper::new()));
+        let commit = "a".repeat(40);
+        let runs = api
+            .github_workflow_runs(BUILD_WORKFLOW)
+            .await
+            .expect("the workflow page answers");
+        let url = transport.requests.lock().unwrap()[0].url.clone();
+        assert!(
+            url.contains("/actions/workflows/devboard-build.yml/runs"),
+            "{url}"
+        );
+        assert!(!url.contains("head_sha="), "no head_sha filter: {url}");
+        let selected = choose_workflow_run(&runs, &commit).expect("the commit's run");
+        assert_eq!(selected.id, 1);
     }
 
     #[tokio::test]
