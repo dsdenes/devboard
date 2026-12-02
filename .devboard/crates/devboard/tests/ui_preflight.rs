@@ -1,5 +1,7 @@
 //! The UI/UX preflight gate against real project fixtures.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use devboard::ui_preflight::{preflight, preflight_with, LintOutput};
@@ -11,9 +13,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(".test-tmp");
+        let base = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&base).expect("the fixture base");
         let root = base
             .canonicalize()
@@ -1155,9 +1155,7 @@ fn a_nested_storybook_config_is_found_through_the_glob() {
 
 #[test]
 fn a_missing_directory_is_an_error_result() {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(".test-tmp");
+    let base = common::harness_root().join(".test-tmp");
     std::fs::create_dir_all(&base).expect("the fixture base");
     let root = base
         .canonicalize()
@@ -1177,7 +1175,7 @@ fn a_missing_directory_is_an_error_result() {
 
 #[test]
 fn the_skill_ships_a_shell_wrapper_and_no_node_script() {
-    let skill = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../omp/skills/devboard-ui-ux");
+    let skill = common::harness_root().join("omp/skills/devboard-ui-ux");
     let scripts = skill.join("scripts");
     let wrapper = std::fs::read_to_string(scripts.join("preflight.sh")).expect("the wrapper");
     assert!(wrapper.starts_with("#!/bin/sh"));
