@@ -1361,7 +1361,21 @@ async fn a_transient_analyst_failure_is_retried_on_the_settled_change_set() {
     // timeout: a loaded host slows the turn, but the analyst budget is far
     // above it so a slow spawn can never be mistaken for the retry's cause.
     std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
-    let fixture = fixture_with_agent("analyst-retry", "--flow-analyst-fail-once", |_, _| {});
+    // A loaded host can have a tick record the worktree just before the last
+    // commit, and the classification that then starts on that snapshot is
+    // dropped as stale before it names its failure. Hold the implementation
+    // after its commit until the settled file list has reached the page, so
+    // the first turn classifies exactly the change set it fails on.
+    let release = Scratch::new("analyst-retry-release");
+    let release_file = release.path().join("release");
+    let fixture = fixture_with_agent(
+        "analyst-retry",
+        &format!(
+            "--flow-analyst-fail-once --flow-record-wait-file={}",
+            release_file.display()
+        ),
+        |_, _| {},
+    );
     let app = fixture.app.clone();
     let mut client = Client::connect(&app).await;
 
@@ -1388,6 +1402,21 @@ async fn a_transient_analyst_failure_is_retried_on_the_settled_change_set() {
         .await;
 
     send(&app, &client.conn, Command::StartFlowImplementation).await;
+    client
+        .wait_for("flowImplementationStarted", |frame| {
+            frame["type"] == "flowImplementationStarted"
+        })
+        .await;
+    client
+        .wait_for("the settled change set", |frame| {
+            frame["type"] == "flowFiles"
+                && frame["files"].as_array().is_some_and(|files| {
+                    files.iter().any(|file| file["path"] == "src/app.txt")
+                        && files.iter().any(|file| file["path"] == "src/config.json")
+                })
+        })
+        .await;
+    std::fs::write(&release_file, "").expect("the release marker");
     client
         .wait_for("flowStopped", |frame| frame["type"] == "flowStopped")
         .await;
