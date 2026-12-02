@@ -108,10 +108,20 @@ skipped entry whose `reason` is `no-http-surface` carries the same meaning.
 
 ## Deduplication
 
+Read the tracker yourself through the Devboard MCP read tools before filing, and call each tool
+once as its own command with a JSON object:
+
+- `issues_list` as `mcp__devboard_issues_list -j '{"state": "all", "limit": 200}'` carries every
+  `api-standards` issue in any state and the repository's other issues, open ones included, so
+  one call is the whole audit.
+- `issue_get` as `mcp__devboard_issue_get -j '{"number": <n>}'` returns one issue.
+
+The tool takes that JSON object and nothing else: `--help`, `--state`, `--limit`, `2>&1`,
+`| head`, and `| jq` never appear on it.
+
 Normalize a title by lowercasing, collapsing every whitespace run, and trimming. A candidate is a
 duplicate when its normalized title equals the normalized title of any existing `api-standards`
-issue in any state (read them with `issues_list` `{"state": "all", "limit": 200}`) or of any open
-issue in the repository (`{"state": "open", "limit": 200}`), or of any entry in `knownTitles`.
+issue in any state, any open issue in the repository, or any entry in `knownTitles`.
 Never file a duplicate: record it as skipped with reason `duplicate`. Never restate, paraphrase, or
 split a known finding to reach a count.
 

@@ -121,12 +121,18 @@ carries one name, the candidate is not a violation: do not file it.
 
 ## Deduplication
 
-Read the tracker yourself through the Devboard MCP read tools before filing:
+Read the tracker yourself through the Devboard MCP read tools before filing, and call each tool
+once as its own command with a JSON object:
 
-- `issues_list` with `{"state": "all", "limit": 200}` lists every `consistent-naming` issue in
-  any state and the repository's other issues.
-- `issues_list` with `{"state": "open", "limit": 200}` lists the open issues.
-- `issue_get` with `{"number": <n>}` returns one issue's title, body, labels, and URL.
+- `issues_list` as `mcp__devboard_issues_list -j '{"state": "all", "limit": 200}'` lists every
+  `consistent-naming` issue in any state and the repository's other issues. The `all` listing
+  already carries the open issues, so one call is the whole audit.
+- `issue_get` as `mcp__devboard_issue_get -j '{"number": <n>}'` returns one issue's title, body,
+  labels, and URL.
+
+The tool takes that JSON object and nothing else: `--help`, `--state`, `--limit`, `2>&1`,
+`| head`, and `| jq` never appear on it, and a cancelled permission request is an invocation-path
+error, never a reason to retry.
 
 Normalize a title by lowercasing, collapsing every whitespace run, and trimming. A candidate is a
 duplicate when its normalized title equals the normalized title of any existing

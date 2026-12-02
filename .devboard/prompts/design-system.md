@@ -49,12 +49,18 @@ starting point.
 
 ## Deduplication and filing room
 
-Read the tracker yourself through the Devboard MCP read tools before filing:
+Read the tracker yourself through the Devboard MCP read tools before filing, and call each tool
+once as its own command with a JSON object:
 
-- `issues_list` with `{"state": "all", "limit": 200}` lists every design issue in any state and
-  the repository's other issues.
-- `issues_list` with `{"state": "open", "limit": 200}` lists the open issues the caps count.
-- `issue_get` with `{"number": <n>}` returns one issue's title, body, labels, and URL.
+- `issues_list` as `mcp__devboard_issues_list -j '{"state": "all", "limit": 200}'` lists every
+  design issue in any state and the repository's other issues. The `all` listing already carries
+  the open issues the caps count, so one call is the whole audit.
+- `issue_get` as `mcp__devboard_issue_get -j '{"number": <n>}'` returns one issue's title, body,
+  labels, and URL.
+
+The tool takes that JSON object and nothing else: `--help`, `--state`, `--limit`, `2>&1`,
+`| head`, and `| jq` never appear on it, and a cancelled permission request is an invocation-path
+error, never a reason to retry.
 
 Normalize a title by lowercasing, collapsing every whitespace run, and trimming. A finding is a
 duplicate when its normalized title equals the normalized title of any existing design issue in
