@@ -21,11 +21,13 @@ comment on, close, or reopen another issue.
 
 ## Inputs and paths
 
-- **Invocation.** Call each Devboard MCP tool by its mounted name with the arguments its schema
-  names and nothing else: `devboard_status` takes no arguments and is read once at session start.
-  Never run an `mcp__devboard_*` name through `--help`, a `2>&1` redirect, or a `head`/`jq` pipe,
-  and never wrap one in a shell probe: its schema is the whole contract, and a help or pipe form
-  burns a turn and teaches nothing.
+- **Invocation.** Call each Devboard MCP tool by its mounted name, or its session-tool binding,
+  with the arguments its schema names and nothing else: `devboard_status` takes no arguments and
+  is read once at session start, and one prerequisite listing is
+  `await tool.mcp__devboard_issues_list({ state: "open", limit: 50 })`. Never run an
+  `mcp__devboard_*` name through `--help`, a `2>&1` redirect, or a `head`/`jq` pipe, and never
+  wrap one in a shell probe: `--help`, `--state`, `--limit`, and a pipe are shell text, never
+  tool arguments, and a help or pipe form burns a turn and teaches nothing.
 - **MCP routes.** A Devboard MCP tool mounts as `xd://mcp__devboard_` plus its catalog name with
   any leading `devboard_` dropped — `devboard_status` is `xd://mcp__devboard_status` — so never
   write `xd://<name>` and never repeat the prefix as `xd://mcp__devboard_devboard_<name>`. Copy
