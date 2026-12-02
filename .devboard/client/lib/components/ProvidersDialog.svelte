@@ -1,7 +1,12 @@
 <script lang="ts">
   import { Dialog } from "bits-ui";
   import { createCommandBusy } from "../command-busy.svelte";
-  import { percentText, statusText } from "../provider-label";
+  import {
+    percentText,
+    providerEmptyText,
+    providerQuotaCaption,
+    statusText,
+  } from "../provider-label";
   import { providers } from "../providers.svelte";
   import { PROVIDER_IDS, PROVIDERS } from "../../../lib/provider-catalog.ts";
   import type { ProviderId, ProviderSubscription } from "../types";
@@ -138,8 +143,7 @@
               {editing === null ? "Add a key" : "Edit key"}
             </h3>
             <Dialog.Description class="providers-compose__caption" data-testid="provider-rule">
-              A key is used only when every quota window is above 1% remaining; the harness
-              {providers.rule}. Usage is checked at most once a minute unless refreshed.
+              {providerQuotaCaption(providers.rule)}
             </Dialog.Description>
           </div>
 
@@ -216,7 +220,7 @@
         <div class="providers-list" data-testid="provider-list">
           {#if providers.subscriptions.length === 0}
             <p class="providers-empty" data-testid="provider-empty">
-              No provider subscription is configured. Peers cannot start until one is added.
+              {providerEmptyText()}
             </p>
           {/if}
           {#each providers.subscriptions as subscription (subscription.id)}

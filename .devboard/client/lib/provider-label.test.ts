@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { providerIndicatorLabel, providerIndicatorTitle } from "./provider-label";
+import {
+  providerEmptyText,
+  providerIndicatorLabel,
+  providerIndicatorTitle,
+  providerQuotaCaption,
+} from "./provider-label";
 import type { ProviderSelection } from "./types";
 
 const selection: ProviderSelection = {
@@ -51,5 +56,19 @@ describe("provider indicator title", () => {
         rule: "rotates at 1% remaining",
       }),
     ).toBe("No provider subscription is configured. Open the Providers dialog.");
+  });
+});
+
+describe("provider dialog copy", () => {
+  test("states the quota rule with the server's rotation rule", () => {
+    expect(providerQuotaCaption("rotates at 1% remaining")).toBe(
+      "A key is used only when every quota window is above 1% remaining; the harness rotates at 1% remaining. Usage is checked at most once a minute unless refreshed.",
+    );
+  });
+
+  test("states the empty-list sentence", () => {
+    expect(providerEmptyText()).toBe(
+      "No provider subscription is configured. Peers cannot start until one is added.",
+    );
   });
 });

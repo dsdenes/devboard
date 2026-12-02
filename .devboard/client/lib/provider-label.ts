@@ -31,6 +31,19 @@ export function statusText(status: ProviderKeyStatus): string {
   }
 }
 
+/** The Providers dialog's quota and rotation caption, with the server's rule. */
+export function providerQuotaCaption(rule: string): string {
+  return (
+    "A key is used only when every quota window is above 1% remaining; the harness " +
+    `${rule}. Usage is checked at most once a minute unless refreshed.`
+  );
+}
+
+/** The Providers dialog's empty-list sentence. */
+export function providerEmptyText(): string {
+  return "No provider subscription is configured. Peers cannot start until one is added.";
+}
+
 /** The status bar's provider label: the selected provider and its remainder. */
 export function providerIndicatorLabel(selection: ProviderSelection | null): string {
   if (selection === null) return "No provider";
