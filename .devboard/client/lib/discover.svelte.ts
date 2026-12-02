@@ -4,11 +4,9 @@ import {
   commandAlias,
   conceptSignificance,
   conceptUsage,
-  filterContexts,
   glossaryHasSignificance,
   scalarText,
   sectionLeaf,
-  SIGNIFICANCE_FLOOR,
 } from "./discover-format";
 import type {
   ConceptSignificance,
@@ -112,13 +110,8 @@ export class DiscoverStore {
   warnings = $state<string[]>([]);
   interrupted = $state(false);
   answerDraft = $state("");
-  glossarySearch = $state("");
   /** The URL field of the source-checkout-only remote target strip. */
   remoteUrl = $state("");
-  /** Significance floor a listed term needs to stay listed. */
-  glossaryThreshold = $state(SIGNIFICANCE_FLOOR);
-  /** Hide scored terms below the floor; on by default. */
-  glossarySignificantOnly = $state(true);
   /**
    * The PR Comment Knowledge count field, kept as typed. `0` means all
    * history; blank and non-integer values are refused before a start.
@@ -365,15 +358,6 @@ export class DiscoverStore {
     return conceptSignificance(this.glossarySignificance, context, id) ?? null;
   }
 
-  get filteredContexts(): Glossary[] {
-    return filterContexts(this.contexts, {
-      search: this.glossarySearch,
-      significantOnly: this.glossarySignificantOnly,
-      floor: this.glossaryThreshold,
-      significance: this.glossarySignificance,
-    });
-  }
-
   /** The invocation that runs the whole suite, preferring the manifest's own alias. */
   get testCommand(): string {
     const leaf = sectionLeaf(this.sheet?.commands, "test");
@@ -488,26 +472,6 @@ export class DiscoverStore {
     return this.socket.send({ type: "answerDiscover", id, value: trimmed });
   }
 
-  setGlossarySearch(value: string): void {
-    this.glossarySearch = value;
-  }
-
-  setGlossaryThreshold(value: number): void {
-    if (!Number.isFinite(value)) return;
-    this.glossaryThreshold = Math.min(100, Math.max(0, Math.round(value)));
-  }
-
-  setGlossarySignificantOnly(value: boolean): void {
-    this.glossarySignificantOnly = value;
-  }
-
-  /** Restores the default view: no search, the floor, and the filter on. */
-  resetGlossaryFilters(): void {
-    this.glossarySearch = "";
-    this.glossaryThreshold = SIGNIFICANCE_FLOOR;
-    this.glossarySignificantOnly = true;
-  }
-
   /**
    * Keeps the pending question and its per-agent entries only while the
    * snapshot names that id. An answer sent from another page clears the id
@@ -543,7 +507,6 @@ export class DiscoverStore {
       this.error = null;
       this.errorAgent = null;
     }
-    this.glossaryThreshold = Math.min(100, Math.max(0, Math.round(this.glossaryThreshold)));
     this.active = payload.active === true;
     this.starting = payload.starting === true;
     this.activeAgent =

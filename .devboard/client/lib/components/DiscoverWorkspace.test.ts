@@ -27,6 +27,7 @@ const { tick } = await import("svelte");
 const { default: DiscoverWorkspace } = await import("./DiscoverWorkspace.svelte");
 const { layout } = await import("../layout.svelte");
 const { discover } = await import("../discover.svelte");
+const { glossaryView } = await import("../discover-glossary-view.svelte");
 const { connection } = await import("../connection.svelte");
 const { DISCOVER_AGENTS } = await import("../../../lib/agent-registry.ts");
 
@@ -112,7 +113,7 @@ function resetDiscover(): void {
   discover.activity = [];
   discover.error = null;
   discover.errorAgent = null;
-  discover.resetGlossaryFilters();
+  glossaryView.reset();
 }
 
 beforeEach(() => {
@@ -654,14 +655,24 @@ test("a published glossary keeps the no-match state and its Clear filters contro
     { id: "glossary", kind: "glossary", resourceId: "glossary", title: "Glossary" },
     payload({ glossaries: [PUBLISHED_GLOSSARY] }),
   );
-  discover.setGlossarySearch("absent term");
+  glossaryView.setSearch("absent term");
   await tick();
   expect(document.querySelector('[data-testid="discover-glossary-unpublished"]')).toBeNull();
   const filteredEmpty = document.querySelector('[data-testid="discover-glossary-empty"]');
   expect(filteredEmpty?.textContent).toContain(
     "No term matches the current search and significance filter. The glossary is published;",
   );
-  expect(filteredEmpty?.querySelector("button")?.textContent?.trim()).toBe("Clear filters");
+  const clear = filteredEmpty?.querySelector("button");
+  expect(clear?.textContent?.trim()).toBe("Clear filters");
+  await fireEvent.click(clear!);
+  await tick();
+  expect(document.querySelector('[data-testid="discover-glossary-empty"]')).toBeNull();
+  expect(glossaryView.search).toBe("");
+  expect(glossaryView.threshold).toBe(50);
+  expect(glossaryView.significantOnly).toBe(true);
+  expect(
+    (document.querySelector('[data-testid="discover-glossary-search"]') as HTMLInputElement).value,
+  ).toBe("");
 });
 
 const INVALIDATED_GLOSSARY: Glossary = {

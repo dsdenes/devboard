@@ -7,6 +7,7 @@
   } from "../discover-format";
   import { DISCOVER_AGENTS } from "../../../lib/agent-registry.ts";
   import { discover } from "../discover.svelte";
+  import { glossaryView } from "../discover-glossary-view.svelte";
   import { layout } from "../layout.svelte";
   import type { WorkspaceTab } from "../layout.svelte";
   import type { Glossary } from "../types";
@@ -95,14 +96,18 @@
   );
   /** The recorded terms a crawl decision rejected; no filter can bring one back. */
   const invalidatedTerms = $derived(recordedTerms - totalTerms);
+  /** The mirrored contexts the glossary view's search and floor leave listed. */
+  const filteredContexts = $derived(
+    glossaryView.filteredContexts(discover.contexts, discover.glossarySignificance),
+  );
   const visibleTerms = $derived(
-    discover.filteredContexts.reduce((total, context) => total + context.concepts.length, 0),
+    filteredContexts.reduce((total, context) => total + context.concepts.length, 0),
   );
   /** The glossary's identity line: the term count and the filter it reflects. */
   const glossarySubtitle = $derived(
     `${visibleTerms} of ${totalTerms} terms ${
-      discover.glossaryHasScores && discover.glossarySignificantOnly
-        ? `at or above a significance floor of ${discover.glossaryThreshold}`
+      discover.glossaryHasScores && glossaryView.significantOnly
+        ? `at or above a significance floor of ${glossaryView.threshold}`
         : discover.glossaryHasScores
           ? "with no significance floor applied"
           : "with no significance scores published"
@@ -207,7 +212,7 @@
   );
 
   function clearGlossaryFilters(): void {
-    discover.resetGlossaryFilters();
+    glossaryView.reset();
   }
 
   /**
@@ -296,8 +301,8 @@
             id="discover-glossary-search"
             class="discover-search"
             type="search"
-            value={discover.glossarySearch}
-            oninput={(event) => discover.setGlossarySearch(event.currentTarget.value)}
+            value={glossaryView.search}
+            oninput={(event) => glossaryView.setSearch(event.currentTarget.value)}
             placeholder="Search terms"
             aria-label="Search glossary terms"
             data-testid="discover-glossary-search"
@@ -306,11 +311,11 @@
             <label class="discover-toggle">
               <input
                 type="checkbox"
-                checked={discover.glossarySignificantOnly}
+                checked={glossaryView.significantOnly}
                 disabled={!discover.glossaryHasScores}
                 aria-label="Significant only"
                 data-testid="discover-glossary-significant"
-                onchange={(event) => discover.setGlossarySignificantOnly(event.currentTarget.checked)}
+                onchange={(event) => glossaryView.setSignificantOnly(event.currentTarget.checked)}
               />
               <span class="discover-toggle__track" aria-hidden="true"></span>
               <span class="discover-toggle__label">Significant only</span>
@@ -324,13 +329,13 @@
                 min="0"
                 max="100"
                 step="1"
-                value={discover.glossaryThreshold}
-                disabled={!discover.glossaryHasScores || !discover.glossarySignificantOnly}
+                value={glossaryView.threshold}
+                disabled={!discover.glossaryHasScores || !glossaryView.significantOnly}
                 aria-label="Significance floor a term needs to be listed"
                 data-testid="discover-glossary-threshold"
-                oninput={(event) => discover.setGlossaryThreshold(event.currentTarget.valueAsNumber)}
+                oninput={(event) => glossaryView.setThreshold(event.currentTarget.valueAsNumber)}
               />
-              <output class="discover-floor__value">≥ {discover.glossaryThreshold}</output>
+              <output class="discover-floor__value">≥ {glossaryView.threshold}</output>
             </label>
           </div>
         </div>
@@ -362,7 +367,7 @@
           </p>
         </div>
       </section>
-    {:else if discover.filteredContexts.length === 0}
+    {:else if filteredContexts.length === 0}
       <section class="panel discover-filter-empty" data-testid="discover-glossary-empty">
         <div class="panel__body discover-filter-empty__body">
           <p class="empty">
@@ -374,7 +379,7 @@
       </section>
     {:else}
       <div class="discover-glossary__list">
-        {#each discover.filteredContexts as context (context.boundedContext)}
+        {#each filteredContexts as context (context.boundedContext)}
           <section
             class="panel discover-card"
             data-testid="discover-context"
