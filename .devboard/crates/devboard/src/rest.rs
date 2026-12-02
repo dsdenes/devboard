@@ -54,7 +54,7 @@ pub enum Location {
     /// The operation answers no `Location`: it creates no addressable resource.
     None,
     /// The created run's own path, `/agent-runs/{run_id}`, from the run id the
-    /// answer's `agentState` frame carries.
+    /// answer's `agentState` frame for the started agent carries.
     AgentRun,
     /// The created draft's own item path, derived from the request path.
     Draft,
@@ -1105,7 +1105,17 @@ fn absolute(url: &Url, path: &str) -> String {
 
 /// The item path a creation's answer names, or `None` when the operation
 /// creates nothing addressable and answers no `Location`.
-fn created_location(route: &Route, request_path: &str, body: &Value) -> Option<String> {
+///
+/// `target` is the agent the request named, so a creation reads only that
+/// agent's answer: another family's `agentState` frame is never this
+/// creation's run, and the frame the answer reports is the last one for the
+/// agent this request started.
+fn created_location(
+    route: &Route,
+    request_path: &str,
+    target: Option<&str>,
+    body: &Value,
+) -> Option<String> {
     match route.location {
         Location::None => None,
         Location::AgentRun => {
@@ -1114,7 +1124,19 @@ fn created_location(route: &Route, request_path: &str, body: &Value) -> Option<S
                 .and_then(Value::as_array)?
                 .iter()
                 .rev()
-                .find(|frame| frame.get("type").and_then(Value::as_str) == Some("agentState"))?;
+                .find(|frame| {
+                    if frame.get("type").and_then(Value::as_str) != Some("agentState") {
+                        return false;
+                    }
+                    let answered = frame
+                        .get("agent")
+                        .and_then(|agent| agent.get("id"))
+                        .and_then(Value::as_str);
+                    match target {
+                        Some(target) => answered == Some(target),
+                        None => true,
+                    }
+                })?;
             let run_id = frame
                 .get("agent")
                 .and_then(|agent| agent.get("runId"))
@@ -1276,7 +1298,14 @@ pub async fn handle(app: &App, request: axum::extract::Request) -> Option<Respon
     let cached = match app
         .idempotency
         .run(&scope, idempotency_key.as_deref(), || async move {
-            let mut frames = app.dispatch_captured(command).await;
+            // A creation that names the resource it created answers the
+            // command's own frames, so a frame that arrives after a starved
+            // host's first-frame window still names the resource.
+            let mut frames = if matched.route.location == Location::AgentRun {
+                app.dispatch_captured_answer(command).await
+            } else {
+                app.dispatch_captured(command).await
+            };
             let refused = frames_refuse(&frames);
             if refused {
                 // A refusal travels under the route's success status, so the
@@ -1298,7 +1327,12 @@ pub async fn handle(app: &App, request: axum::extract::Request) -> Option<Respon
                 }
             }
             let mut extra: Vec<(&str, String)> = Vec::new();
-            if let Some(item) = created_location(matched.route, path, &response_body) {
+            let target = matched
+                .captures
+                .iter()
+                .find(|(name, _)| *name == "id")
+                .map(|(_, value)| value.as_str());
+            if let Some(item) = created_location(matched.route, path, target, &response_body) {
                 extra.push(("Location", absolute(&url, &item)));
             }
             let answer = stored_rest(matched.route.status, &response_body, &extra);
@@ -1587,13 +1621,13 @@ mod tests {
         for route in ROUTES.iter().filter(|route| route.creation) {
             match route.location {
                 Location::None => assert_eq!(
-                    created_location(route, route.path, &body),
+                    created_location(route, route.path, Some("scout"), &body),
                     None,
                     "{} creates nothing addressable",
                     route.command
                 ),
                 Location::AgentRun => {
-                    let path = created_location(route, route.path, &body)
+                    let path = created_location(route, route.path, Some("scout"), &body)
                         .expect("a run creation names its run");
                     assert_eq!(path, "/agent-runs/scout--1.2.3");
                 }
@@ -1601,6 +1635,7 @@ mod tests {
                     let path = created_location(
                         route,
                         "/goal-drafts/.devboard%2Fgoal-proposals%2Fa.md/runs",
+                        None,
                         &body,
                     )
                     .expect("a draft creation names its draft");
@@ -1624,7 +1659,7 @@ mod tests {
             {"type": "agentState", "agent": {"id": "scout", "runId": "scout--1.2.3"}},
         ]});
         assert_eq!(
-            created_location(route, "/agents/scout/runs", &body).as_deref(),
+            created_location(route, "/agents/scout/runs", Some("scout"), &body).as_deref(),
             Some("/agent-runs/scout--1.2.3")
         );
         let stopped = json!({"frames": [
@@ -1632,9 +1667,49 @@ mod tests {
             {"type": "error", "message": "unknown"},
         ]});
         assert_eq!(
-            created_location(route, "/agents/scout/runs", &stopped),
+            created_location(route, "/agents/scout/runs", Some("scout"), &stopped),
             None,
             "a start that created no run answers no Location"
+        );
+    }
+
+    #[test]
+    fn a_run_location_never_names_another_agents_run() {
+        let route = ROUTES
+            .iter()
+            .find(|route| route.command == "startAgent")
+            .expect("startAgent is served");
+        // A polled snapshot of another family can land beside the answer;
+        // only the started agent's own frame names this creation's run.
+        let foreign_last = json!({"frames": [
+            {"type": "agentState", "agent": {"id": "scout", "runId": "scout--1.2.3"}},
+            {"type": "agentState", "agent": {"id": "dead-code", "runId": null}},
+        ]});
+        assert_eq!(
+            created_location(
+                route,
+                "/agents/dead-code/runs",
+                Some("dead-code"),
+                &foreign_last
+            ),
+            None,
+            "a refusal of the started agent names no run"
+        );
+        let own_last = json!({"frames": [
+            {"type": "agentState", "agent": {"id": "dead-code", "runId": null}},
+            {"type": "agentState", "agent": {"id": "scout", "runId": "scout--1.2.3"}},
+            {"type": "agentState", "agent": {"id": "dead-code", "runId": "dead-code--1.2.3"}},
+        ]});
+        assert_eq!(
+            created_location(
+                route,
+                "/agents/dead-code/runs",
+                Some("dead-code"),
+                &own_last
+            )
+            .as_deref(),
+            Some("/agent-runs/dead-code--1.2.3"),
+            "the started agent's own frame names its run"
         );
     }
 
@@ -1648,6 +1723,7 @@ mod tests {
             created_location(
                 route,
                 "/goal-drafts/.devboard%2Fgoal-proposals%2Fa.md/runs",
+                None,
                 &json!({"frames": []}),
             )
             .as_deref(),
