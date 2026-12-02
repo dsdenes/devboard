@@ -396,6 +396,50 @@ kbd {
   border-color: var(--border-strong);
 }
 
+/* A row whose Overview action and forge link are siblings: the container keeps
+   the item's geometry and hover, the button owns the label, the anchor the
+   external target. No anchor ever nests inside the row's button. */
+.sidebar-item--row {
+  cursor: default;
+  gap: 0;
+  padding: 0 2px 0 0;
+}
+
+.sidebar-item--row > .sidebar-item__action {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: var(--foreground);
+  cursor: pointer;
+  display: flex;
+  flex: 1 1 auto;
+  font-size: 12px;
+  gap: 6px;
+  min-height: 22px;
+  min-width: 0;
+  padding: 2px 6px;
+  text-align: left;
+}
+
+.sidebar-item--row > .sidebar-item__action:hover {
+  background: var(--secondary);
+}
+
+.sidebar-item__external {
+  align-items: center;
+  border-radius: 2px;
+  color: var(--muted-foreground);
+  display: flex;
+  flex: 0 0 auto;
+  padding: 2px;
+}
+
+.sidebar-item__external:hover {
+  background: var(--secondary);
+  color: var(--accent);
+}
+
 .sidebar-item__label {
   flex: 1;
   min-width: 0;
@@ -1383,38 +1427,72 @@ kbd {
   max-width: 46ch;
 }
 
-.diff-html {
+.flow-diff {
   font-size: 12px;
+  height: 100%;
   overflow: auto;
 }
 
-.diff-html .d2h-wrapper {
-  background: transparent;
-  color: var(--foreground);
+.flow-diff-file {
+  min-width: 0;
 }
 
-.diff-html .d2h-file-wrapper {
-  border-color: var(--border);
-  margin-bottom: 8px;
+.flow-diff-file + .flow-diff-file {
+  border-top: 1px solid var(--border);
 }
 
-.diff-html .d2h-file-header,
-.diff-html .d2h-file-diff .d2h-code-line,
-.diff-html .d2h-code-side-line {
+.flow-diff-file__header {
+  align-items: center;
   background: var(--surface);
-  color: var(--foreground);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
 }
 
-.diff-html .d2h-code-line-ctn {
-  color: var(--foreground);
+.flow-diff-file__path {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.diff-html .d2h-ins {
-  background: var(--success-surface);
+.flow-diff-file__layout {
+  margin-left: auto;
 }
 
-.diff-html .d2h-del {
-  background: var(--error-surface);
+.flow-diff-file__omitted {
+  margin: 6px 8px;
+}
+
+.flow-diff-hunk {
+  background: var(--accent-surface);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  padding: 2px 8px;
+}
+
+/* The renderer's own palette resolves through the dashboard's theme tokens, so
+   a light/dark switch recolors the gutters, hunks, and added/removed lines. */
+.flow-diff .diff-tailwindcss-wrapper .diff-style-root {
+  --diff-border--: var(--border);
+  --diff-add-content--: var(--success-surface);
+  --diff-del-content--: var(--error-surface);
+  --diff-add-lineNumber--: var(--success-surface);
+  --diff-del-lineNumber--: var(--error-surface);
+  --diff-plain-content--: var(--background);
+  --diff-expand-content--: var(--surface);
+  --diff-plain-lineNumber--: var(--surface);
+  --diff-expand-lineNumber--: var(--surface);
+  --diff-plain-lineNumber-color--: var(--muted-foreground);
+  --diff-expand-lineNumber-color--: var(--muted-foreground);
+  --diff-hunk-content--: var(--accent-surface);
+  --diff-hunk-lineNumber--: var(--accent-surface);
+  --diff-hunk-lineNumber-hover--: var(--accent);
+  --diff-add-content-highlight--: var(--success-surface);
+  --diff-del-content-highlight--: var(--error-surface);
+  --diff-empty-content--: var(--surface);
+  --diff-hunk-content-color--: var(--muted-foreground);
 }
 
 .choice-list {

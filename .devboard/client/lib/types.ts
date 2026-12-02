@@ -384,6 +384,8 @@ export interface FlowConversation {
 export interface FlowGoalCreation {
   activity: string[];
   question: RunQuestion | null;
+  /** Why the interview could not resume its OMP session, when it could not. */
+  error?: string | null;
 }
 
 export interface FlowHistoryEntry {

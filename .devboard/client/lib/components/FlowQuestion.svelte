@@ -71,7 +71,7 @@
       style="min-height: 28px; padding: 4px 6px;"
       type="text"
       value={flow.answers[target]}
-      oninput={(event) => (flow.answers[target] = event.currentTarget.value)}
+      oninput={(event) => flow.setAnswer(target, event.currentTarget.value)}
       placeholder="Your answer"
       aria-label="Your answer"
       data-testid="flow-answer-input"

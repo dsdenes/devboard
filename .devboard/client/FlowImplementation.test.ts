@@ -139,6 +139,39 @@ test("every inline tracker section shows its empty state", () => {
   expect(text).toContain("No pull request yet.");
 });
 
+test("the pull request and verification keep their inline surface", () => {
+  flow.status = "stopped";
+  flow.pr = {
+    forge: "github",
+    number: 2348,
+    url: "https://github.com/dsdenes/devboard/pull/2348",
+    state: "live",
+  };
+  flow.verification = {
+    command: "bun test",
+    status: "passed",
+    timestamp: "2026-11-01T00:00:00.000Z",
+    output: "0 failing tests",
+  };
+
+  mount();
+
+  const pr = document.querySelector('[data-testid="flow-pr"]');
+  expect(pr?.textContent).toContain("github");
+  expect(pr?.textContent).toContain("#2348");
+  expect(pr?.textContent).toContain("live");
+  expect(
+    (document.querySelector('[data-testid="flow-pr-link"]') as HTMLAnchorElement).href,
+  ).toBe("https://github.com/dsdenes/devboard/pull/2348");
+  expect(document.querySelector('[data-testid="retry-flow-pr"]')).not.toBeNull();
+  expect(document.querySelector('[data-testid="mark-flow-pr-ready"]')).not.toBeNull();
+  expect(document.querySelector('[data-testid="merge-flow-pr"]')).not.toBeNull();
+  const verification = document.querySelector('[data-testid="flow-verification"]');
+  expect(verification?.textContent).toContain("bun test");
+  expect(verification?.textContent).toContain("passed");
+  expect(verification?.textContent).toContain("0 failing tests");
+});
+
 test("a restoring session disables the editing controls and shows the restore notice", () => {
   flow.status = "restoring";
   flow.steeringDraft = "Still typed";

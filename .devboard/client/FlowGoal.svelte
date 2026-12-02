@@ -113,6 +113,19 @@
         </Button>
       </div>
       <div class="panel__body stack-sm">
+        {#if creation.error}
+          <div class="flow-error" data-testid="flow-goal-resume-error">
+            <p style="margin: 0 0 6px;">{creation.error}</p>
+            <Button
+              variant="secondary"
+              data-command="flow.goal.retry"
+              data-testid="retry-flow-goal"
+              onclick={() => flow.retryGoalResume()}
+            >
+              Retry resume
+            </Button>
+          </div>
+        {/if}
         {#if creation.question !== null}
           <FlowQuestion
             pending={creation.question}

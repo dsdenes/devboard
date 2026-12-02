@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { html as diffHtml } from "diff2html";
-  import "diff2html/bundles/css/diff2html.min.css";
+  import { DiffView, DiffModeEnum } from "@git-diff-view/svelte";
+  import "@git-diff-view/svelte/styles/diff-view.css";
   import { connection } from "./lib/connection.svelte";
   import { flow } from "./lib/flow.svelte";
   import { isHttpUrl } from "./lib/flow-presentation";
@@ -26,11 +26,8 @@
 
   let { tab, openTab, closeTab }: Props = $props();
 
-  const DIFF_OPTIONS = {
-    outputFormat: "side-by-side" as const,
-    drawFileList: false,
-    matching: "lines" as const,
-  };
+  /** The diff layout a file tab opens in and keeps while it stays open. */
+  let diffLayout = $state<"unified" | "split">("unified");
 
   const activeWidget = $derived(tab?.kind === "widget" ? flow.widget(tab.resourceId) : null);
   const focusedFile = $derived(tab?.kind === "file" ? flow.file(tab.resourceId) : null);
@@ -40,6 +37,39 @@
   const conversationWidget = $derived(
     flow.conversation === null ? null : flow.widget(flow.conversation.widgetId),
   );
+  const diffMode = $derived(
+    diffLayout === "unified" ? DiffModeEnum.Unified : DiffModeEnum.SplitGitHub,
+  );
+
+  interface FlowDiffSource {
+    data: {
+      oldFile: { fileName: string };
+      newFile: { fileName: string };
+      hunks: string[];
+    };
+    /** The first hunk's header, which the renderer does not draw on its own. */
+    firstHunk: string | null;
+  }
+
+  // One parsed diff source per snapshot file object. A frame that rewrites the
+  // file hands over a new object, so a cached instance never shows stale hunks.
+  const diffSource = new WeakMap<FlowFile, FlowDiffSource>();
+
+  function diffSourceFor(file: FlowFile): FlowDiffSource {
+    let source = diffSource.get(file);
+    if (source === undefined) {
+      source = {
+        data: {
+          oldFile: { fileName: file.path },
+          newFile: { fileName: file.path },
+          hunks: [file.diff],
+        },
+        firstHunk: file.diff.split("\n").find((line) => line.startsWith("@@")) ?? null,
+      };
+      diffSource.set(file, source);
+    }
+    return source;
+  }
 
   function openWidget(entry: FlowWidget): void {
     openTab({ id: `widget:${entry.id}`, kind: "widget", resourceId: entry.id, title: entry.concept });
@@ -50,7 +80,7 @@
       id: `file:${file.path}`,
       kind: "file",
       resourceId: file.path,
-      title: file.path.split("/").pop() ?? file.path,
+      title: "File diff",
     });
   }
 
@@ -76,23 +106,31 @@
 </script>
 
 {#snippet diffStack(files: FlowFile[])}
-  <div
-    class="diff-html"
-    class:d2h-dark-color-scheme={layout.theme === "dark"}
-    data-testid="flow-diff"
-    style="height: 100%; overflow: auto;"
-  >
+  <div class="flow-diff" data-testid="flow-diff" data-layout={diffLayout}>
     {#each files as file (file.path)}
-      <div class="flow-diff-file">
-        <p class="row-sm" style="margin: 4px 6px;">
-          <code>{file.path}</code>
+      <div class="flow-diff-file" data-testid="flow-diff-file" data-path={file.path}>
+        <div class="flow-diff-file__header" data-testid="flow-diff-header">
+          <code class="flow-diff-file__path">{file.path}</code>
           <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
             {file.status}
           </span>
           <span class="mono muted">+{file.insertions}/-{file.deletions}</span>
-        </p>
+          {#if !file.omitted}
+            <Button
+              variant="outline"
+              size="sm"
+              class="flow-diff-file__layout"
+              label={diffLayout === "unified" ? "Side by side" : "Unified"}
+              aria-pressed={diffLayout === "split"}
+              data-testid="flow-diff-layout"
+              onclick={() => (diffLayout = diffLayout === "unified" ? "split" : "unified")}
+            >
+              {diffLayout === "unified" ? "Side by side" : "Unified"}
+            </Button>
+          {/if}
+        </div>
         {#if file.omitted}
-          <p class="muted" style="margin: 4px 6px;" data-testid="flow-diff-omitted">
+          <p class="muted flow-diff-file__omitted" data-testid="flow-diff-omitted">
             {file.omitted === "large"
               ? "Content omitted: the file is larger than the review limit."
               : file.omitted === "binary"
@@ -100,7 +138,18 @@
                 : "Content omitted: the link target could not be read."}
           </p>
         {:else}
-          <div>{@html diffHtml(file.diff, DIFF_OPTIONS)}</div>
+          {@const source = diffSourceFor(file)}
+          {#if source.firstHunk !== null}
+            <div class="flow-diff-hunk" data-testid="flow-diff-hunk">{source.firstHunk}</div>
+          {/if}
+          <DiffView
+            data={source.data}
+            diffViewMode={diffMode}
+            diffViewTheme={layout.theme}
+            diffViewHighlight
+            diffViewWrap={false}
+            diffViewFontSize={12}
+          />
         {/if}
       </div>
     {:else}
@@ -296,7 +345,9 @@
                 Close diff
               </Button>
             </div>
-            {@render diffStack(detailFiles)}
+            <div class="panel__body panel__body--flush">
+              {@render diffStack(detailFiles)}
+            </div>
           </section>
         {/snippet}
       </DetailSplit>
@@ -305,45 +356,22 @@
     {#if focusedFile === null}
       <p class="empty">This file is no longer part of the change.</p>
     {:else}
-      <DetailSplit id="flow-file" label="File diff">
-        {#snippet main()}
-          <section class="panel" style="height: 100%;">
-            <div class="panel__header">
-              <h2 class="panel__title mono">{focusedFile.path}</h2>
-              <Button
-                variant="outline"
-                data-command={`tab.close.flow.${tab.id}`}
-                data-testid="close-flow-diff"
-                onclick={() => closeTab(tab)}
-              >
-                Close diff
-              </Button>
-            </div>
-            {@render diffStack([focusedFile])}
-          </section>
-        {/snippet}
-        {#snippet detail()}
-          <section class="panel" style="height: 100%;">
-            <div class="panel__header"><h2 class="panel__title">File</h2></div>
-            <div class="panel__body">
-              <dl class="kv-grid">
-                <dt>Path</dt><dd><code>{focusedFile.path}</code></dd>
-                <dt>Status</dt><dd>{focusedFile.status}</dd>
-                <dt>Insertions</dt><dd class="mono">+{focusedFile.insertions}</dd>
-                <dt>Deletions</dt><dd class="mono">-{focusedFile.deletions}</dd>
-              </dl>
-              {#if flow.verification !== null}
-                <p class="muted" style="margin-top: 8px;">
-                  Last verification
-                  <span class="badge" data-testid="flow-file-verification" data-tone={verificationTone(flow.verification.status)}>
-                    {flow.verification.status}
-                  </span>
-                </p>
-              {/if}
-            </div>
-          </section>
-        {/snippet}
-      </DetailSplit>
+      <section class="panel" style="height: 100%;" data-testid="flow-file-diff">
+        <div class="panel__header">
+          <h2 class="panel__title">File diff</h2>
+          <Button
+            variant="outline"
+            data-command={`tab.close.flow.${tab.id}`}
+            data-testid="close-flow-diff"
+            onclick={() => closeTab(tab)}
+          >
+            Close diff
+          </Button>
+        </div>
+        <div class="panel__body panel__body--flush">
+          {@render diffStack([focusedFile])}
+        </div>
+      </section>
     {/if}
   {:else if tab.kind === "checkpoint"}
     {#if checkpoint === null}

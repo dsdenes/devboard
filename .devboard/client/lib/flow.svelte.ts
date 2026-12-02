@@ -23,6 +23,44 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+const DRAFT_KEY = "devboard.flow.draft";
+
+/** One answer draft a reload carries back to its own question. */
+interface StoredDraft {
+  sessionId: string;
+  target: AnswerTarget;
+  questionId: string;
+  text: string;
+}
+
+function readStoredDraft(): StoredDraft | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<StoredDraft>;
+    if (
+      typeof value.sessionId !== "string" ||
+      (value.target !== "goal" && value.target !== "implementation" && value.target !== "conversation") ||
+      typeof value.questionId !== "string" ||
+      typeof value.text !== "string"
+    ) {
+      return null;
+    }
+    return value as StoredDraft;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDraft(draft: StoredDraft | null): void {
+  try {
+    if (draft === null) globalThis.localStorage?.removeItem(DRAFT_KEY);
+    else globalThis.localStorage?.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Storage may be unavailable or full; the page draft still works.
+  }
+}
+
 function appendLine(lines: string[], text: string, append: boolean): string[] {
   if (append && lines.length > 0) {
     return [...lines.slice(0, -1), (lines[lines.length - 1] ?? "") + text];
@@ -250,7 +288,43 @@ export class FlowStore {
     if (this.activity.length > 0) writeStoredActivity(this.sessionId, this.activity);
     this.notice = message.notice;
     this.history = message.history;
+    this.#restoreDraft();
     this.#settleAnswer();
+  }
+
+  /** Keeps the answer field for one question across a reload. The draft names
+   *  the session and question it belongs to, so a different question, a
+   *  different session, or a finished interview never restores it. */
+  setAnswer(target: AnswerTarget, value: string): void {
+    this.answers[target] = value;
+    const question = this.#pendingQuestion(target);
+    if (this.sessionId === null || question === null) {
+      if (value.trim().length === 0) writeStoredDraft(null);
+      return;
+    }
+    writeStoredDraft({
+      sessionId: this.sessionId,
+      target,
+      questionId: String(question.id),
+      text: value,
+    });
+  }
+
+  #restoreDraft(): void {
+    const stored = readStoredDraft();
+    if (stored === null) return;
+    const question = this.#pendingQuestion(stored.target);
+    const matches =
+      this.sessionId !== null &&
+      stored.sessionId === this.sessionId &&
+      question !== null &&
+      String(question.id) === stored.questionId;
+    if (matches) {
+      this.answers[stored.target] = stored.text;
+      return;
+    }
+    writeStoredDraft(null);
+    this.answers[stored.target] = "";
   }
 
   createGoal(): void {
@@ -263,6 +337,10 @@ export class FlowStore {
 
   cancelGoal(): void {
     connection.send({ type: "cancelFlowGoal" });
+  }
+
+  retryGoalResume(): void {
+    connection.send({ type: "retryFlowGoal" });
   }
 
   startImplementation(): void {
@@ -342,6 +420,7 @@ export class FlowStore {
     if (question !== null && String(question.id) === sent.id) return;
     this.pendingAnswer = null;
     this.answers[sent.target] = "";
+    writeStoredDraft(null);
   }
 
   /** Settles a dispatched conclusion once the board frame appends it: the
@@ -439,11 +518,13 @@ export class FlowStore {
       this.goalBrief = "";
       this.errorMessage = null;
       this.#settleAnswer();
+      this.#restoreDraft();
       return;
     }
     if (type === "flowGoalStopped") {
       this.goalCreation = null;
       this.goalCreationStartedAt = null;
+      writeStoredDraft(null);
       if (message.completed === true && typeof message.text === "string") {
         this.goal = message.text;
       }
@@ -478,12 +559,14 @@ export class FlowStore {
         this.goalCreation = {
           activity: this.goalCreation?.activity ?? [],
           question: pending,
+          error: this.goalCreation?.error ?? null,
         };
       } else if (message.target === "conversation") {
         if (this.conversation !== null) this.conversation = { ...this.conversation, question: pending };
       } else {
         this.question = pending;
       }
+      if (message.target === "goal") this.#restoreDraft();
       this.#settleAnswer();
       return;
     }

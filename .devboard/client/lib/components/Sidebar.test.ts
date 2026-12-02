@@ -146,6 +146,7 @@ function resetStores(): void {
   flow.status = "none";
   flow.checkpoints = [];
   flow.question = null;
+  flow.pr = null;
   agents.snapshots = {};
   delivery.reset();
   saveFeedback.dismiss();
@@ -911,6 +912,26 @@ test("Flow mode lists exactly Implementation, Flow goal, and History", async () 
   await tick();
   expect(implementation?.getAttribute("data-run-state")).toBe("answer");
   expect(badgeText(implementation as Element)).toBe("answer");
+});
+
+test("Flow keeps the pull request off the three-entry sidebar", async () => {
+  layout.mode = "flow";
+  layout.activeTab.flow = "flow-goal";
+  flow.pr = {
+    forge: "github",
+    number: 2348,
+    url: "https://github.com/dsdenes/devboard/pull/2348",
+    state: "live",
+  };
+  mount();
+  await tick();
+
+  expect(document.querySelector('[data-testid="flow-pr-row"]')).toBeNull();
+  expect(document.querySelector('[data-testid="open-flow-pr"]')).toBeNull();
+  const labels = [
+    ...document.querySelectorAll('.sidebar-group[aria-label="Flow surfaces"] .sidebar-item__label'),
+  ].map((entry) => entry.textContent?.trim());
+  expect(labels).toEqual(["Implementation", "Flow goal", "History"]);
 });
 
 test("each background-agent entry follows its own lifecycle and no Discover run", async () => {
