@@ -101,7 +101,7 @@ test("the implementation page keeps the goal off its own page", () => {
   };
 
   render(FlowImplementation, {
-    props: { openDecision: () => {}, openFile: () => {}, openCheckpoint: () => {} },
+    props: { openFile: () => {}, openCheckpoint: () => {} },
   });
 
   const text = document.body.textContent ?? "";

@@ -43,16 +43,20 @@
           </span>
           <span class="mono muted">{decision.files.length} files</span>
         </Button>
-        <label class="row-sm" style="gap: 4px;">
-          <input
-            type="checkbox"
-            checked={decision.accepted}
-            data-testid="flow-decision-accept"
-            data-command={`flow.decision.accept.${decision.id}`}
-            onchange={() => flow.toggleDecision(decision)}
-          />
-          <span class="muted">accepted</span>
-        </label>
+        <CommandButton
+          variant={decision.accepted ? "secondary" : "default"}
+          size="sm"
+          label={decision.accepted ? "Unaccept" : "Accept"}
+          busyLabel={decision.accepted ? "Unaccepting…" : "Accepting…"}
+          evidence={() => flow.decision(decision.id)?.accepted}
+          command={() => flow.toggleDecision(decision)}
+          data-command={`flow.decision.accept.${decision.id}`}
+          data-testid="flow-decision-accept"
+          aria-pressed={decision.accepted}
+          title={decision.accepted ? "Accepted; click to withdraw acceptance" : "Accept this decision"}
+        >
+          {decision.accepted ? "Unaccept" : "Accept"}
+        </CommandButton>
         <CommandButton
           variant="secondary"
           size="sm"

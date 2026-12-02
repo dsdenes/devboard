@@ -35,11 +35,11 @@ afterEach(() => {
 
 function mount(): void {
   render(FlowImplementation, {
-    props: { openDecision: () => {}, openFile: () => {}, openCheckpoint: () => {} },
+    props: { openFile: () => {}, openCheckpoint: () => {} },
   });
 }
 
-test("the implementation page is a stream beside the tracker and never shows the goal", () => {
+test("the implementation page stacks the stream over the tracker and never shows the goal", () => {
   flow.goal = "SECRET GOAL TEXT that belongs to the goal page";
   flow.goalCreation = {
     activity: ["interview line"],
@@ -55,6 +55,9 @@ test("the implementation page is a stream beside the tracker and never shows the
   expect(tracker).not.toBeNull();
   expect(stream?.contains(tracker as Node)).toBe(false);
   expect(tracker?.contains(stream as Node)).toBe(false);
+  expect(
+    (stream as Node).compareDocumentPosition(tracker as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 
   const streamText = stream?.textContent ?? "";
   expect(streamText).toContain("first line");
@@ -71,7 +74,7 @@ test("the implementation page is a stream beside the tracker and never shows the
   expect(document.querySelector('[data-testid="flow-goal-active"]')).toBeNull();
 });
 
-test("the tracker renders the board, steering, decisions, files, checkpoints, and blockers inline", () => {
+test("the tracker starts with steering and keeps files and commits; blockers sit above the stream", () => {
   flow.decisionBoard = "The decision board text.";
   flow.steering = [
     { id: "n1", timestamp: "2026-11-01T00:00:00.000Z", source: "developer", text: "Steer left", status: "new" },
@@ -87,6 +90,7 @@ test("the tracker renders the board, steering, decisions, files, checkpoints, an
       accepted: false,
     },
   ];
+  flow.question = { id: "q1", message: "Which path?", options: [] };
   flow.files = [
     { path: "src/a.ts", status: "modified", insertions: 2, deletions: 1, diff: "" },
   ];
@@ -107,39 +111,49 @@ test("the tracker renders the board, steering, decisions, files, checkpoints, an
 
   mount();
 
+  const stream = document.querySelector('[data-testid="flow-stream-pane"]');
   const tracker = document.querySelector('[data-testid="flow-tracker-scroll"]');
+  const blockers = document.querySelector('[data-testid="flow-blockers"]');
+  expect(tracker?.firstElementChild?.getAttribute("data-testid")).toBe("flow-steering");
+  expect(tracker?.textContent ?? "").toContain("Which path?");
+  expect(tracker?.textContent ?? "").not.toContain("The decision board text.");
+  expect(tracker?.textContent ?? "").not.toContain("One decision concept");
+  expect(tracker?.textContent ?? "").not.toContain("An open blocker");
+  expect(blockers).not.toBeNull();
+  expect(tracker?.contains(blockers as Node)).toBe(false);
+  expect(
+    (blockers as Node).compareDocumentPosition(stream as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
   const text = tracker?.textContent ?? "";
-  expect(text).toContain("The decision board text.");
   expect(text).toContain("Steer left");
   expect(text).toContain("developer");
-  expect(text).toContain("One decision concept");
-  expect(text).toContain("One decision summary");
-  expect(text).toContain("1 files");
   expect(text).toContain("src/a.ts");
   expect(text).toContain("+2/-1");
   expect(text).toContain("One checkpoint summary");
   expect(text).toContain("passed");
-  expect(text).toContain("An open blocker");
-  expect(text).toContain("A dismissed blocker");
-  expect(text).toContain("Dismissed");
-  expect(document.querySelectorAll('[data-testid="flow-blocker"]').length).toBe(2);
+  expect(blockers?.textContent ?? "").toContain("An open blocker");
+  expect(blockers?.textContent ?? "").not.toContain("A dismissed blocker");
+  expect(document.querySelectorAll('[data-testid="flow-blocker"]').length).toBe(1);
 });
 
-test("every inline tracker section shows its empty state", () => {
+test("the tracker shows its empty states without decision or blocker surfaces", () => {
   mount();
 
   const text = document.body.textContent ?? "";
   expect(text).toContain("No activity yet.");
-  expect(text).toContain("No decisions yet");
   expect(text).toContain("No steering notes yet.");
-  expect(text).toContain("No decisions yet.");
   expect(text).toContain("No changed files.");
   expect(text).toContain("No commits.");
-  expect(text).toContain("No blockers.");
   expect(text).toContain("No pull request yet.");
+  expect(text).not.toContain("No decisions");
+  expect(text).not.toContain("No blockers.");
+  expect(document.querySelector('[data-testid="flow-blockers"]')).toBeNull();
+  expect(document.querySelector('[data-testid="flow-decisions-section"]')).toBeNull();
+  expect(document.querySelector('[data-testid="flow-decisions-list"]')).toBeNull();
 });
 
-test("the pull request and verification keep their inline surface", () => {
+test("the pull request keeps its inline surface and verification is gone", () => {
   flow.status = "stopped";
   flow.pr = {
     forge: "github",
@@ -166,10 +180,8 @@ test("the pull request and verification keep their inline surface", () => {
   expect(document.querySelector('[data-testid="retry-flow-pr"]')).not.toBeNull();
   expect(document.querySelector('[data-testid="mark-flow-pr-ready"]')).not.toBeNull();
   expect(document.querySelector('[data-testid="merge-flow-pr"]')).not.toBeNull();
-  const verification = document.querySelector('[data-testid="flow-verification"]');
-  expect(verification?.textContent).toContain("bun test");
-  expect(verification?.textContent).toContain("passed");
-  expect(verification?.textContent).toContain("0 failing tests");
+  expect(document.querySelector('[data-testid="flow-verification"]')).toBeNull();
+  expect(document.body.textContent ?? "").not.toContain("bun test");
 });
 
 test("a restoring session disables the editing controls and shows the restore notice", () => {
@@ -178,10 +190,8 @@ test("a restoring session disables the editing controls and shows the restore no
 
   mount();
 
-  expect(document.querySelector('[data-testid="flow-decisions-state"]')?.textContent?.trim()).toBe(
-    "Restoring",
-  );
-  expect(document.querySelector('[data-testid="flow-decisions-restoring"]')).not.toBeNull();
+  expect(document.querySelector('[data-testid="flow-decisions-state"]')).toBeNull();
+  expect(document.querySelector('[data-testid="flow-decisions-restoring"]')).toBeNull();
   expect(
     (document.querySelector('[data-testid="flow-steering-text"]') as HTMLTextAreaElement).disabled,
   ).toBe(true);

@@ -1779,8 +1779,8 @@ kbd {
   line-height: 1.4;
 }
 
-/* Flow implementation: the retained stream and the tracker are two pages side
-   by side, and each owns its own scroll container. */
+/* Flow implementation: one column. The stream owns the top third of the
+   viewport and the tracker below it scrolls as one page. */
 .flow-implementation {
   display: flex;
   flex: 1;
@@ -1789,17 +1789,19 @@ kbd {
   min-height: 0;
 }
 
-.flow-implementation__split {
-  display: grid;
-  flex: 1;
-  gap: 8px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  min-height: 0;
+.flow-implementation__stream {
+  flex: 0 0 33vh;
+  min-height: 160px;
 }
 
-.flow-implementation__stream {
-  height: 100%;
-  min-height: 0;
+/* The interrupt: a blocker panel sits above the stream only while an open
+   blocker exists, and its own body scrolls before it crowds the stream. */
+.flow-implementation__blockers {
+  flex: 0 0 auto;
+}
+
+.flow-implementation__blockers .panel__body {
+  max-height: 24vh;
 }
 
 .flow-stream__body {

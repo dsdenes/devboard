@@ -407,7 +407,7 @@
   {#if tab === null}
     <p class="empty">No tab is open. Choose a surface from the sidebar.</p>
   {:else if tab.kind === "implementation"}
-    <FlowImplementation {openDecision} {openFile} {openCheckpoint} />
+    <FlowImplementation {openFile} {openCheckpoint} />
   {:else if tab.kind === "decision-board"}
     <div class="scroll-column">
       <DecisionBoard board={flow.decisionBoard} restoring={flow.restoring} />
