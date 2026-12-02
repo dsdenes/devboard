@@ -1,5 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+
+/** The shipped stylesheet, read the way `theme-tokens.test.ts` mounts it. */
+const CSS = readFileSync(new URL("./app.css", import.meta.url), "utf8");
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 
@@ -205,6 +209,14 @@ test("a decision detail shows one short description and swaps its right pane in 
   expect(view.container.textContent).toContain("The diff view changes renderer");
   expect(view.container.textContent).toContain("Details");
   expect(view.container.textContent).toContain("One renderer for every pane");
+
+  // The category pill carries the attribute the shared `.badge[data-category]`
+  // color code selects, and its class keeps the column from stretching it.
+  const category = view.getByTestId("flow-decision-category");
+  expect(category.textContent?.trim()).toBe("structure");
+  expect(category.getAttribute("data-category")).toBe("structure");
+  expect(category.classList.contains("flow-decision__category")).toBe(true);
+  expect(CSS).toMatch(/\.flow-decision__category\s*\{[^}]*align-self:\s*flex-start\s*;/);
 
   const files = view.getAllByTestId("flow-decision-file");
   expect(files).toHaveLength(2);

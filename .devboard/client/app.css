@@ -1724,6 +1724,12 @@ kbd {
   color: var(--flow-category-color);
 }
 
+/* The detail's column would stretch the pill across the panel; it stays
+   content-sized and left-aligned, like the decisions list's badge. */
+.flow-decision__category {
+  align-self: flex-start;
+}
+
 .flow-decision {
   align-items: center;
   border-left: 2px solid var(--flow-category-color, var(--border));

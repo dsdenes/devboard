@@ -180,7 +180,14 @@
     data-category={entry.category}
   >
     <div class="panel__body stack-sm">
-      <span class="badge" data-tone="accent">{entry.category}</span>
+      <span
+        class="badge flow-decision__category"
+        data-tone="accent"
+        data-category={entry.category}
+        data-testid="flow-decision-category"
+      >
+        {entry.category}
+      </span>
       <p class="flow-decision__summary" style="margin: 0;">{entry.summary}</p>
       <div>
         <div class="field__label">Details</div>
