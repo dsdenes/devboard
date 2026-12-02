@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from "./ui/button.svelte";
   import SaveFeedback from "./SaveFeedback.svelte";
+  import ExternalLink from "lucide-svelte/icons/external-link";
   import { DISCOVER_AGENTS } from "../../../lib/discover-agents.ts";
   import { SECTION_TABS, SKILL_TABS } from "../discover-format";
   import {
@@ -18,6 +19,7 @@
   import { discover } from "../discover.svelte";
   import { flow } from "../flow.svelte";
   import { goal, goalSkills } from "../goal.svelte";
+  import { isHttpUrl } from "../flow-presentation";
   import { laneLabel } from "../goal-presentation";
   import { goalDrafts } from "../goal-drafts.svelte";
   import { issues } from "../issues.svelte";
@@ -557,18 +559,34 @@
           <div class="sidebar-item__meta" style="padding: 0 6px 4px;">branch {flow.branch}</div>
         {/if}
         {#if flow.pr !== null}
-          <Button
-            bare
-            class="sidebar-item"
-            data-command="open.flow.overview"
-            title={flow.pr.url}
-            onclick={() => open("flow", "overview", "overview", "overview", "Overview")}
-          >
-            <span class="sidebar-item__label">Pull request</span>
-            <span class="badge" data-tone={flow.pr.state === "merged" ? "success" : "accent"}>
-              #{flow.pr.number} {flow.pr.state}
-            </span>
-          </Button>
+          {@const prLabel = `Open pull request #${flow.pr.number} on ${flow.pr.forge}`}
+          <div class="sidebar-item sidebar-item--row" data-testid="flow-pr-row">
+            <Button
+              bare
+              class="sidebar-item__action"
+              data-command="open.flow.overview"
+              title={flow.pr.url}
+              onclick={() => open("flow", "overview", "overview", "overview", "Overview")}
+            >
+              <span class="sidebar-item__label">Pull request</span>
+              <span class="badge" data-tone={flow.pr.state === "merged" ? "success" : "accent"}>
+                #{flow.pr.number} {flow.pr.state}
+              </span>
+            </Button>
+            {#if isHttpUrl(flow.pr.url)}
+              <a
+                class="sidebar-item__external"
+                href={flow.pr.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={prLabel}
+                title={prLabel}
+                data-testid="open-flow-pr"
+              >
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            {/if}
+          </div>
         {:else}
           <div class="sidebar-item__meta" style="padding: 0 6px 4px;">no pull request</div>
         {/if}

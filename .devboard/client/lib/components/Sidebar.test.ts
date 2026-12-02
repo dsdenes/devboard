@@ -146,6 +146,7 @@ function resetStores(): void {
   flow.status = "none";
   flow.checkpoints = [];
   flow.question = null;
+  flow.pr = null;
   agents.snapshots = {};
   delivery.reset();
   saveFeedback.dismiss();
@@ -896,6 +897,58 @@ test("the Flow Overview and Status entries read only flow.status and its questio
   });
   await tick();
   expect(flowEntries().map((entry) => entry.getAttribute("data-run-state"))).toEqual(["idle", "idle"]);
+});
+
+test("the Flow pull request row opens the forge PR beside its Overview action", async () => {
+  layout.mode = "flow";
+  layout.activeTab.flow = "steering";
+  flow.pr = {
+    forge: "github",
+    number: 2348,
+    url: "https://github.com/dsdenes/devboard/pull/2348",
+    state: "live",
+  };
+  const opened: Array<[string, string]> = [];
+  render(Sidebar, {
+    props: { openTab: (mode: string, tab: { id: string }) => opened.push([mode, tab.id]) },
+  });
+  await tick();
+
+  const row = document.querySelector<HTMLElement>('[data-testid="flow-pr-row"]');
+  expect(row).not.toBeNull();
+  expect(row?.querySelector(".sidebar-item__label")?.textContent?.trim()).toBe("Pull request");
+  expect(badgeText(row)).toBe("#2348 live");
+
+  const link = row?.querySelector<HTMLAnchorElement>('[data-testid="open-flow-pr"]') ?? null;
+  expect(link).not.toBeNull();
+  expect(link?.getAttribute("href")).toBe(flow.pr.url);
+  expect(link?.getAttribute("target")).toBe("_blank");
+  expect(link?.getAttribute("rel")).toContain("noopener");
+  expect(link?.getAttribute("aria-label")).toBe("Open pull request #2348 on github");
+
+  await fireEvent.click(link as Element);
+  expect(opened).toEqual([]);
+  expect(layout.activeTab.flow).toBe("steering");
+
+  await fireEvent.click(row?.querySelector('[data-command="open.flow.overview"]') as Element);
+  expect(opened).toEqual([["flow", "overview"]]);
+});
+
+test("a Flow pull request without an http URL renders no forge link", async () => {
+  layout.mode = "flow";
+  flow.pr = {
+    forge: "gitlab",
+    number: 7,
+    url: "git@gitlab.example.com:dsdenes/devboard.git",
+    state: "draft",
+  };
+  mount();
+  await tick();
+
+  expect(document.querySelector('[data-testid="open-flow-pr"]')).toBeNull();
+  const row = document.querySelector('[data-testid="flow-pr-row"]');
+  expect(row).not.toBeNull();
+  expect(badgeText(row)).toBe("#7 draft");
 });
 
 test("each background-agent entry follows its own lifecycle and no Discover run", async () => {

@@ -396,6 +396,50 @@ kbd {
   border-color: var(--border-strong);
 }
 
+/* A row whose Overview action and forge link are siblings: the container keeps
+   the item's geometry and hover, the button owns the label, the anchor the
+   external target. No anchor ever nests inside the row's button. */
+.sidebar-item--row {
+  cursor: default;
+  gap: 0;
+  padding: 0 2px 0 0;
+}
+
+.sidebar-item--row > .sidebar-item__action {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: var(--foreground);
+  cursor: pointer;
+  display: flex;
+  flex: 1 1 auto;
+  font-size: 12px;
+  gap: 6px;
+  min-height: 22px;
+  min-width: 0;
+  padding: 2px 6px;
+  text-align: left;
+}
+
+.sidebar-item--row > .sidebar-item__action:hover {
+  background: var(--secondary);
+}
+
+.sidebar-item__external {
+  align-items: center;
+  border-radius: 2px;
+  color: var(--muted-foreground);
+  display: flex;
+  flex: 0 0 auto;
+  padding: 2px;
+}
+
+.sidebar-item__external:hover {
+  background: var(--secondary);
+  color: var(--accent);
+}
+
 .sidebar-item__label {
   flex: 1;
   min-width: 0;
