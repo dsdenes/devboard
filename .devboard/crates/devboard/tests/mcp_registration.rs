@@ -13,16 +13,24 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// The harness workspace this test binary belongs to.
+/// The harness workspace whose shipped files this test proves.
 ///
-/// Cargo runs a package's test binary with the package root as its working
-/// directory, and that directory is resolved now: a target directory shared
-/// with another checkout can hand this test a binary compiled elsewhere, whose
-/// compile-time manifest path no longer exists.
+/// `cargo test` runs a package's test binary with the package root as its
+/// working directory, while the workspace runner (`bun run test`) executes the
+/// same binary from the harness directory. The compile-time manifest path
+/// names the checkout the binary was built in, and a target directory shared
+/// with another checkout can hand this test a binary whose checkout is gone.
+/// Each candidate is therefore probed for the shipped `omp/mcp.json`, so the
+/// test reads the tree it actually runs in.
 fn package_dir() -> PathBuf {
-    std::env::current_dir()
-        .expect("the test process's working directory")
-        .join("../..")
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors() {
+            if ancestor.join("omp/mcp.json").is_file() {
+                return ancestor.to_path_buf();
+            }
+        }
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn repo_root() -> PathBuf {
