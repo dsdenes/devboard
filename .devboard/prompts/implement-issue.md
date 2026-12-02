@@ -448,13 +448,16 @@ repository root — the canonical checkout's working directory, where the sessio
 starts:
 
 ```sh
-devboard land issue-<number>
+cargo run -p devboard --manifest-path .devboard/Cargo.toml -- land issue-<number>
 ```
 
-In a source checkout where `devboard` is not on `PATH`, the same call is
-`cargo run --manifest-path .devboard/Cargo.toml -p devboard -- land issue-<number>`. Never pass a
-`cd <checkout> &&` prefix and never name a path: the command resolves the integration checkout
-from the harness's own repository.
+Land with exactly that command: the relative `--manifest-path .devboard/Cargo.toml`, the package
+`-p devboard`, and the `--` before `land`. Never add a `cd <checkout> &&` prefix, never add
+`--quiet`, and never pipe the output through `tail`, `head`, or a `2>&1` wrapper; the command's own
+tail is the proof to report. A checkout whose harness is an installed binary and not a source tree
+carries no `.devboard/Cargo.toml`, so there the same call is that binary's own name —
+`devboard land issue-<number>` — with the same fixed `land issue-<number>` tail. Never name another
+path: the command resolves the integration checkout from the harness's own repository.
 
 That one call is the whole landing and its proof. It fetches the integration branch's upstream,
 fast-forwards the integration checkout to it, rebases the task branch onto the integration tip when
