@@ -2364,10 +2364,6 @@ pub struct GiteaRelease {
 }
 
 pub(crate) fn release_from_document(value: &Value) -> Option<GiteaRelease> {
-    published_release(value)
-}
-
-fn published_release(value: &Value) -> Option<GiteaRelease> {
     let tag = value.get("tag_name").and_then(Value::as_str)?;
     if tag.is_empty() || value.get("draft").and_then(Value::as_bool) == Some(true) {
         return None;
@@ -2405,7 +2401,7 @@ pub async fn gitea_list_releases(
         let short_page = entries.len() < GITEA_PAGE_SIZE;
         let mut added = 0;
         for entry in entries {
-            let Some(release) = published_release(entry) else {
+            let Some(release) = release_from_document(entry) else {
                 continue;
             };
             if !seen.insert(release.tag.clone()) {
