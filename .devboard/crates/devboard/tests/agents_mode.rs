@@ -2098,17 +2098,11 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
             ),
         "{served}"
     );
-    // The first mention of the skip tool already carries its one invocation
-    // form, and its dedicated rule rejects every shell form.
+    // The skip rule states that the runtime's generic MCP command section does
+    // not apply, names its one invocation, and requires the exact family key.
     assert!(
         served.contains(
-            "- Everything this call needs is above. Do not read, search, list, or run anything in the\n  repository: the only tool calls this turn makes are the open-issue reads and exactly one\n  `issue_create` or `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ family, reason })`,\n  the session-tool binding that records this family's skip."
-        ),
-        "{served}"
-    );
-    assert!(
-        served.contains(
-            "- Call `mcp_optimizer_proposal_skip` only as its session-tool binding,\n  `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ \"family\": <key>, \"reason\": <text> })`,\n  in `eval`, and never as a bash command: `--help`, `--family`, `--reason`, a `cd … &&`\n  prefix, `2>&1`, and `| head` are never valid on it."
+            "- The runtime's generic `MCP Tool Commands` section does not apply to\n  `mcp__devboard_mcp_optimizer_proposal_skip`: it has no shell form and no `--help`.\n  Its only invocation is\n  `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ \"family\": <key>, \"reason\": <text> })`\n  inside `eval`, and `family` is the exact family key, never a route or a command string.\n  `--family`, `--reason`, a `cd … &&` prefix, `2>&1`, and `| head` are never valid on it."
         ),
         "{served}"
     );
@@ -2130,7 +2124,6 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         ),
         "{served}"
     );
-    assert!(!served.contains("MCP Tool Commands"), "{served}");
     assert!(
         served.contains(
             "- Spell every argument exactly as the tool's schema names it: `mcp_optimizer_proposal_skip`\n  takes `family` and `reason`, never `familyKey` or `family_key`."
