@@ -188,6 +188,26 @@
             }
           },
           {
+            "name": "devboard_land",
+            "title": "Land a branch",
+            "description": "Lands one worktree branch into the repository's integration checkout: one fast-forward merge, one push to its tracking upstream, and the remote-tip read-back. It resolves the checkout from the repository itself, so no working directory, manifest path, or package name is passed. Returns the merged commit, the verified remote tip, and the checkout's ahead/behind counts, and a refused landing answers its first stderr line as the tool error.",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "branch": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "branch"
+              ]
+            },
+            "covers": [
+              "cargo run"
+            ]
+          },
+          {
             "name": "devboard_status",
             "title": "Read Devboard status",
             "description": "Returns the resolved repository root, harness directory, state directory, the checkout's branch, upstream, and ahead/behind counts, live dashboard port and pid when one exists, and the harness version state.",

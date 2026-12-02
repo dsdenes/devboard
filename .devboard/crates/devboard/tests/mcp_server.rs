@@ -124,6 +124,78 @@ fn tool_result(frames: &[Value], id: i64) -> Value {
     serde_json::from_str::<Value>(text).expect("tool JSON")
 }
 
+fn git(directory: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(["-c", "user.name=Land Test"])
+        .args(["-c", "user.email=land@example.test"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "init.defaultBranch=main"])
+        .args(args)
+        .output()
+        .unwrap_or_else(|error| panic!("git {}: {error}", args.join(" ")));
+    assert!(
+        output.status.success(),
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// A bare origin, the integration clone beside it, and one committed worktree
+/// branch the land tool can merge and push.
+fn landing_fixture(label: &str) -> McpContext {
+    let root = private_root(label);
+    let origin = root.join("origin.git");
+    let origin_text = origin.to_str().expect("a fixture path").to_string();
+    git(
+        &root,
+        &[
+            "init",
+            "--quiet",
+            "--bare",
+            "--initial-branch=main",
+            &origin_text,
+        ],
+    );
+    let repo = root.join("repo");
+    git(&root, &["clone", "--quiet", &origin_text, "repo"]);
+    std::fs::write(repo.join("README.md"), "seed\n").expect("a seed file");
+    git(&repo, &["add", "README.md"]);
+    git(&repo, &["commit", "--quiet", "-m", "chore: seed"]);
+    git(&repo, &["push", "--quiet", "-u", "origin", "main"]);
+    let worktree = root.join("issue-1");
+    let worktree_text = worktree.to_str().expect("a fixture path").to_string();
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "issue-1",
+            &worktree_text,
+            "main",
+        ],
+    );
+    std::fs::write(worktree.join("change.md"), "change\n").expect("a branch file");
+    git(&worktree, &["add", "change.md"]);
+    git(&worktree, &["commit", "--quiet", "-m", "feat: branch"]);
+    let harness = repo.join(".devboard");
+    let state = root.join("state");
+    std::fs::create_dir_all(&harness).expect("the harness");
+    std::fs::create_dir_all(&state).expect("the state");
+    McpContext {
+        repo_dir: repo,
+        harness_dir: harness,
+        state_dir: state,
+        environment: HashMap::new(),
+        dashboards: Some(Vec::new()),
+    }
+}
+
 #[tokio::test]
 async fn the_stdio_server_answers_initialize_list_and_the_core_tools() {
     let context = fixture("core");
@@ -267,6 +339,75 @@ async fn the_stdio_server_answers_initialize_list_and_the_core_tools() {
     assert_eq!(counts["goal_spec_write"], 1);
     assert_eq!(counts["agent_sessions_list"], 1);
     assert_eq!(counts["verification_run"], 1);
+}
+
+/// The land tool names only the branch: the server's own repository is the
+/// checkout, and the returned proof carries the merged commit and the tip the
+/// remote answered.
+#[tokio::test]
+async fn the_land_tool_lands_the_branch_and_returns_the_remote_proof() {
+    let context = landing_fixture("land");
+    let frames = drive(
+        &context,
+        &[json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "devboard_land", "arguments": {"branch": "issue-1"}},
+        })],
+    )
+    .await;
+
+    let landed = tool_result(&frames, 1);
+    assert_eq!(landed["ok"], true);
+    let merged = landed["mergedCommit"]
+        .as_str()
+        .expect("the merged commit")
+        .to_string();
+    assert_eq!(landed["remoteTip"], merged);
+    assert_eq!(landed["ahead"], 0);
+    assert_eq!(landed["behind"], 0);
+    assert_eq!(
+        landed["detail"], "landed issue-1 into main",
+        "the detail is the command's first proof line"
+    );
+
+    assert_eq!(git(&context.repo_dir, &["rev-parse", "HEAD"]), merged);
+    let remote = git(
+        &context.repo_dir,
+        &["ls-remote", "origin", "refs/heads/main"],
+    );
+    assert_eq!(remote.split_whitespace().next(), Some(merged.as_str()));
+    assert_eq!(
+        devboard::mcp::tool_invocation_counts(&context.state_dir, &context.repo_dir)
+            ["devboard_land"],
+        1
+    );
+}
+
+/// A refused landing answers the land path's own first line as the tool error,
+/// so a caller reads the cause instead of a transcript.
+#[tokio::test]
+async fn a_refused_landing_answers_its_first_line_as_the_tool_error() {
+    let context = landing_fixture("land-refused");
+    let frames = drive(
+        &context,
+        &[json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "devboard_land", "arguments": {"branch": "issue-absent"}},
+        })],
+    )
+    .await;
+
+    assert_eq!(reply(&frames, 1)["result"]["isError"], true);
+    let error = tool_result(&frames, 1);
+    let text = error["error"].as_str().expect("the tool error");
+    assert!(
+        text.starts_with("the branch issue-absent does not exist in "),
+        "{text}"
+    );
 }
 
 /// A credential holding a quote is JSON-escaped inside the encoded result, so

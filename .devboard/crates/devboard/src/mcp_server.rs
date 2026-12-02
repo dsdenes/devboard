@@ -739,6 +739,7 @@ fn mutating_tool(name: &str) -> bool {
         "background_agent_control"
             | "mcp_optimizer_proposal_skip"
             | "design_release_request"
+            | "devboard_land"
             | "discover_glossary_stage"
             | "discover_pr_knowledge_stage"
             | "discover_pr_style_stage"
@@ -1109,6 +1110,7 @@ async fn dispatch(
             background_agent_get(context, &id).await
         }
         "background_agents_list" => Ok(json!({"agents": background_agents_list(context).await?})),
+        "devboard_land" => land_branch(context, args).await,
         "devboard_status" => devboard_status(context).await,
         "design_release_request" => design_release_request(context, args),
         "discover_glossary_stage" => stage_discover_glossary(context, args),
@@ -1629,6 +1631,35 @@ async fn live_version(dashboard: &LiveDashboard) -> Option<Value> {
         "latest": reply.get("latest").cloned().filter(|value| value.is_string()).unwrap_or(Value::Null),
         "stale": reply.get("stale").and_then(Value::as_bool) == Some(true),
         "source": reply.get("source").and_then(Value::as_bool) == Some(true),
+    }))
+}
+
+/// Lands one branch through the existing `devboard land` path: one
+/// fast-forward merge, one push, and the remote-tip proof. The checkout is the
+/// server's own repository, so the caller names only the branch.
+async fn land_branch(context: &McpContext, args: &Map<String, Value>) -> Result<Value, String> {
+    let branch = string_argument(args, "branch")?;
+    let landing = crate::land::land(Some(&context.repo_dir), &branch)
+        .await
+        .map_err(|error| {
+            error
+                .to_string()
+                .lines()
+                .next()
+                .unwrap_or("the landing failed")
+                .to_string()
+        })?;
+    Ok(json!({
+        "ok": true,
+        "mergedCommit": landing.merged,
+        "remoteTip": landing.remote_tip,
+        "ahead": landing.ahead,
+        "behind": landing.behind,
+        "detail": landing
+            .lines()
+            .first()
+            .cloned()
+            .unwrap_or_else(|| format!("landed {branch} into {}", landing.integration)),
     }))
 }
 

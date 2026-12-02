@@ -139,6 +139,13 @@ fn catalog() -> Vec<Value> {
             None,
         ),
         tool(
+            "devboard_land",
+            "Land a branch",
+            "Lands one worktree branch into the repository's integration checkout: one fast-forward merge, one push to its tracking upstream, and the remote-tip read-back. It resolves the checkout from the repository itself, so no working directory, manifest path, or package name is passed. Returns the merged commit, the verified remote tip, and the checkout's ahead/behind counts, and a refused landing answers its first stderr line as the tool error.",
+            object_schema(json!({"branch": string_schema()}), &["branch"]),
+            Some(&["cargo run"]),
+        ),
+        tool(
             "devboard_status",
             "Read Devboard status",
             "Returns the resolved repository root, harness directory, state directory, the checkout's branch, upstream, and ahead/behind counts, live dashboard port and pid when one exists, and the harness version state.",

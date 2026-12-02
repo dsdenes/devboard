@@ -83,6 +83,7 @@
     },
     {
       "name": "branch",
+      "at": "frames",
       "reason": "a worktree branch name derived from a generated run id"
     },
     {
