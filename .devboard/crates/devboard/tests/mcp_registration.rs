@@ -13,8 +13,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+/// The harness workspace this test binary belongs to.
+///
+/// Cargo runs a package's test binary with the package root as its working
+/// directory, and that directory is resolved now: a target directory shared
+/// with another checkout can hand this test a binary compiled elsewhere, whose
+/// compile-time manifest path no longer exists.
 fn package_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    std::env::current_dir()
+        .expect("the test process's working directory")
+        .join("../..")
 }
 
 fn repo_root() -> PathBuf {
