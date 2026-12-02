@@ -541,6 +541,38 @@ async fn a_named_worktree_typechecks_the_tree_the_run_edits() {
 }
 
 #[tokio::test]
+async fn a_check_waits_out_a_program_another_writer_still_holds() {
+    let fixture = Fixture::new("exec-busy");
+    let harness = fixture
+        .context
+        .harness_dir
+        .canonicalize()
+        .unwrap_or_else(|_| fixture.context.harness_dir.clone());
+    // An open write descriptor answers `Text file busy` for as long as it is
+    // held, which is what the whole suite's concurrent forks do to a stub. The
+    // check must wait it out instead of reporting the writer's race.
+    let held = std::fs::OpenOptions::new()
+        .write(true)
+        .open(fixture.root.join("bin/bun"))
+        .unwrap();
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        drop(held);
+    });
+
+    let result = run_with(&fixture, json!({"check": "test"}), 0).await;
+    release.await.unwrap();
+    assert_eq!(
+        result["exitCode"], 0,
+        "a transiently busy program failed the check: {result}"
+    );
+    assert_eq!(
+        fixture.calls().last().cloned(),
+        Some(format!("{}|run test:client", harness.display()))
+    );
+}
+
+#[tokio::test]
 async fn a_worktree_name_outside_the_repository_is_refused() {
     let fixture = Fixture::new("worktree-refused");
     std::fs::create_dir_all(fixture.context.repo_dir.join(".worktree/issue-8")).unwrap();

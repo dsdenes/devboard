@@ -45,6 +45,11 @@ pub const VERIFICATION_PATH_MAX: usize = 50;
 /// The most `packages` or `tests` names one focused Rust check can carry.
 pub const VERIFICATION_TARGET_MAX: usize = 16;
 
+/// How often a check's program is executed again while another fork in this
+/// process still holds it open for writing, and the pause between attempts.
+const VERIFICATION_EXEC_ATTEMPTS: usize = 250;
+const VERIFICATION_EXEC_PAUSE_MS: u64 = 20;
+
 pub const JOURNAL_SEARCH_MAX_RECORDS: usize = 200;
 pub const JOURNAL_SEARCH_MAX_BYTES: usize = 64 * 1024;
 
@@ -3792,6 +3797,41 @@ struct PipeState {
     overflowed: bool,
 }
 
+/// Whether the kernel refused an exec because the program was open for writing.
+fn exec_blocked(error: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        error.raw_os_error() == Some(libc::ETXTBSY)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = error;
+        false
+    }
+}
+
+/// Executes one check, retrying an exec the kernel refused as `ETXTBSY`.
+///
+/// Writing a program and forking in this process are independent: a fork in
+/// another thread inherits the open write descriptor of a stub or a freshly
+/// built program, and the kernel answers `Text file busy` until that child
+/// execs. The refusal is the writer's race, never the check's verdict, so the
+/// same command is executed again over a bounded window before it is reported.
+async fn exec_check(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<tokio::process::Child> {
+    let mut attempts = 0;
+    loop {
+        match command.spawn() {
+            Err(error) if exec_blocked(&error) && attempts < VERIFICATION_EXEC_ATTEMPTS => {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(VERIFICATION_EXEC_PAUSE_MS)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
 async fn run_verification(
     context: &McpContext,
     args: &Map<String, Value>,
@@ -3968,7 +4008,7 @@ async fn run_verification_with(
     #[cfg(unix)]
     command.process_group(0);
 
-    let mut child = match command.spawn() {
+    let mut child = match exec_check(&mut command).await {
         Ok(child) => child,
         Err(error) => {
             drop(log);
