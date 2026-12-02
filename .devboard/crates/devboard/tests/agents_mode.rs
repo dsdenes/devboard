@@ -2062,7 +2062,15 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         served.contains("\"route\": \"xd://mcp__devboard_issue_get\""),
         "{served}"
     );
-    assert!(!served.contains("--help"), "{served}");
+    // The one `--help` mention rejects the bash forms as arguments; the prompt
+    // never renders a shell flag or a `--help` probe for those names.
+    assert_eq!(served.matches("--help").count(), 1, "{served}");
+    assert!(
+        served.contains(
+            "`--help`, `--state`,\n  `--limit`, `2>&1`, `| head`, and `| jq` are never valid on it"
+        ),
+        "{served}"
+    );
     assert!(!served.contains("MCP Tool Commands"), "{served}");
     assert!(
         served.contains(
