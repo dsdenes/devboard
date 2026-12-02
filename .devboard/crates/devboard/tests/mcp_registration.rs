@@ -423,6 +423,32 @@ fn devboard_harness_dir_wins_over_the_checkout() {
 }
 
 #[test]
+fn the_build_directory_resolves_the_harness_beside_the_checkout() {
+    let fixture = Fixture::new("cargo-target-dir");
+    let builds = canonical(&fixture.mkdir("builds"));
+    let release = fixture.stub("builds/release/devboard", "release");
+    fixture.stub("builds/debug/devboard", "debug");
+    let builds_text = builds.to_string_lossy().to_string();
+
+    let output = run_probe(
+        fixture.path(),
+        &[("CARGO_TARGET_DIR", &builds_text)],
+        HANDSHAKE,
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_text(&output));
+    assert_eq!(stub_stdout(&output), "release mcp");
+
+    fs::remove_file(&release).expect("removing release");
+    let output = run_probe(
+        fixture.path(),
+        &[("CARGO_TARGET_DIR", &builds_text)],
+        HANDSHAKE,
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_text(&output));
+    assert_eq!(stub_stdout(&output), "debug mcp");
+}
+
+#[test]
 fn devboard_bin_wins_over_a_harness_directory() {
     let fixture = Fixture::new("bin-env");
     fixture.stub(".devboard/bin/devboard", "checkout");
@@ -690,6 +716,32 @@ fn the_preflight_passes_the_project_argument_to_the_build_tree_stub() {
     let output = run_preflight(fixture.path(), &["sub"], &[]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr_text(&output));
     assert_eq!(stub_stdout(&output), "debug preflight ui-ux sub");
+}
+
+#[test]
+fn the_preflight_resolves_the_harness_under_the_build_directory() {
+    let fixture = Fixture::new("preflight-build-dir");
+    let builds = canonical(&fixture.mkdir("builds"));
+    let release = fixture.stub("builds/release/devboard", "release");
+    fixture.stub("builds/debug/devboard", "debug");
+    let builds_text = builds.to_string_lossy().to_string();
+
+    let output = run_preflight(
+        fixture.path(),
+        &["."],
+        &[("CARGO_TARGET_DIR", &builds_text)],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_text(&output));
+    assert_eq!(stub_stdout(&output), "release preflight ui-ux .");
+
+    fs::remove_file(&release).expect("removing release");
+    let output = run_preflight(
+        fixture.path(),
+        &["."],
+        &[("CARGO_TARGET_DIR", &builds_text)],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_text(&output));
+    assert_eq!(stub_stdout(&output), "debug preflight ui-ux .");
 }
 
 #[test]

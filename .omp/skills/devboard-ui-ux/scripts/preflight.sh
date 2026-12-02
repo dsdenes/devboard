@@ -9,9 +9,11 @@
 # wins: $DEVBOARD_BIN, then a harness directory named by
 # $DEVBOARD_HARNESS_DIR, then the checkout's .devboard found from the git top
 # level, the project root, or the working directory, then the installed prefix
-# beside $PI_CODING_AGENT_DIR, then devboard on PATH. A harness directory
-# offers bin/devboard, then target/release/devboard, then
-# target/debug/devboard. No JavaScript runtime is required.
+# beside $PI_CODING_AGENT_DIR, then the build directory named by
+# $CARGO_TARGET_DIR, then devboard on PATH. A harness directory offers
+# bin/devboard, then target/release/devboard, then target/debug/devboard; the
+# build directory offers release/devboard, then debug/devboard. No JavaScript
+# runtime is required.
 
 set -eu
 
@@ -39,12 +41,20 @@ if [ -z "$devboard_bin" ]; then
     done
   done
 fi
+if [ -z "$devboard_bin" ] && [ -n "${CARGO_TARGET_DIR:-}" ]; then
+  for relative in release/devboard debug/devboard; do
+    if [ -x "$CARGO_TARGET_DIR/$relative" ] && [ ! -d "$CARGO_TARGET_DIR/$relative" ]; then
+      devboard_bin=$CARGO_TARGET_DIR/$relative
+      break
+    fi
+  done
+fi
 if [ -z "$devboard_bin" ] && command -v devboard >/dev/null 2>&1; then
   devboard_bin=$(command -v devboard)
 fi
 
 if [ -z "$devboard_bin" ]; then
-  printf '%s\n' "preflight: no devboard executable found: searched DEVBOARD_BIN, DEVBOARD_HARNESS_DIR, then .devboard/bin/devboard, .devboard/target/release/devboard, and .devboard/target/debug/devboard from the git top level, the project root, the working directory, PI_CODING_AGENT_DIR/.., and PATH; build it with 'cd .devboard && cargo build' or set DEVBOARD_BIN" >&2
+  printf '%s\n' "preflight: no devboard executable found: searched DEVBOARD_BIN, DEVBOARD_HARNESS_DIR, then .devboard/bin/devboard, .devboard/target/release/devboard, and .devboard/target/debug/devboard from the git top level, the project root, the working directory, PI_CODING_AGENT_DIR/.., CARGO_TARGET_DIR, and PATH; build it with 'cd .devboard && cargo build' or set DEVBOARD_BIN" >&2
   exit 127
 fi
 
