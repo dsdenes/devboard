@@ -323,13 +323,17 @@ fn stderr_text(output: &Output) -> String {
 #[test]
 fn the_real_registration_answers_initialize_and_tools_list_from_the_repo_root() {
     let root = repo_root();
+    // The configured build directory keeps the harness binary outside the
+    // checkout, so the registered probe's ambient search cannot find it; the
+    // compiled binary is handed to the probe and its protocol stays the subject.
+    let devboard = env!("CARGO_BIN_EXE_devboard");
     for cwd in [
         root.clone(),
         root.join(".devboard"),
         root.join(".devboard/crates"),
     ] {
         assert!(cwd.is_dir(), "{} is a directory", cwd.display());
-        let output = run_probe(&cwd, &[], HANDSHAKE);
+        let output = run_probe(&cwd, &[("DEVBOARD_BIN", devboard)], HANDSHAKE);
         assert_eq!(
             output.status.code(),
             Some(0),
@@ -347,10 +351,7 @@ fn the_real_registration_answers_initialize_and_tools_list_from_the_repo_root() 
         let (name, version, tools) =
             handshake(&output).unwrap_or_else(|| panic!("{} served the protocol", cwd.display()));
         assert_eq!(name, "devboard", "from {}", cwd.display());
-        // A runner's cached `target` can hand the probe a harness built from
-        // another checkout; the registration must resolve a working harness,
-        // and its version must be a real release version, not necessarily the
-        // exact source version this test binary carries.
+        // The probe must report a real release version, not a placeholder.
         assert!(
             version.split('.').count() == 3
                 && version.split('.').all(|part| part.parse::<u64>().is_ok()),
@@ -645,13 +646,17 @@ fn an_unset_or_empty_harness_variable_never_expands_to_the_root() {
 #[test]
 fn the_preflight_resolves_the_checkout_from_the_repo_root_and_its_project_argument() {
     let root = repo_root();
+    // The configured build directory keeps the harness binary outside the
+    // checkout, so the script's ambient search cannot find it; the compiled
+    // binary is handed to the script and the root resolution stays the subject.
+    let devboard = env!("CARGO_BIN_EXE_devboard");
     let cases = [
         (root.clone(), ".".to_string()),
         (root.join(".devboard"), ".".to_string()),
         (root.clone(), root.to_string_lossy().to_string()),
     ];
     for (cwd, argument) in cases {
-        let output = run_preflight(&cwd, &[argument.as_str()], &[]);
+        let output = run_preflight(&cwd, &[argument.as_str()], &[("DEVBOARD_BIN", devboard)]);
         assert_eq!(
             output.status.code(),
             Some(0),
