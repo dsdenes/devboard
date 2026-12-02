@@ -30,7 +30,9 @@ comment on, close, or reopen another issue.
   write that answers `No such tool` gets exactly one corrected attempt: copy a name from the
   `Mounted devices:` list in that same error or recompose it by this rule, and change nothing
   else. Never re-issue the identical call and never retry a variant whose `i` text is the only
-  difference.
+  difference. Devboard MCP tools are called by their mounted names with schema arguments —
+  `mcp__devboard_status` takes no arguments — so never run `--help`, shell redirection, or a
+  `head`/`jq` pipe against an `mcp__devboard_*` name.
 - Resolve the session's host and checkout state exactly once, before any forge read or write: make
   one argument-free `devboard_status` MCP call. Take `<REPO_DIR>` from its `repositoryRoot` — the
   checkout's worktree path — along with `harnessDirectory`, `stateDirectory`, and its `git`
