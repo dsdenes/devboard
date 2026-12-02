@@ -1,4 +1,6 @@
-import { codePointPrefix, slowUiActionIdempotencyKey } from "./notification-issue";
+import { fnv1a64 } from "./hash";
+import { codePointPrefix } from "./notification-issue";
+import { deliverReport } from "./report-resource";
 import type { NotificationIssueState } from "./types";
 
 /**
@@ -214,6 +216,32 @@ export function actionSubject(command: Record<string, unknown>): string {
 /** `<command>|<subject>|<route>`: elapsed time and timestamps never enter it. */
 export function actionIdentity(command: string, subject: string, route: string): string {
   return `${command}|${subject}|${route}`;
+}
+
+/**
+ * The `Idempotency-Key` one slow UI action files under. The action identity is
+ * identical in every page session, so a reload or a second window posts the
+ * same key and the server replays the issue already filed instead of creating
+ * a duplicate inside its 24-hour retention window.
+ */
+export function slowUiActionIdempotencyKey(identity: string): string {
+  return `slow-ui-action:${fnv1a64(identity)}`;
+}
+
+type FetchLike = typeof fetch;
+
+/**
+ * Files one slow UI action through the existing `/reports` endpoint. The
+ * report is already bounded and its first line becomes the issue title. The
+ * keyed request lets the server's 24-hour record guarantee one issue per
+ * action identity across page sessions.
+ */
+export async function fileSlowUiAction(
+  report: string,
+  idempotencyKey: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  return deliverReport({ action: "REPORT", report }, idempotencyKey, fetchImpl);
 }
 
 function capped(value: string, limit: number): string {

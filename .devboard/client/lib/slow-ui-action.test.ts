@@ -1,17 +1,18 @@
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { ConnectionStore } from "./connection.svelte";
 import { fileReport, writeGoalDraft } from "./feedback-transport";
 import { GoalDraftsStore } from "./goal-drafts.svelte";
 import { notifications } from "./notifications.svelte";
-import { slowUiActionIdempotencyKey } from "./notification-issue";
 import {
   SLOW_UI_ACTION_BUDGET_MS,
   SLOW_UI_ACTION_INSTRUCTION,
   SlowUiActionGuard,
   actionIdentity,
   actionSubject,
+  fileSlowUiAction,
   slowActionReport,
   slowUiAction,
+  slowUiActionIdempotencyKey,
   type SlowUiActionContext,
   type SlowUiActionNotice,
   type SlowUiActionSink,
@@ -19,6 +20,20 @@ import {
 import type { NotificationIssueState } from "./types";
 
 const DISPATCHED_AT = Date.parse("2026-11-07T12:00:00.000Z");
+
+function created(href = "http://localhost:3001/dsdenes/devboard/issues/42"): Response {
+  return new Response(JSON.stringify({ links: { issue: { href } } }), {
+    status: 201,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function refused(detail = "The issue could not be filed."): Response {
+  return new Response(JSON.stringify({ detail }), {
+    status: 502,
+    headers: { "content-type": "application/json" },
+  });
+}
 
 const context: SlowUiActionContext = {
   route: "/issues",
@@ -618,4 +633,55 @@ test("the two operator POST helpers register their endpoint actions", () => {
   ]);
   expect(sink.posts).toHaveLength(2);
   guard.reset();
+});
+
+describe("slow UI action filing", () => {
+  test("posts the bounded report under the stable action key", async () => {
+    const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ input, init });
+      return created("http://localhost:3001/dsdenes/devboard/issues/88");
+    }) as typeof fetch;
+    const key = slowUiActionIdempotencyKey("startAgent|scout|/issues");
+    const outcome = await fileSlowUiAction(
+      "Slow UI action: startAgent scout exceeded the 1000 ms budget.",
+      key,
+      fetchImpl,
+    );
+
+    expect(outcome).toEqual({
+      ok: true,
+      url: "http://localhost:3001/dsdenes/devboard/issues/88",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.input).toBe("/reports");
+    expect(calls[0]?.init?.headers).toEqual({
+      "content-type": "application/json",
+      "idempotency-key": key,
+    });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      action: "REPORT",
+      report: "Slow UI action: startAgent scout exceeded the 1000 ms budget.",
+    });
+    expect(key).toMatch(/^slow-ui-action:[0-9a-f]{16}$/);
+  });
+
+  test("returns the server detail and keeps the same key for one identity", async () => {
+    const keys: string[] = [];
+    const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      keys.push((init?.headers as Record<string, string>)["idempotency-key"] ?? "");
+      return refused("The Gitea reporting address is not configured.");
+    }) as typeof fetch;
+    const identity = "stopAgent|scout|/issues";
+
+    const outcome = await fileSlowUiAction("Slow report", slowUiActionIdempotencyKey(identity), fetchImpl);
+    expect(outcome).toEqual({
+      ok: false,
+      error: "The Gitea reporting address is not configured.",
+    });
+    await fileSlowUiAction("Slow report", slowUiActionIdempotencyKey(identity), fetchImpl);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[0]).toBe(slowUiActionIdempotencyKey(identity));
+  });
 });

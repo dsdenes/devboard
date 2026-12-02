@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import { fnv1a64 } from "./hash.ts";
 import { deliverReport } from "./report-resource.ts";
 import type { AppNotification, Severity } from "./notifications.svelte";
 
@@ -104,29 +105,6 @@ export function notificationIdempotencyKey(item: AppNotification): string {
   return `notification-error:${fnv1a64(notificationIdentity(item))}`;
 }
 
-/**
- * The `Idempotency-Key` one slow UI action files under. The action identity is
- * identical in every page session, so a reload or a second window posts the
- * same key and the server replays the issue already filed instead of creating
- * a duplicate inside its 24-hour retention window.
- */
-export function slowUiActionIdempotencyKey(identity: string): string {
-  return `slow-ui-action:${fnv1a64(identity)}`;
-}
-
-/**
- * FNV-1a over the identity's UTF-8 bytes: a fixed 16-hex-digit key that is
- * pure ASCII, well inside the header's 255-character bound.
- */
-function fnv1a64(value: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(value)) {
-    hash ^= BigInt(byte);
-    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
-  }
-  return hash.toString(16).padStart(16, "0");
-}
-
 /** The request one notification posts, with the instruction an error carries. */
 export function notificationIssueRequest(
   item: AppNotification,
@@ -144,20 +122,6 @@ export function notificationIssueRequest(
     viewport: context.viewport,
     captured_at: context.capturedAt,
   };
-}
-
-/**
- * Files one slow UI action through the existing `/reports` endpoint. The
- * report is already bounded and its first line becomes the issue title. The
- * keyed request lets the server's 24-hour record guarantee one issue per
- * action identity across page sessions.
- */
-export async function fileSlowUiAction(
-  report: string,
-  idempotencyKey: string,
-  fetchImpl: FetchLike = fetch,
-): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  return deliverReport({ action: "REPORT", report }, idempotencyKey, fetchImpl);
 }
 
 type FetchLike = typeof fetch;

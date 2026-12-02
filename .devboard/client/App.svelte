@@ -35,13 +35,12 @@
   import { notifications } from "./lib/notifications.svelte";
   import { ompCommands } from "./lib/omp-commands.svelte";
   import { pageVisibility } from "./lib/page-visibility.svelte";
-  import { fileSlowUiAction } from "./lib/notification-issue";
   import { collectPendingQuestions, osNotifications } from "./lib/os-notifications.svelte";
   import { providers } from "./lib/providers.svelte";
   import { installVisibilityCadence, queryClient } from "./lib/query-client";
   import { resources } from "./lib/resources.svelte";
   import { delivery } from "./lib/delivery.svelte";
-  import { slowUiAction, type SlowUiActionContext } from "./lib/slow-ui-action";
+  import { slowUiAction, fileSlowUiAction, type SlowUiActionContext } from "./lib/slow-ui-action";
   import type { FeedbackAction, FeedbackPhase, Mode } from "./lib/types";
   import { MINIMUM_VIEWPORT, viewport } from "./lib/viewport.svelte";
 
