@@ -193,7 +193,7 @@ pub fn discover_dashboards(repo_dir: &Path) -> Vec<LiveDashboard> {
         .filter(|instance| real_path(Path::new(&instance.repo_dir)) == target)
         .map(|instance| LiveDashboard {
             pid: instance.pid,
-            start_ticks: crate::supervision::start_ticks(instance.pid),
+            start_ticks: crate::process::start_ticks(instance.pid),
             port: u16::try_from(instance.port).unwrap_or(0),
             repo_dir: instance.repo_dir,
             harness: instance.harness,

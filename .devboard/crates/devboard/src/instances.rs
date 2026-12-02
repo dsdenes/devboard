@@ -21,7 +21,8 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
 use crate::mcp_server::{discover_dashboards, LiveDashboard};
-use crate::supervision::{live_identity, live_process, supervision_directory};
+use crate::process::{live_identity, live_process};
+use crate::supervision::supervision_directory;
 use crate::workers::watchdog::{process_started_at, recorded_start_matches};
 
 /// Where the guard lives under the host directory.
@@ -487,7 +488,7 @@ fn newest_ready(dashboards: &[LiveDashboard], ready: &HashSet<u32>) -> Option<u3
 /// A dashboard that is a verification fixture is never signalled unless the
 /// fixture itself asked to be discovered.
 fn protected_fixture(dashboard: &LiveDashboard) -> bool {
-    let Some(snapshot) = crate::supervision::process_snapshot(dashboard.pid) else {
+    let Some(snapshot) = crate::process::process_snapshot(dashboard.pid) else {
         return true;
     };
     if snapshot
@@ -702,7 +703,7 @@ mod stop_target_tests {
     #[test]
     fn a_stop_target_is_signalled_only_while_its_start_tick_matches() {
         let pid = std::process::id();
-        let ticks = crate::supervision::start_ticks(pid).expect("a live pid has a start tick");
+        let ticks = crate::process::start_ticks(pid).expect("a live pid has a start tick");
         assert!(should_stop(&StopTarget {
             pid,
             start_ticks: Some(ticks),

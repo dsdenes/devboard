@@ -714,7 +714,7 @@ async fn update_command(args: &[String]) -> anyhow::Result<()> {
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|value| value.get("pid").and_then(|value| value.as_u64()))
-        .is_some_and(|pid| devboard::supervision::live_process(pid as u32));
+        .is_some_and(|pid| devboard::process::live_process(pid as u32));
     let live = devboard::mcp_server::discover_dashboards(&host);
     if recorded_live {
         println!("update: the dashboard is already serving; it replaces itself from the installed version");
@@ -750,7 +750,7 @@ fn start_dashboard(host: &std::path::Path, port: u16) -> anyhow::Result<()> {
                 .get("port")
                 .and_then(|value| value.as_u64())
                 .unwrap_or(0) as u16;
-            if pid != 0 && devboard::supervision::live_process(pid) {
+            if pid != 0 && devboard::process::live_process(pid) {
                 if recorded_port == port && ready_once(recorded_port) {
                     println!(
                         "devboard: dashboard on {} (pid {pid})",
@@ -758,7 +758,7 @@ fn start_dashboard(host: &std::path::Path, port: u16) -> anyhow::Result<()> {
                     );
                     return Ok(());
                 }
-                devboard::instances::stop_dashboard(pid, devboard::supervision::start_ticks(pid));
+                devboard::instances::stop_dashboard(pid, devboard::process::start_ticks(pid));
             }
         }
     }

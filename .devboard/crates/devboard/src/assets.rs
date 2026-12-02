@@ -79,7 +79,7 @@ fn prune_dead_snapshots(serving: &std::path::Path) {
         else {
             continue;
         };
-        if pid != self_pid && !crate::supervision::live_process(pid) {
+        if pid != self_pid && !crate::process::live_process(pid) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }

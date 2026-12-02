@@ -2088,7 +2088,7 @@ pub fn record_maintenance_run(
         issues,
         first_stderr_line: (status != "succeeded").then(|| detail.to_string()),
         worker_pid: std::process::id(),
-        start_ticks: crate::supervision::start_ticks(std::process::id()),
+        start_ticks: crate::process::start_ticks(std::process::id()),
         harness_version: crate::version::read_harness_version(
             &crate::version::running_harness_dir(),
         ),

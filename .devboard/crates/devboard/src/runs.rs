@@ -184,7 +184,7 @@ fn issue_run_lifecycle_of(run: &crate::issues_mode::RunFile) -> String {
 /// True while the record may still produce output: `running`, and only while
 /// the worker it names still runs.
 fn issue_run_live_of(run: &crate::issues_mode::RunFile) -> bool {
-    run.status == "running" && crate::supervision::live_identity(run.worker_pid, run.start_ticks)
+    run.status == "running" && crate::process::live_identity(run.worker_pid, run.start_ticks)
 }
 
 /// True while one sampled record is a valid, live Issues run.
@@ -213,7 +213,7 @@ fn worker_run_live(state: &Value) -> bool {
                 .and_then(|worker| worker.get("startTicks"))
                 .and_then(Value::as_i64)
                 .or_else(|| state.get("startTicks").and_then(Value::as_i64));
-            return crate::supervision::live_identity(pid as u32, start_ticks);
+            return crate::process::live_identity(pid as u32, start_ticks);
         }
     }
     !matches!(
@@ -2115,7 +2115,7 @@ mod tests {
             "crashed",
             "crashed",
             std::process::id(),
-            crate::supervision::start_ticks(std::process::id()),
+            crate::process::start_ticks(std::process::id()),
         ))
         .expect("a record value");
         write_json(&runs.join("crashed").join("run.json"), &crashed);
@@ -2123,7 +2123,7 @@ mod tests {
             "incomplete",
             "running",
             std::process::id(),
-            crate::supervision::start_ticks(std::process::id()),
+            crate::process::start_ticks(std::process::id()),
         ))
         .expect("a record value");
         let object = incomplete.as_object_mut().expect("a record object");
@@ -2158,7 +2158,7 @@ mod tests {
         let pid = std::process::id();
         crate::issues_mode::write_run_file(
             &runs.join("live"),
-            &issues_run_record("live", "running", pid, crate::supervision::start_ticks(pid)),
+            &issues_run_record("live", "running", pid, crate::process::start_ticks(pid)),
         )
         .expect("a live run record");
         crate::issues_mode::write_run_file(

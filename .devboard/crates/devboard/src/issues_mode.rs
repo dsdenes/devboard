@@ -374,7 +374,7 @@ fn wall_millis() -> i64 {
 
 /// The instant a live process started, from the shared liveness read.
 fn process_started_at(pid: u32) -> Option<i64> {
-    crate::supervision::process_age_ms(pid).map(|age| wall_millis() - age as i64)
+    crate::process::process_age_ms(pid).map(|age| wall_millis() - age as i64)
 }
 
 fn own_started_at() -> String {
@@ -705,7 +705,7 @@ fn legacy_claim_lock(repo_dir: &Path, claim: &IssueClaim) -> Option<LockOwner> {
 fn claim_is_live(state_dir: &Path, repo_dir: &Path, claim: &IssueClaim) -> bool {
     match claim.start_ticks {
         Some(start_ticks) => {
-            crate::supervision::live_identity(claim.pid, Some(start_ticks))
+            crate::process::live_identity(claim.pid, Some(start_ticks))
                 && claimed_run_is_running(state_dir, repo_dir, &claim.run_id)
         }
         None => legacy_claim_lock(repo_dir, claim).is_some(),
@@ -842,7 +842,7 @@ fn claim_issue(
     let claim = json!({
         "number": number,
         "pid": std::process::id(),
-        "startTicks": crate::supervision::start_ticks(std::process::id()),
+        "startTicks": crate::process::start_ticks(std::process::id()),
         "runId": run_id,
         "harnessVersion": version,
     });
@@ -1445,7 +1445,7 @@ struct WorkerRecord {
 fn worker_from_owner(owner: &LockOwner) -> WorkerRecord {
     WorkerRecord {
         pid: owner.pid,
-        start_ticks: crate::supervision::start_ticks(owner.pid),
+        start_ticks: crate::process::start_ticks(owner.pid),
         started_at: owner.started_at.clone(),
         state_dir: owner.state_dir.clone(),
         harness_version: owner.harness_version.clone(),
@@ -3471,7 +3471,7 @@ pub struct IssuesBridge {
     preflight_timeout_ms: u64,
     /// The kernel start tick a spawned worker is recorded with: the identity
     /// every later decision about that worker proves through
-    /// [`crate::supervision::live_identity`], so no recycled pid is taken for
+    /// [`crate::process::live_identity`], so no recycled pid is taken for
     /// the worker or signalled as one.
     start_ticks: Arc<dyn Fn(u32) -> Option<i64> + Send + Sync>,
     /// Monotonic millis since process start at which a page last read the
@@ -4756,8 +4756,8 @@ impl IssuesBridge {
     /// stat for half a tick, and a pid that exited inside that window would
     /// otherwise still be reported alive long enough to be signalled.
     fn spawned_alive(&self, worker: &WorkerRecord) -> bool {
-        crate::supervision::forget_process(worker.pid);
-        crate::supervision::live_identity(worker.pid, worker.start_ticks)
+        crate::process::forget_process(worker.pid);
+        crate::process::live_identity(worker.pid, worker.start_ticks)
             || (worker.start_ticks.is_none() && self.proves_worker(worker.pid))
     }
 
@@ -5698,7 +5698,7 @@ pub fn init(app: &Arc<App>) {
         poll_ms: DASHBOARD_POLL_MS,
         sync_ms,
         preflight_timeout_ms: ISSUES_PREFLIGHT_TIMEOUT_MS,
-        start_ticks: Arc::new(crate::supervision::start_ticks),
+        start_ticks: Arc::new(crate::process::start_ticks),
         on_open_issues: {
             let weak_app = Arc::downgrade(app);
             Arc::new(move |issues: Vec<Issue>| {
@@ -6264,7 +6264,7 @@ impl IssuesWorker {
             // process: a pid the kernel recycled for an unrelated process
             // belongs to nobody this record wrote.
             let orphaned = entry.run.worker_pid != std::process::id()
-                && !crate::supervision::live_identity(entry.run.worker_pid, entry.run.start_ticks);
+                && !crate::process::live_identity(entry.run.worker_pid, entry.run.start_ticks);
             if orphaned
                 || entry.run.worker_pid == std::process::id()
                 || entry.run.harness_version == self.harness_version
@@ -6287,7 +6287,7 @@ impl IssuesWorker {
         state.enabled = true;
         state.worker = Some(WorkerRecord {
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: now.clone(),
             state_dir: self.state_dir.display().to_string(),
             harness_version: self.harness_version.clone(),
@@ -7123,7 +7123,7 @@ impl IssuesWorker {
             issues: vec![issue.clone()],
             first_stderr_line: None,
             worker_pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             harness_version: self.harness_version.clone(),
             pull_request: None,
         };
@@ -7303,7 +7303,7 @@ impl IssuesWorker {
             pid,
             argv: peer.argv(),
             cwd: self.repo_dir.display().to_string(),
-            start_ticks: crate::supervision::start_ticks(pid),
+            start_ticks: crate::process::start_ticks(pid),
         });
         let number = issue.number;
         let events = self.events.clone();
@@ -8418,15 +8418,13 @@ async fn write_processing(
 /// was kept proves itself through the cwd it also recorded, so a legacy record
 /// is never signalled on the shared argv alone.
 fn recorded_child_alive(child: &AcpChild) -> bool {
-    if !crate::supervision::live_process(child.pid) {
+    if !crate::process::live_process(child.pid) {
         return false;
     }
-    if child.start_ticks.is_some()
-        && !crate::supervision::live_identity(child.pid, child.start_ticks)
-    {
+    if child.start_ticks.is_some() && !crate::process::live_identity(child.pid, child.start_ticks) {
         return false;
     }
-    let Some(argv) = crate::supervision::process_argv(child.pid) else {
+    let Some(argv) = crate::process::process_argv(child.pid) else {
         return false;
     };
     if argv != child.argv {
@@ -8778,7 +8776,7 @@ mod tests {
             issues: Vec::new(),
             first_stderr_line: None,
             worker_pid: pid,
-            start_ticks: crate::supervision::start_ticks(pid),
+            start_ticks: crate::process::start_ticks(pid),
             harness_version: Some(version.to_string()),
             pull_request: None,
         };
@@ -8959,7 +8957,7 @@ mod tests {
         let pid = dead.id();
         let _ = dead.wait();
         assert!(
-            !crate::supervision::live_process(pid),
+            !crate::process::live_process(pid),
             "the seeded pid names no live process"
         );
         let directory = run_directory(&state, &repo, "stale");
@@ -9015,9 +9013,9 @@ mod tests {
         let (repo, state) = unit_root("recycled-pid");
         let mut live = stand_in();
         let pid = live.id();
-        let ticks = crate::supervision::start_ticks(pid).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(pid).expect("the stand-in's start tick");
         assert!(
-            crate::supervision::live_process(pid),
+            crate::process::live_process(pid),
             "the seeded pid names a live process"
         );
         let directory = run_directory(&state, &repo, "recycled");
@@ -9062,7 +9060,7 @@ mod tests {
         let (repo, state) = unit_root("live-identity");
         let mut live = stand_in();
         let pid = live.id();
-        let ticks = crate::supervision::start_ticks(pid).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(pid).expect("the stand-in's start tick");
         let directory = run_directory(&state, &repo, "owned");
         std::fs::create_dir_all(&directory).expect("a run directory");
         let record = json!({
@@ -9119,7 +9117,7 @@ mod tests {
             .expect("a stand-in peer");
         let expected = vec!["omp".to_string(), "120".to_string()];
         let started = std::time::Instant::now();
-        while crate::supervision::process_argv(child.id()).as_deref() != Some(expected.as_slice()) {
+        while crate::process::process_argv(child.id()).as_deref() != Some(expected.as_slice()) {
             assert!(
                 started.elapsed() < std::time::Duration::from_secs(5),
                 "the stand-in runs its own command before it is recorded"
@@ -9152,13 +9150,13 @@ mod tests {
         let (repo, state) = unit_root("orphan-recycled-tick");
         let mut live = peer_in(&repo);
         let pid = live.id();
-        let ticks = crate::supervision::start_ticks(pid).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(pid).expect("the stand-in's start tick");
         record_peer(
             &repo,
             &state,
             AcpChild {
                 pid,
-                argv: crate::supervision::process_argv(pid).expect("the stand-in's argv"),
+                argv: crate::process::process_argv(pid).expect("the stand-in's argv"),
                 cwd: repo.display().to_string(),
                 start_ticks: Some(ticks + 1),
             },
@@ -9166,7 +9164,7 @@ mod tests {
 
         let mut worker = worker(&repo, &state);
         assert!(worker.start("acme/app"), "the worker starts");
-        let alive = crate::supervision::live_process(pid);
+        let alive = crate::process::live_process(pid);
         let _ = live.kill();
         let _ = live.wait();
         assert!(alive, "a recycled pid names no peer this record wrote");
@@ -9187,7 +9185,7 @@ mod tests {
             &state,
             AcpChild {
                 pid,
-                argv: crate::supervision::process_argv(pid).expect("the stand-in's argv"),
+                argv: crate::process::process_argv(pid).expect("the stand-in's argv"),
                 cwd: repo.display().to_string(),
                 start_ticks: None,
             },
@@ -9195,7 +9193,7 @@ mod tests {
 
         let mut worker = worker(&repo, &state);
         assert!(worker.start("acme/app"), "the worker starts");
-        let alive = crate::supervision::live_process(pid);
+        let alive = crate::process::live_process(pid);
         let _ = live.kill();
         let _ = live.wait();
         assert!(alive, "a peer recorded in another cwd is not this one");
@@ -9208,13 +9206,13 @@ mod tests {
         let (repo, state) = unit_root("orphan-live-tick");
         let mut live = peer_in(&repo);
         let pid = live.id();
-        let ticks = crate::supervision::start_ticks(pid).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(pid).expect("the stand-in's start tick");
         record_peer(
             &repo,
             &state,
             AcpChild {
                 pid,
-                argv: crate::supervision::process_argv(pid).expect("the stand-in's argv"),
+                argv: crate::process::process_argv(pid).expect("the stand-in's argv"),
                 cwd: repo.display().to_string(),
                 start_ticks: Some(ticks),
             },
@@ -9734,7 +9732,7 @@ mod tests {
     async fn a_queue_claimed_by_another_live_worker_reads_idle_and_names_it() {
         let (repo, state) = unit_root("claim-held-elsewhere");
         let mut owner = stand_in();
-        let ticks = crate::supervision::start_ticks(owner.id()).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(owner.id()).expect("the stand-in's start tick");
         seed_running_run(&state, &repo, "other-worker", "1.2.2", owner.id());
         seed_claim(
             &repo,
@@ -9783,7 +9781,7 @@ mod tests {
     async fn a_queue_only_partly_claimed_by_another_worker_keeps_the_failure() {
         let (repo, state) = unit_root("claim-held-partly");
         let mut owner = stand_in();
-        let ticks = crate::supervision::start_ticks(owner.id()).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(owner.id()).expect("the stand-in's start tick");
         seed_running_run(&state, &repo, "other-worker", "1.2.2", owner.id());
         seed_claim(
             &repo,
@@ -9816,8 +9814,7 @@ mod tests {
     async fn a_claim_with_a_recycled_pid_is_reclaimed() {
         let (repo, state) = unit_root("claim-recycled-pid");
         let mut stranger = stand_in();
-        let ticks =
-            crate::supervision::start_ticks(stranger.id()).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(stranger.id()).expect("the stand-in's start tick");
         seed_claim(
             &repo,
             json!({
@@ -9913,7 +9910,7 @@ mod tests {
         let (repo, state) = unit_root("deferral-holder-version");
         let mut holder = stand_in();
         let pid = holder.id();
-        let ticks = crate::supervision::start_ticks(pid).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(pid).expect("the stand-in's start tick");
         seed_running_run(&state, &repo, "holder-run", "1.2.2", pid);
         seed_claim(
             &repo,
@@ -9968,7 +9965,7 @@ mod tests {
         let _ = dead.wait();
         let mut alive = stand_in();
         let alive_pid = alive.id();
-        let ticks = crate::supervision::start_ticks(alive_pid).expect("the stand-in's start tick");
+        let ticks = crate::process::start_ticks(alive_pid).expect("the stand-in's start tick");
 
         seed_claim(
             &repo,

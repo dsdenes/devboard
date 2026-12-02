@@ -672,7 +672,7 @@ pub fn capture_children(app: Arc<App>) -> Vec<crate::detached_run::RecordedChild
             pid,
             argv: agent.argv(),
             cwd: cwd.clone(),
-            start_ticks: crate::supervision::start_ticks(pid),
+            start_ticks: crate::process::start_ticks(pid),
         });
     }
     children

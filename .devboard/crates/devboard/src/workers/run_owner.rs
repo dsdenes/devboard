@@ -137,7 +137,7 @@ pub async fn run(invocation: &WorkerInvocation) -> Result<()> {
         cwd: crate::detached_run::canonical_process_path(&repo_dir)
             .display()
             .to_string(),
-        start_ticks: crate::supervision::start_ticks(pid),
+        start_ticks: crate::process::start_ticks(pid),
     });
     owner.peer = Some(Arc::clone(&peer));
     owner.state.status = DetachedRunStatus::Running;
@@ -173,7 +173,7 @@ pub async fn run(invocation: &WorkerInvocation) -> Result<()> {
                         peer.closed()
                             || peer
                                 .pid()
-                                .is_none_or(|pid| !crate::supervision::live_process(pid))
+                                .is_none_or(|pid| !crate::process::live_process(pid))
                     })
                 {
                     owner
@@ -316,7 +316,7 @@ impl Owner {
                 let usable = self.peer.as_ref().is_some_and(|peer| {
                     peer.has_session()
                         && !peer.closed()
-                        && peer.pid().is_some_and(crate::supervision::live_process)
+                        && peer.pid().is_some_and(crate::process::live_process)
                 });
                 if !usable {
                     self.finish(DetachedRunStatus::Failed, Some(detail)).await;
@@ -443,7 +443,7 @@ impl Owner {
         let lease = read_detached_lease(&self.state_dir, &self.repo_dir);
         if let Some(launcher) = self
             .launcher_pid
-            .filter(|pid| crate::supervision::live_process(*pid))
+            .filter(|pid| crate::process::live_process(*pid))
         {
             // A successor dashboard in this same process takes the lease and
             // adopts the run without a handoff.
@@ -456,7 +456,7 @@ impl Owner {
             self.handoff_deadline = None;
             return true;
         }
-        if let Some(lease) = lease.filter(|lease| crate::supervision::live_process(lease.pid)) {
+        if let Some(lease) = lease.filter(|lease| crate::process::live_process(lease.pid)) {
             if lease.instance == self.state.instance {
                 self.handoff_deadline = None;
                 return true;

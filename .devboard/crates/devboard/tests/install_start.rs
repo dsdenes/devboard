@@ -72,7 +72,7 @@ fn dashboard_pid(host: &Path) -> u32 {
 }
 
 fn live(pid: u32) -> bool {
-    devboard::supervision::live_process(pid)
+    devboard::process::live_process(pid)
 }
 
 fn stop(host: &Path) {

@@ -83,12 +83,12 @@ async fn a_live_recorded_child_with_a_live_owner_is_never_signalled() {
         },
     )
     .expect("the child starts");
-    assert!(devboard::supervision::live_process(pid));
+    assert!(devboard::process::live_process(pid));
 
     devboard::workers::watchdog::reap_on_startup(&state, &repo);
 
     assert!(
-        devboard::supervision::live_process(pid),
+        devboard::process::live_process(pid),
         "a live recorded child with a live owner is protected"
     );
     let lines = reaped_lines(&state);

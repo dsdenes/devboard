@@ -545,7 +545,7 @@ pub async fn reap_closed_run(directory: &Path, owner: Option<u32>) {
 fn closed_run_owner_alive(recorded: Option<&RecordedChild>, spawned: Option<u32>) -> bool {
     match recorded {
         Some(child) => owner_alive(child),
-        None => spawned.is_some_and(crate::supervision::live_process),
+        None => spawned.is_some_and(crate::process::live_process),
     }
 }
 
@@ -2029,7 +2029,7 @@ impl DetachedPeer {
         if !state.status.terminal() {
             if state.multi {
                 if let Some(peer) = &state.peer {
-                    if !crate::supervision::live_process(peer.pid) {
+                    if !crate::process::live_process(peer.pid) {
                         self.fail(
                             state
                                 .error
@@ -2183,7 +2183,7 @@ pub fn self_child(cwd: &Path) -> RecordedChild {
         pid: std::process::id(),
         argv,
         cwd: canonical_process_path(cwd).display().to_string(),
-        start_ticks: crate::supervision::start_ticks(std::process::id()),
+        start_ticks: crate::process::start_ticks(std::process::id()),
     }
 }
 
@@ -2200,9 +2200,9 @@ pub fn canonical_process_path(path: &Path) -> PathBuf {
 /// record alive forever. The kernel start tick recorded beside the pid is the
 /// identity a recycled pid cannot pass; a record that predates the tick falls
 /// back to the argv and cwd it holds, and a kernel that exposes neither keeps
-/// the existence check [`crate::supervision::live_identity`] documents.
+/// the existence check [`crate::process::live_identity`] documents.
 pub fn owner_alive(owner: &RecordedChild) -> bool {
-    if crate::supervision::live_identity(owner.pid, owner.start_ticks) {
+    if crate::process::live_identity(owner.pid, owner.start_ticks) {
         return true;
     }
     owner.start_ticks.is_none() && recorded_child_alive(owner)
@@ -2211,10 +2211,10 @@ pub fn owner_alive(owner: &RecordedChild) -> bool {
 /// True only when the pid still runs exactly the recorded command in the
 /// recorded cwd.
 pub fn recorded_child_alive(child: &RecordedChild) -> bool {
-    if !crate::supervision::live_process(child.pid) {
+    if !crate::process::live_process(child.pid) {
         return false;
     }
-    let Some(argv) = crate::supervision::process_argv(child.pid) else {
+    let Some(argv) = crate::process::process_argv(child.pid) else {
         return false;
     };
     if argv != child.argv {
@@ -2393,7 +2393,7 @@ mod adopt_tests {
         let repo = root.join("repo");
         let state_dir = root.join("state");
         let pid = std::process::id();
-        let actual = crate::supervision::start_ticks(pid).expect("the owner's start tick");
+        let actual = crate::process::start_ticks(pid).expect("the owner's start tick");
         let cases = [
             // A record written before the start tick existed: its argv and cwd
             // name another command, so it cannot prove the live pid its own.

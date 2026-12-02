@@ -2360,7 +2360,7 @@ impl Drop for StopPublish {
 const LOCK_START_TOLERANCE_MS: i64 = 2_000;
 
 fn process_started_at(pid: u32) -> Option<i64> {
-    crate::supervision::process_started_at(pid)
+    crate::process::process_started_at(pid)
 }
 
 fn owner_alive(owner: &LockOwner) -> bool {
@@ -2424,7 +2424,7 @@ mod lock_owner_tests {
     #[test]
     fn owner_alive_accepts_the_start_instant_of_the_kernels_own_rate() {
         let pid = std::process::id();
-        let started = crate::supervision::process_started_at_with_rate(pid, 250.0)
+        let started = crate::process::process_started_at_with_rate(pid, 250.0)
             .expect("a live pid has a start instant");
         let owner = LockOwner {
             pid,
@@ -2435,7 +2435,7 @@ mod lock_owner_tests {
 
         assert!(
             owner_alive_at(&owner, |pid| {
-                crate::supervision::process_started_at_with_rate(pid, 250.0)
+                crate::process::process_started_at_with_rate(pid, 250.0)
             }),
             "a 250 Hz start instant names the live owner"
         );
@@ -2443,11 +2443,11 @@ mod lock_owner_tests {
         // Converting the same start tick at 100 Hz moves the instant by the
         // difference between the rates. Once that exceeds the tolerance, the
         // lock reads dead — the defect the shared rate removes.
-        let at_100 = crate::supervision::process_started_at_with_rate(pid, 100.0)
+        let at_100 = crate::process::process_started_at_with_rate(pid, 100.0)
             .expect("a live pid has a start instant");
         if (at_100 - started).abs() > LOCK_START_TOLERANCE_MS {
             assert!(!owner_alive_at(&owner, |pid| {
-                crate::supervision::process_started_at_with_rate(pid, 100.0)
+                crate::process::process_started_at_with_rate(pid, 100.0)
             }));
         }
     }
@@ -7349,7 +7349,7 @@ fn inside_or_equal(root: &Path, candidate: &Path) -> bool {
 }
 
 fn proves_worker(pid: u32, family_id: RepoFamilyId, repo_dir: &Path, canonical: &Path) -> bool {
-    let argv = match crate::supervision::process_argv(pid) {
+    let argv = match crate::process::process_argv(pid) {
         Some(argv) => argv,
         None => return false,
     };
@@ -8900,7 +8900,7 @@ impl WatchdogFamily {
                     if settled {
                         return false;
                     }
-                    let argv = crate::supervision::process_argv(*pid).unwrap_or_default();
+                    let argv = crate::process::process_argv(*pid).unwrap_or_default();
                     let proven = argv.iter().any(|entry| {
                         entry.ends_with("watchdog/worker.ts")
                             || (entry == "worker" && argv.iter().any(|value| value == "watchdog"))
@@ -10031,7 +10031,7 @@ impl McpFamily {
             {
                 return;
             }
-            let argv = crate::supervision::process_argv(pid).unwrap_or_default();
+            let argv = crate::process::process_argv(pid).unwrap_or_default();
             let proven = argv.iter().any(|entry| {
                 entry.ends_with("mcp-optimizer/worker.ts")
                     || (entry == "worker" && argv.iter().any(|value| value == "mcp-optimizer"))
@@ -10398,13 +10398,10 @@ fn release_run_view(shared: &Value, directory: &Path, now: i64) -> Value {
 /// True while a worker record still names a live process. A pid the kernel
 /// reused is not the worker: its start tick differs from the recorded one.
 fn worker_record_is_live(record: &crate::workers::release_train::ReleaseTrainWorkerRecord) -> bool {
-    if !crate::supervision::live_process(record.pid) {
+    if !crate::process::live_process(record.pid) {
         return false;
     }
-    match (
-        record.start_ticks,
-        crate::supervision::start_ticks(record.pid),
-    ) {
+    match (record.start_ticks, crate::process::start_ticks(record.pid)) {
         (Some(recorded), Some(actual)) => recorded == actual,
         // A record that carries no tick (from an older harness) is trusted
         // while its pid is alive; starting a second worker would be worse.

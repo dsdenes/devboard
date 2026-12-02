@@ -437,7 +437,7 @@ fn peer_pid(scratch: &Scratch) -> u32 {
 }
 
 fn alive(pid: u32) -> bool {
-    devboard::supervision::live_process(pid)
+    devboard::process::live_process(pid)
 }
 
 /// A live process this test owns: a fixture record's recorded pid stays alive
@@ -1123,7 +1123,7 @@ async fn four_sockets_read_one_run_once_per_interval() {
         "fixture",
         "running",
         std::process::id(),
-        devboard::supervision::start_ticks(std::process::id()),
+        devboard::process::start_ticks(std::process::id()),
     );
     let mut server = spawn_server(&scratch, "true");
     let port = server.listening_port().await;
@@ -1196,7 +1196,7 @@ async fn a_cursor_from_the_previous_process_resynchronizes_after_a_replacement()
         "fixture",
         "running",
         std::process::id(),
-        devboard::supervision::start_ticks(std::process::id()),
+        devboard::process::start_ticks(std::process::id()),
     );
     let mut first = spawn_server(&scratch, "true");
     let port = first.listening_port().await;
@@ -1391,7 +1391,7 @@ async fn a_killed_run_socket_receives_its_terminal_status_frame() {
         "orphan",
         "running",
         worker.id(),
-        devboard::supervision::start_ticks(worker.id()),
+        devboard::process::start_ticks(worker.id()),
     );
     let mut server = spawn_server(&scratch, "true");
     let port = server.listening_port().await;
@@ -1462,7 +1462,7 @@ async fn a_killed_family_worker_run_receives_its_terminal_status_frame() {
         &json!({
             "version": 1,
             "pid": worker.id(),
-            "startTicks": devboard::supervision::start_ticks(worker.id()),
+            "startTicks": devboard::process::start_ticks(worker.id()),
             "startedAt": "2026-01-01T00:00:00.000Z",
             "root": repo.to_string_lossy(),
             "stateDir": scratch.state().to_string_lossy(),
@@ -1525,7 +1525,7 @@ async fn a_recycled_pid_does_not_revive_a_finished_run() {
     let scratch = Scratch::new("recycled");
     let _repo = fixture_repo(&scratch);
     let owner = std::process::id();
-    let actual = devboard::supervision::start_ticks(owner).expect("the owner's start tick");
+    let actual = devboard::process::start_ticks(owner).expect("the owner's start tick");
     seed_issue_run(&scratch, "recycled", "running", owner, Some(actual + 1));
     seed_issue_run(&scratch, "unproven", "running", owner, None);
     seed_issue_run(&scratch, "owned", "running", owner, Some(actual));
@@ -1623,7 +1623,7 @@ async fn a_live_watchdog_worker_is_a_collected_run() {
         &json!({
             "version": 1,
             "pid": std::process::id(),
-            "startTicks": devboard::supervision::start_ticks(std::process::id()),
+            "startTicks": devboard::process::start_ticks(std::process::id()),
             "startedAt": "2026-01-01T00:00:00.000Z",
             "root": repo.to_string_lossy(),
             "stateDir": scratch.state().to_string_lossy(),

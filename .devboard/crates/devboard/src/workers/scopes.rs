@@ -779,7 +779,7 @@ fn cgroup_processes(directory: &Path, depth: usize) -> Vec<u32> {
 }
 
 fn process_age_ms(pid: u32) -> Option<i64> {
-    crate::supervision::process_age_ms(pid).map(|age| age as i64)
+    crate::process::process_age_ms(pid).map(|age| age as i64)
 }
 
 fn read_argv(pid: u32) -> Vec<String> {

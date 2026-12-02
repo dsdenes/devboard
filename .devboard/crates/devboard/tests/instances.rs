@@ -187,7 +187,7 @@ fn kill_pid(pid: u32) {
 }
 
 fn alive(pid: u32) -> bool {
-    devboard::supervision::live_process(pid)
+    devboard::process::live_process(pid)
 }
 
 struct Cli {
@@ -851,7 +851,7 @@ fn record_child(state: &Path, pid: u32, repo: &Path) {
         .expect("the supervision directory");
     let started = Instant::now();
     loop {
-        let Some(argv) = devboard::supervision::process_argv(pid) else {
+        let Some(argv) = devboard::process::process_argv(pid) else {
             panic!("the child's argv is readable");
         };
         let Some((start_ticks, pgid)) = stat_fields(pid) else {
@@ -876,9 +876,9 @@ fn record_child(state: &Path, pid: u32, repo: &Path) {
             "pgid": pgid,
         });
         std::fs::write(&path, format!("{record}\n")).expect("a supervision record");
-        let matches = devboard::supervision::process_stat(pid)
+        let matches = devboard::process::process_stat(pid)
             .is_some_and(|stat| stat.start_ticks == start_ticks && stat.pgid == pgid)
-            && devboard::supervision::process_argv(pid).is_some_and(|live| {
+            && devboard::process::process_argv(pid).is_some_and(|live| {
                 live.join("\u{0}")
                     == record["argv"]
                         .as_array()

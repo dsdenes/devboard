@@ -132,7 +132,7 @@ fn running_run(repo: &Path, state: &Path, run_id: &str) {
             "issues": [],
             "firstStderrLine": null,
             "workerPid": std::process::id(),
-            "startTicks": devboard::supervision::start_ticks(std::process::id()),
+            "startTicks": devboard::process::start_ticks(std::process::id()),
             "harnessVersion": "1.2.3",
         })
         .to_string(),
@@ -221,7 +221,7 @@ fn options(repo: &Path, state: &Path, hooks: IssuesHooks, sink: Sink) -> IssuesO
         poll_ms: 50,
         sync_ms: 30_000,
         preflight_timeout_ms: 2_000,
-        start_ticks: Arc::new(devboard::supervision::start_ticks),
+        start_ticks: Arc::new(devboard::process::start_ticks),
         on_open_issues: Arc::new(|_issues| {}),
     }
 }
@@ -453,7 +453,7 @@ async fn a_fresh_read_clears_a_processing_label_no_live_claim_owns() {
         json!({
             "number": 5,
             "pid": std::process::id(),
-            "startTicks": devboard::supervision::start_ticks(std::process::id()),
+            "startTicks": devboard::process::start_ticks(std::process::id()),
             "runId": "run-5",
             "harnessVersion": "1.2.3",
         })
@@ -1207,7 +1207,7 @@ fn spawning_bridge(
         if candidate == pid {
             tick
         } else {
-            devboard::supervision::start_ticks(candidate)
+            devboard::process::start_ticks(candidate)
         }
     });
     IssuesBridge::new(options)
@@ -1216,7 +1216,7 @@ fn spawning_bridge(
 /// The pid of a live `sleep`, with the start tick the kernel reports for it.
 fn stand_in(repo: &Path) -> (WorkerProcess, i64) {
     let worker = spawn_worker_process(repo);
-    let tick = devboard::supervision::start_ticks(worker.pid).expect("a stand-in's start tick");
+    let tick = devboard::process::start_ticks(worker.pid).expect("a stand-in's start tick");
     (worker, tick)
 }
 

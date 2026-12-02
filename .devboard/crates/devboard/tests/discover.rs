@@ -14,11 +14,11 @@ use devboard::detached_run::{
     detached_run_directory, read_detached_run_state, DetachedRunState, DetachedRunStatus,
 };
 use devboard::journal::Journal;
+use devboard::process::live_process;
 use devboard::providers::{save_subscriptions, ProviderId, StoredSubscription};
 use devboard::resources::{
     AdmissionError, CapGroup, DeferReason, Governor, GovernorOptions, MemoryReader,
 };
-use devboard::supervision::live_process;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 

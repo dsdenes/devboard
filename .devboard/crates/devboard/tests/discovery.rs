@@ -413,7 +413,7 @@ fn sigterm_ends_the_child_and_removes_the_staging() {
     }
     let deadline = Instant::now() + Duration::from_secs(15);
     let children: Vec<u32> = loop {
-        let children: Vec<u32> = devboard::supervision::process_table()
+        let children: Vec<u32> = devboard::process::process_table()
             .into_iter()
             .filter(|process| process.ancestors.contains(&dashboard.pid))
             .map(|process| process.pid)
@@ -434,7 +434,7 @@ fn sigterm_ends_the_child_and_removes_the_staging() {
     // take longer than five seconds, and the liveness read itself is memoized
     // for half a worker tick.
     let deadline = Instant::now() + Duration::from_secs(20);
-    while devboard::supervision::live_process(dashboard.pid) {
+    while devboard::process::live_process(dashboard.pid) {
         assert!(
             Instant::now() < deadline,
             "the dashboard stops within twenty seconds"
@@ -447,7 +447,7 @@ fn sigterm_ends_the_child_and_removes_the_staging() {
     );
     for pid in &children {
         assert!(
-            !devboard::supervision::live_process(*pid),
+            !devboard::process::live_process(*pid),
             "no child of the dashboard remains ({pid})"
         );
     }

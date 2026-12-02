@@ -1585,7 +1585,7 @@ fn the_worker_command_refuses_missing_arguments_with_code_two() {
 fn the_worker_command_exits_zero_when_a_live_scout_already_owns_the_version() {
     let repo = scratch("exit-live");
     let version = "exit-version";
-    let started = devboard::supervision::process_age_ms(std::process::id())
+    let started = devboard::process::process_age_ms(std::process::id())
         .map(|age| {
             devboard::workers::scout::iso_from_millis(
                 devboard::workers::scout::now_millis() - age as i64,

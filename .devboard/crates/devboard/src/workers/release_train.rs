@@ -1131,7 +1131,7 @@ fn pid_alive(pid: u32) -> bool {
 
 /// The instant a live process started, from `/proc/<pid>/stat` and uptime.
 fn process_started_at(pid: u32) -> Option<i64> {
-    crate::supervision::process_age_ms(pid).map(|age| now_millis() - age as i64)
+    crate::process::process_age_ms(pid).map(|age| now_millis() - age as i64)
 }
 
 fn own_started_at() -> String {
@@ -3538,7 +3538,7 @@ impl ReleaseTrainWorker {
         inner.worker = Some(ReleaseTrainWorkerRecord {
             version: WORKER_VERSION,
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: started_at.clone(),
             root: self.repo_dir.to_string_lossy().into_owned(),
             state_dir: self.owner_state_dir.to_string_lossy().into_owned(),

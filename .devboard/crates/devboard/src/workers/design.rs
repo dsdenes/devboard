@@ -1404,7 +1404,7 @@ fn pid_alive(pid: u32) -> bool {
 }
 
 fn process_started_at(pid: u32) -> Option<i64> {
-    crate::supervision::process_age_ms(pid).map(|age| now_millis() - age as i64)
+    crate::process::process_age_ms(pid).map(|age| now_millis() - age as i64)
 }
 
 fn own_started_at() -> String {
@@ -3221,7 +3221,7 @@ impl DesignWorker {
         state.enabled = true;
         state.worker = Some(DesignWorkerRecord {
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: now_text.clone(),
             state_dir: inner.options.state_dir.to_string_lossy().into_owned(),
             harness_version: inner.options.harness_version.clone(),

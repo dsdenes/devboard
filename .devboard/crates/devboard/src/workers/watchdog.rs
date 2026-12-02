@@ -21,10 +21,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::journal::{journal_file, repo_key};
-use crate::supervision::{
-    ancestry, live_process, process_snapshot, process_table, start_orphan_supervisor,
-    ProcessSnapshot,
-};
+use crate::process::{ancestry, live_process, process_snapshot, process_table, ProcessSnapshot};
+use crate::supervision::start_orphan_supervisor;
 use crate::version::read_harness_version;
 
 use super::WorkerInvocation;
@@ -367,7 +365,7 @@ pub fn pid_alive(pid: u32) -> bool {
 /// The instant a live process started, in epoch milliseconds, derived from
 /// `/proc/<pid>/stat` and the kernel's own uptime.
 pub(crate) fn process_started_at(pid: u32) -> Option<i64> {
-    crate::supervision::process_age_ms(pid).map(|age| epoch_ms() - age as i64)
+    crate::process::process_age_ms(pid).map(|age| epoch_ms() - age as i64)
 }
 
 /// Slack between a recorded start and the same process's start read back from
@@ -7195,7 +7193,7 @@ impl WorkerLoop {
         let state = WatchdogWorkerState {
             version: WORKER_STATE_VERSION,
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: self.started_at.clone(),
             root: self.root.to_string_lossy().into_owned(),
             state_dir: self.owner_state_dir.to_string_lossy().into_owned(),

@@ -28,11 +28,11 @@ use crate::forge::{
     RepositoryGitHubOptions, VersionResolution,
 };
 use crate::journal::repo_key;
+use crate::process::{live_process, process_age_ms, process_argv};
 use crate::providers::{create_worker_provider_environment, ProviderOptions};
 use crate::state::{
     write_state_file, ACTIVITY_MAX_BYTES, ACTIVITY_MAX_ENTRIES, ACTIVITY_TRIMMED_MARKER,
 };
-use crate::supervision::{live_process, process_age_ms, process_argv};
 use crate::version::read_harness_version;
 use crate::workers::startup::{inherited_notice, inherited_state_path, versioned_state_files};
 use crate::workers::WorkerInvocation;
@@ -3290,7 +3290,7 @@ impl ScoutWorker {
         state.enabled = true;
         state.worker = Some(ScoutWorkerRecord {
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: iso_from_millis(now),
             state_dir: self.state_dir.to_string_lossy().into_owned(),
             harness_version: self.harness_version.clone(),

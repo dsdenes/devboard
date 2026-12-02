@@ -5612,7 +5612,7 @@ pub fn pid_alive(pid: u32) -> bool {
 /// The instant a live process started, in epoch milliseconds, derived from
 /// `/proc/<pid>/stat` and the kernel's own uptime.
 fn process_started_at(pid: u32) -> Option<i64> {
-    crate::supervision::process_age_ms(pid).map(|age| now_millis() - age as i64)
+    crate::process::process_age_ms(pid).map(|age| now_millis() - age as i64)
 }
 
 /// The instant this process started, for the lock it writes.
@@ -6016,7 +6016,7 @@ impl WorkerRuntime {
     fn publish(&self, lifecycle: Lifecycle, enabled: bool) {
         let state = WorkerState {
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: self.started_at.clone(),
             root: self.root.to_string_lossy().into_owned(),
             state_dir: self.owner_state_dir.to_string_lossy().into_owned(),

@@ -1360,7 +1360,7 @@ impl DeployWorker {
         inner.worker = Some(DeployWorkerRecord {
             version: WORKER_VERSION,
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: started_at.clone(),
             root: self.repo_dir.to_string_lossy().into_owned(),
             state_dir: self.owner_state_dir.to_string_lossy().into_owned(),

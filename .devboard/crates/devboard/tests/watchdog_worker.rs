@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use devboard::journal::journal_file;
-use devboard::supervision::ProcessSnapshot;
+use devboard::process::ProcessSnapshot;
 use devboard::workers::watchdog::*;
 use serde_json::{json, Value};
 

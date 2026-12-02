@@ -189,11 +189,11 @@ fn owner_pid_of(state: &Value) -> Option<u32> {
 }
 
 fn process_alive(pid: u32) -> bool {
-    devboard::supervision::live_process(pid)
+    devboard::process::live_process(pid)
 }
 
 fn kill_pid(pid: u32) {
-    if !devboard::supervision::live_process(pid) {
+    if !devboard::process::live_process(pid) {
         return;
     }
     let _ = std::process::Command::new("kill")
@@ -1323,7 +1323,7 @@ async fn a_slow_owner_launcher_is_not_a_dead_owner() {
         .collect();
     assert_eq!(
         Some(recorded),
-        devboard::supervision::process_argv(pid),
+        devboard::process::process_argv(pid),
         "the recorded argv is the owner's own"
     );
     let cwd = std::fs::read_link(format!("/proc/{pid}/cwd")).expect("the owner cwd");
@@ -1408,7 +1408,7 @@ async fn a_live_owner_survives_a_supervisor_exit_and_a_new_app_adopts_it() {
             "a live owner is never failed: {state}"
         );
         assert_eq!(owner_pid_of(&state), Some(owner_pid), "the same owner pid");
-        assert!(devboard::supervision::live_process(owner_pid));
+        assert!(devboard::process::live_process(owner_pid));
         let activity = state
             .pointer("/run/activity")
             .and_then(Value::as_array)
@@ -1527,11 +1527,11 @@ async fn the_orphan_reaper_never_kills_a_live_goal_draft_owner() {
 
     // The record proves a caller started this owner; that caller is dead now,
     // and no dashboard holds a lease.
-    let stat = devboard::supervision::process_stat(owner_pid).expect("the owner stat");
+    let stat = devboard::process::process_stat(owner_pid).expect("the owner stat");
     let record = json!({
         "version": 1,
         "pid": owner_pid,
-        "argv": devboard::supervision::process_argv(owner_pid).expect("the owner argv"),
+        "argv": devboard::process::process_argv(owner_pid).expect("the owner argv"),
         "cwd": repo.display().to_string(),
         "ownerPid": 3_999_999u32,
         "startedAt": devboard::journal::now_iso8601(),
@@ -1585,7 +1585,7 @@ async fn the_orphan_reaper_never_kills_a_live_goal_draft_owner() {
         "the run's record made the owner a candidate that was left alone: {report:?}"
     );
     assert!(
-        devboard::supervision::live_process(owner_pid),
+        devboard::process::live_process(owner_pid),
         "the live owner is still alive"
     );
 
@@ -1666,7 +1666,7 @@ async fn a_dead_owner_is_restarted_once_and_a_second_death_is_truthful() {
         "exactly one new owner within fifteen seconds: {pids:?}"
     );
     let second_pid = pids[1];
-    assert!(devboard::supervision::live_process(second_pid));
+    assert!(devboard::process::live_process(second_pid));
 
     let after = owner_state(&repo, &path).expect("the restarted state");
     assert_eq!(after["run"]["status"], "running");
@@ -1843,7 +1843,7 @@ async fn a_restarted_run_drops_the_dead_owners_question() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let second_pid = second_pid.expect("the restarted owner claims within fifteen seconds");
-    assert!(devboard::supervision::live_process(second_pid));
+    assert!(devboard::process::live_process(second_pid));
 
     let after = owner_state(&repo, &path).expect("the restarted state");
     assert_eq!(after["run"]["status"], "running");

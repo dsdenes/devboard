@@ -1580,7 +1580,7 @@ fn doctor_dashboard(host: &Path, report: &mut DoctorReport) {
     };
     if let Some(pid) = value.get("pid").and_then(|value| value.as_u64()) {
         let pid = pid as u32;
-        if !crate::supervision::live_process(pid) {
+        if !crate::process::live_process(pid) {
             report
                 .failures
                 .push(format!("dashboard: recorded pid {pid} is not running"));

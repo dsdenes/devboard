@@ -1697,7 +1697,7 @@ impl Worker {
         state.enabled = true;
         state.worker = Some(WorkerRecord {
             pid: std::process::id(),
-            start_ticks: crate::supervision::start_ticks(std::process::id()),
+            start_ticks: crate::process::start_ticks(std::process::id()),
             started_at: now_text,
             state_dir: self.state_dir.to_string_lossy().into_owned(),
             harness_version: self.harness_version.clone(),

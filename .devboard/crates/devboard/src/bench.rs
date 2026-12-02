@@ -317,7 +317,7 @@ fn seed_run(
         "argv": ["omp", "worker", "issues"],
         "cwd": repo.display().to_string(),
         "workerPid": worker_pid,
-        "startTicks": crate::supervision::start_ticks(worker_pid),
+        "startTicks": crate::process::start_ticks(worker_pid),
         "startedAt": "2026-11-10T00:00:00.000Z",
         "finishedAt": if status == "running" { Value::Null } else { json!("2026-11-10T00:05:00.000Z") },
         "issues": [{
@@ -586,7 +586,7 @@ fn seed_idle_watchdog(directory: &Path) -> anyhow::Result<()> {
         // The identity the liveness rule compares: the kernel start tick of the
         // process this record names, so the record reads live while it runs and
         // never survives a recycled pid.
-        "startTicks": crate::supervision::start_ticks(pid),
+        "startTicks": crate::process::start_ticks(pid),
         "startedAt": format_now(),
         "root": directory.parent().map(|path| path.display().to_string()).unwrap_or_default(),
         "stateDir": directory.display().to_string(),
@@ -812,7 +812,7 @@ mod tests {
         );
         assert_eq!(state.harness_version.as_deref(), Some("bench"));
         assert!(
-            crate::supervision::live_identity(state.pid, state.start_ticks),
+            crate::process::live_identity(state.pid, state.start_ticks),
             "the seeded record names a live pid beside its kernel start tick"
         );
 

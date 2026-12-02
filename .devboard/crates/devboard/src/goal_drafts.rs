@@ -749,10 +749,10 @@ pub fn take_goal_draft_owner_commands(directory: &Path) -> Vec<GoalDraftOwnerCom
 /// True only when the pid still runs exactly the recorded command in the
 /// recorded cwd.
 pub fn recorded_child_alive(child: &RecordedChild) -> bool {
-    if !crate::supervision::live_process(child.pid) {
+    if !crate::process::live_process(child.pid) {
         return false;
     }
-    let Some(argv) = crate::supervision::process_argv(child.pid) else {
+    let Some(argv) = crate::process::process_argv(child.pid) else {
         return false;
     };
     if argv != child.argv {
@@ -1403,7 +1403,7 @@ impl DraftWatcher {
         let Some(lease) = lease else {
             return false;
         };
-        if !crate::supervision::live_process(lease.pid) {
+        if !crate::process::live_process(lease.pid) {
             return false;
         }
         if lease.pid != std::process::id() {
