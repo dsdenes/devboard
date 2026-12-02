@@ -1200,13 +1200,22 @@ fn tick_thread(worker: Arc<DesignWorker>) -> TickThread {
     TickThread { requests }
 }
 
-async fn a_tick_within_five_seconds(ticks: &TickThread, description: &str) {
+/// Wall-clock room for one step of a ticked worker: a tick, the cycle it starts,
+/// and the stop that follows it.
+///
+/// The work itself is small, but a whole-suite run shares the host with every
+/// other test and its builds, so this is a liveness deadline with real headroom
+/// rather than a latency assertion. A step that outlasts it is stuck, not slow.
+const WORKER_STEP_DEADLINE: Duration = Duration::from_secs(60);
+
+async fn a_tick_within_the_deadline(ticks: &TickThread, description: &str) {
     let (done, finished) = tokio::sync::oneshot::channel();
     ticks.requests.send(done).expect("the tick thread");
-    let completed = tokio::time::timeout(Duration::from_secs(5), finished).await;
+    let completed = tokio::time::timeout(WORKER_STEP_DEADLINE, finished).await;
     assert!(
         completed.is_ok(),
-        "{description} did not complete within 5 seconds"
+        "{description} did not complete within {} seconds",
+        WORKER_STEP_DEADLINE.as_secs()
     );
 }
 
@@ -1302,7 +1311,7 @@ async fn an_elapsed_cadence_after_a_published_cycle_starts_the_next_one() {
         "the published cycle start is the inherited cadence anchor"
     );
 
-    a_tick_within_five_seconds(&ticks, "the cadence tick").await;
+    a_tick_within_the_deadline(&ticks, "the cadence tick").await;
 
     let state = worker.current_state();
     assert_eq!(
@@ -1345,11 +1354,12 @@ async fn a_completed_cycle_keeps_the_cadence_and_a_later_tick_consumes_a_control
     assert!(worker.start("acme/fixture"));
     let ticks = tick_thread(Arc::clone(&worker));
 
-    a_tick_within_five_seconds(&ticks, "the first cycle").await;
-    let finished = tokio::time::timeout(Duration::from_secs(5), worker.wait_for_cycle()).await;
+    a_tick_within_the_deadline(&ticks, "the first cycle").await;
+    let finished = tokio::time::timeout(WORKER_STEP_DEADLINE, worker.wait_for_cycle()).await;
     assert!(
         finished.is_ok(),
-        "the first cycle did not finish within 5 seconds"
+        "the first cycle did not finish within {} seconds",
+        WORKER_STEP_DEADLINE.as_secs()
     );
     assert_eq!(
         cycle_directories(&fixture.repo).len(),
@@ -1361,7 +1371,7 @@ async fn a_completed_cycle_keeps_the_cadence_and_a_later_tick_consumes_a_control
         .expect("the completed cycle records its start");
 
     clock.now.store(NOW + 30_000, Ordering::SeqCst);
-    a_tick_within_five_seconds(&ticks, "the tick inside the cadence").await;
+    a_tick_within_the_deadline(&ticks, "the tick inside the cadence").await;
     assert_eq!(
         cycle_directories(&fixture.repo).len(),
         1,
@@ -1369,7 +1379,7 @@ async fn a_completed_cycle_keeps_the_cadence_and_a_later_tick_consumes_a_control
     );
 
     clock.now.store(NOW + 120_000, Ordering::SeqCst);
-    a_tick_within_five_seconds(&ticks, "the tick after the cadence").await;
+    a_tick_within_the_deadline(&ticks, "the tick after the cadence").await;
     assert_eq!(
         cycle_directories(&fixture.repo).len(),
         2,
@@ -1391,13 +1401,13 @@ async fn a_completed_cycle_keeps_the_cadence_and_a_later_tick_consumes_a_control
         },
     )
     .expect("a settings command");
-    a_tick_within_five_seconds(&ticks, "the tick after the control").await;
+    a_tick_within_the_deadline(&ticks, "the tick after the control").await;
     assert_eq!(
         published_design(&fixture).interval_minutes,
         7,
         "the worker still consumes a control command after a cycle"
     );
-    let _ = tokio::time::timeout(Duration::from_secs(5), worker.stop()).await;
+    let _ = tokio::time::timeout(WORKER_STEP_DEADLINE, worker.stop()).await;
 }
 
 fn inherited_design_worker(fixture: &Fixture) -> Arc<DesignWorker> {
