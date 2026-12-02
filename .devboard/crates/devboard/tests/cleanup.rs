@@ -8,7 +8,9 @@ use devboard::instances::{
     acquire_host_guard, GuardAdmission, GuardOwner, GUARD_LOCK_FILE, GUARD_OWNER_FILE,
 };
 use devboard::providers::{agent_directory, ProviderId};
-use devboard::workers::builds::{run_build_cleanup_with, BuildCandidateKind, TargetLock};
+use devboard::workers::builds::{
+    run_build_cleanup_with, run_build_cleanup_with_build_root, BuildCandidateKind, TargetLock,
+};
 use devboard::workers::watchdog::{
     apparent_tree_bytes, covered_state_dirs, epoch_ms, own_started_at, run_cleanup,
     run_cleanup_with, run_cleanup_with_sections, run_goal_cleanup, sweep_state_dir_with,
@@ -1837,5 +1839,82 @@ fn the_deploy_worktree_is_never_a_cleanup_candidate() {
         held.candidates
     );
 
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_retired_checkout_build_directory_leaves_and_a_live_one_stays() {
+    let directory = root("retired-build-root");
+    let repo = directory.join("repo");
+    std::fs::create_dir_all(&repo).expect("the checkout");
+    let build_root = directory.join("builds");
+    let live = build_root.join("repo");
+    let retired = build_root.join("abandoned");
+    write_bytes(&live.join("debug/devboard"), 40);
+    write_bytes(&retired.join("debug/devboard"), 120);
+    write_bytes(&retired.join("debug/deps/libfoo-aaaaaaaaaaaaaaaa.rlib"), 80);
+
+    // A dry run reports what the real pass would remove and removes nothing.
+    let dry = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        true,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(retired.exists());
+    assert!(
+        dry.candidates.iter().any(|candidate| candidate.kind
+            == BuildCandidateKind::RetiredCheckout
+            && candidate.path == retired),
+        "the retired directory is a candidate: {:?}",
+        dry.candidates
+    );
+    assert!(
+        dry.bytes_before >= 240,
+        "every byte is counted: {}",
+        dry.bytes_before
+    );
+    assert_eq!(dry.bytes_after, dry.bytes_before);
+
+    let report = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        false,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(!retired.exists(), "the retired checkout's build leaves");
+    assert!(live.exists(), "the served checkout's build stays");
+    assert!(report
+        .removed
+        .iter()
+        .any(|candidate| candidate.path == retired));
+    assert!(
+        report.bytes_after < report.bytes_before,
+        "the retired tree's bytes leave the report"
+    );
+
+    // A build root inside the checkout is the project directory, never swept.
+    let inside = repo.join("builds");
+    write_bytes(&inside.join("orphan/debug/devboard"), 10);
+    let guarded = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&inside),
+        false,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(
+        inside.join("orphan").exists(),
+        "the project directory stays"
+    );
+    assert!(guarded.removed.is_empty());
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -25,6 +25,7 @@ pub enum Command {
         memory_high_mb: Option<Value>,
         memory_max_mb: Option<Value>,
         memory_reserve_mb: Option<Value>,
+        build_dir: Option<Value>,
     },
     SetInstalledSkillEnabled {
         name: Option<Value>,
@@ -394,6 +395,7 @@ pub fn command_from_json(text: &str) -> Option<Command> {
             memory_high_mb: field("memoryHighMb"),
             memory_max_mb: field("memoryMaxMb"),
             memory_reserve_mb: field("memoryReserveMb"),
+            build_dir: field("buildDir"),
         },
         "setDeliveryMode" => Command::SetDeliveryMode {
             mode: field("mode"),

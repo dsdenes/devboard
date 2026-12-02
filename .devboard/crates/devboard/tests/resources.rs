@@ -40,6 +40,7 @@ fn a_scope_with_a_limit_carries_both_io_and_memory_properties() {
         memory_high_mb: Some(128),
         memory_max_mb: Some(256),
         memory_reserve_mb: Some(64),
+        build_dir: None,
     };
     let arguments = scope_property_arguments(io_weight_from(Some("25")), Some(limit));
     assert_eq!(

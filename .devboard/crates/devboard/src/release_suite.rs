@@ -874,6 +874,14 @@ impl SuiteAttempts for CommandAttempts<'_> {
         for key in ["TMPDIR", "TMP", "TEMP"] {
             environment.insert(key.to_string(), temp_value.clone());
         }
+        // The suite builds its own worktree, so it takes that checkout's
+        // directory rather than whatever the caller's environment carried.
+        if let Some(directory) = crate::resources::build_target_dir(self.dir) {
+            environment.insert(
+                crate::resources::BUILD_DIR_ENV.to_string(),
+                directory.to_string_lossy().into_owned(),
+            );
+        }
         let lane = BuildLane::for_checkout(self.dir, self.environment);
         let mut invocation = CommandInvocation {
             program: "cargo".to_string(),

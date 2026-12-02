@@ -41,6 +41,7 @@ type Budget = {
   memoryHighMb: number | null;
   memoryMaxMb: number | null;
   memoryReserveMb: number | null;
+  buildDir: string | null;
 };
 
 const BUDGET: Budget = {
@@ -48,6 +49,7 @@ const BUDGET: Budget = {
   memoryHighMb: 38587,
   memoryMaxMb: 48234,
   memoryReserveMb: 24117,
+  buildDir: null,
 };
 
 /** One complete `resourcesState` frame; a caller overrides the saved or live section. */
@@ -248,6 +250,7 @@ test("an unreadable memory total renders unavailable and saves the cap alone", a
       memoryHighMb: null,
       memoryMaxMb: null,
       memoryReserveMb: null,
+      buildDir: null,
     };
     await deliver(unavailable, {}, null, null, reason);
 
@@ -272,6 +275,35 @@ test("an unreadable memory total renders unavailable and saves the cap alone", a
       memoryHighMb: null,
       memoryMaxMb: null,
       memoryReserveMb: null,
+      buildDir: "",
+    });
+  } finally {
+    sends.restore();
+  }
+});
+
+test("the build directory seeds, dirties, and saves as a path", async () => {
+  const sends = recordSends();
+  try {
+    const view = render(DevboardResources);
+    await tick();
+    await deliver({ ...BUDGET, buildDir: "/srv/shared" });
+
+    const input = view.getByTestId("resource-build-dir") as HTMLInputElement;
+    expect(input.value).toBe("/srv/shared");
+
+    // The empty field names the project directory; it is what clears the path.
+    await fireEvent.input(input, { target: { value: "" } });
+    expect(view.getByTestId("resource-unsaved").textContent).toBe("Unsaved changes");
+    await fireEvent.click(view.getByTestId("resource-save"));
+    await tick();
+    expect(sends.sent).toContainEqual({
+      type: "setResources",
+      maxAgentPeers: BUDGET.maxAgentPeers,
+      memoryHighMb: BUDGET.memoryHighMb,
+      memoryMaxMb: BUDGET.memoryMaxMb,
+      memoryReserveMb: BUDGET.memoryReserveMb,
+      buildDir: "",
     });
   } finally {
     sends.restore();

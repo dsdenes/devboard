@@ -17,6 +17,7 @@
   let memoryHighText = $state("");
   let memoryMaxText = $state("");
   let reserveText = $state("");
+  let buildDirText = $state("");
   let error = $state<string | null>(null);
   /**
    * The paragraph's text: this page's own validation first, then the server's
@@ -33,7 +34,8 @@
       left.maxAgentPeers === right.maxAgentPeers &&
       left.memoryHighMb === right.memoryHighMb &&
       left.memoryMaxMb === right.memoryMaxMb &&
-      left.memoryReserveMb === right.memoryReserveMb
+      left.memoryReserveMb === right.memoryReserveMb &&
+      left.buildDir === right.buildDir
     );
   }
 
@@ -53,6 +55,7 @@
       current.effective.memoryMaxMb === null ? "" : String(current.effective.memoryMaxMb);
     reserveText =
       current.effective.memoryReserveMb === null ? "" : String(current.effective.memoryReserveMb);
+    buildDirText = current.effective.buildDir ?? "";
     error = null;
   });
 
@@ -69,8 +72,11 @@
     // A host whose memory total could not be read has no memory mark to send:
     // the cap is the whole budget this page can save, and the server keeps the
     // slice unchanged.
+    // The empty field is the project directory: it is what clears a saved
+    // path, and the server validates everything else about it.
+    const buildDir = buildDirText.trim();
     if (!memoryAvailable) {
-      return { maxAgentPeers, memoryHighMb: null, memoryMaxMb: null, memoryReserveMb: null };
+      return { maxAgentPeers, memoryHighMb: null, memoryMaxMb: null, memoryReserveMb: null, buildDir };
     }
     const memoryHighMb = whole(memoryHighText);
     const memoryMaxMb = whole(memoryMaxText);
@@ -78,7 +84,7 @@
     if (memoryHighMb === null || memoryMaxMb === null || memoryReserveMb === null) {
       return null;
     }
-    return { maxAgentPeers, memoryHighMb, memoryMaxMb, memoryReserveMb };
+    return { maxAgentPeers, memoryHighMb, memoryMaxMb, memoryReserveMb, buildDir };
   }
 
   // A malformed or partial draft counts as unsaved: the frame on screen is not
@@ -92,7 +98,8 @@
       values.maxAgentPeers !== current.maxAgentPeers ||
       values.memoryHighMb !== current.memoryHighMb ||
       values.memoryMaxMb !== current.memoryMaxMb ||
-      values.memoryReserveMb !== current.memoryReserveMb
+      values.memoryReserveMb !== current.memoryReserveMb ||
+      values.buildDir !== (current.buildDir ?? "")
     );
   });
 
@@ -132,9 +139,9 @@
     {/snippet}
   </PageHeader>
 
-  <section class="panel resources-panel" aria-label="Resource budget">
+  <section class="panel resources-panel" aria-label="Resource settings">
     <div class="panel__header">
-      <h2 class="panel__title">Budget</h2>
+      <h2 class="panel__title">Settings</h2>
     </div>
     <div class="panel__body">
       <div class="resources-form" role="group" aria-label="Resource settings">
@@ -202,7 +209,27 @@
             }}
           />
         </label>
+        <label class="resources-field">
+          <span>Build directory</span>
+          <Input
+            type="text"
+            placeholder="Project directory"
+            spellcheck="false"
+            autocomplete="off"
+            data-testid="resource-build-dir"
+            value={buildDirText}
+            oninput={(event) => {
+              buildDirText = event.currentTarget.value;
+              error = null;
+            }}
+          />
+        </label>
       </div>
+
+      <p class="resources-saved">
+        Empty keeps every build in its checkout's own <code>target/</code>. A path moves each
+        checkout's cargo output under it, in a directory named after the checkout.
+      </p>
 
       {#if budget?.memoryError}
         <p
@@ -226,6 +253,9 @@
           {#if budget.saved.memoryMaxMb !== null}
             · high {budget.saved.memoryHighMb} MB · max {budget.saved.memoryMaxMb} MB · reserve
             {budget.saved.memoryReserveMb} MB
+          {/if}
+          {#if budget.saved.buildDir !== null}
+            · builds in {budget.saved.buildDir}
           {/if}
         </p>
       {:else}

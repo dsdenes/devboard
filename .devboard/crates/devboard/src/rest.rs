@@ -180,6 +180,7 @@ pub static ROUTES: &[Route] = &[
             body_field!("memory_high_mb", "memoryHighMb"),
             body_field!("memory_max_mb", "memoryMaxMb"),
             body_field!("memory_reserve_mb", "memoryReserveMb"),
+            body_field!("build_dir", "buildDir"),
         ],
         200,
         false

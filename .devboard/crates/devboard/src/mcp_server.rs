@@ -4025,6 +4025,12 @@ async fn run_verification_with(
     if let Some((lane, lease)) = &build {
         lane.export(lease, &mut child_environment);
     }
+    if let Some(directory) = crate::resources::build_target_dir(&cwd) {
+        child_environment.insert(
+            crate::resources::BUILD_DIR_ENV.to_string(),
+            directory.to_string_lossy().into_owned(),
+        );
+    }
     let mut command = tokio::process::Command::new(&argv[0]);
     command.args(&argv[1..]);
     command.current_dir(&cwd);

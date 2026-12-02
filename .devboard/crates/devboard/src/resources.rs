@@ -73,19 +73,25 @@ const ADMISSION_POLL_MS: u64 = 250;
 /* Settings                                                                  */
 /* ------------------------------------------------------------------------ */
 
-/// The effective budget and cap.
+/// The effective budget, cap, and build directory.
 ///
 /// The agent cap always exists. The memory marks exist only when the host's
 /// total was read: a governor never derives a memory budget from a total the
 /// [`MemoryReader`] did not supply, so [`Self::without_memory`] carries a cap
 /// and no marks. `None` marks mean no memory property may be written to the
 /// slice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `build_dir` is the root every checkout's build output moves under, or
+/// `None` when each checkout keeps its own `target/` in the project
+/// directory. It is a path, not a figure, so it is the one setting whose
+/// absence is the default rather than a value the host derives.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub max_agent_peers: u32,
     pub memory_high_mb: Option<u64>,
     pub memory_max_mb: Option<u64>,
     pub memory_reserve_mb: Option<u64>,
+    pub build_dir: Option<PathBuf>,
 }
 
 /// One peer per four CPUs, clamped to 1..=64.
@@ -128,6 +134,7 @@ impl Settings {
             memory_high_mb: Some(memory_high_mb),
             memory_max_mb: Some(memory_max_mb),
             memory_reserve_mb: Some(memory_reserve_mb),
+            build_dir: None,
         }
     }
 
@@ -139,6 +146,7 @@ impl Settings {
             memory_high_mb: None,
             memory_max_mb: None,
             memory_reserve_mb: None,
+            build_dir: None,
         }
     }
 
@@ -169,6 +177,9 @@ impl Settings {
         if let Some(value) = saved.memory_reserve_mb {
             self.memory_reserve_mb = Some(value);
         }
+        if let Some(value) = &saved.build_dir {
+            self.build_dir = normalize_build_dir(value);
+        }
         self.normalize();
     }
 
@@ -185,6 +196,9 @@ impl Settings {
         }
         if let Some(value) = env_u64(env, "DEVBOARD_MEMORY_RESERVE_MB") {
             self.memory_reserve_mb = Some(value.max(64));
+        }
+        if let Some(value) = env.get("DEVBOARD_BUILD_DIR") {
+            self.build_dir = normalize_build_dir(value);
         }
         self.normalize();
     }
@@ -211,6 +225,11 @@ impl Settings {
                 .unwrap_or(MIN_MEMORY_FLOOR_MB);
             self.memory_reserve_mb = Some(reserve.clamp(MIN_MEMORY_FLOOR_MB, ceiling));
         }
+        self.build_dir = self
+            .build_dir
+            .as_ref()
+            .and_then(|dir| dir.to_str())
+            .and_then(normalize_build_dir);
     }
 
     pub fn to_json(&self) -> Value {
@@ -219,6 +238,10 @@ impl Settings {
             "memoryHighMb": self.memory_high_mb,
             "memoryMaxMb": self.memory_max_mb,
             "memoryReserveMb": self.memory_reserve_mb,
+            "buildDir": self
+                .build_dir
+                .as_ref()
+                .map(|dir| dir.to_string_lossy().into_owned()),
         })
     }
 
@@ -230,6 +253,10 @@ impl Settings {
             memory_high_mb: number("memoryHighMb"),
             memory_max_mb: number("memoryMaxMb"),
             memory_reserve_mb: number("memoryReserveMb"),
+            build_dir: object
+                .get("buildDir")
+                .and_then(Value::as_str)
+                .and_then(normalize_build_dir),
         };
         settings.normalize();
         Some(settings)
@@ -266,6 +293,11 @@ impl Settings {
                 "Reserve must be at least {MIN_MEMORY_FLOOR_MB} MB and below memory max."
             ));
         }
+        if let Some(dir) = &self.build_dir {
+            if !dir.is_absolute() {
+                return Err("Build directory must be an absolute path.".to_string());
+            }
+        }
         Ok(())
     }
 
@@ -296,6 +328,7 @@ pub struct SavedSettings {
     pub memory_high_mb: Option<u64>,
     pub memory_max_mb: Option<u64>,
     pub memory_reserve_mb: Option<u64>,
+    pub build_dir: Option<String>,
 }
 
 impl SavedSettings {
@@ -324,11 +357,21 @@ impl SavedSettings {
                     .map_err(|_| "maxAgentPeers must be a whole number".to_string())?,
             ),
         };
+        let build_dir = match object.get("buildDir") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(
+                value
+                    .as_str()
+                    .ok_or_else(|| "buildDir must be a path".to_string())?
+                    .to_string(),
+            ),
+        };
         Ok(Self {
             max_agent_peers,
             memory_high_mb: number("memoryHighMb")?,
             memory_max_mb: number("memoryMaxMb")?,
             memory_reserve_mb: number("memoryReserveMb")?,
+            build_dir,
         })
     }
 
@@ -338,6 +381,10 @@ impl SavedSettings {
             memory_high_mb: settings.memory_high_mb,
             memory_max_mb: settings.memory_max_mb,
             memory_reserve_mb: settings.memory_reserve_mb,
+            build_dir: settings
+                .build_dir
+                .as_ref()
+                .map(|dir| dir.to_string_lossy().into_owned()),
         }
     }
 
@@ -355,6 +402,9 @@ impl SavedSettings {
         if let Some(value) = self.memory_reserve_mb {
             object.insert("memoryReserveMb".to_string(), json!(value));
         }
+        if let Some(value) = &self.build_dir {
+            object.insert("buildDir".to_string(), json!(value));
+        }
         Value::Object(object)
     }
 
@@ -363,6 +413,7 @@ impl SavedSettings {
             && self.memory_high_mb.is_none()
             && self.memory_max_mb.is_none()
             && self.memory_reserve_mb.is_none()
+            && self.build_dir.is_none()
     }
 }
 
@@ -399,6 +450,37 @@ fn env_u32(env: &BTreeMap<String, String>, key: &str) -> Option<u32> {
     env.get(key)
         .and_then(|value| value.trim().parse::<u32>().ok())
         .filter(|value| *value > 0)
+}
+
+/// One saved or exported build directory: trimmed, and `None` when empty, so
+/// the empty field the page sends to clear it and a missing key mean the same
+/// thing. A relative path is dropped rather than handed to cargo, which would
+/// resolve it against each child's directory.
+fn normalize_build_dir(value: &str) -> Option<PathBuf> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    path.is_absolute().then_some(path)
+}
+
+/// One operator save of the build directory: `None` clears it, and a path no
+/// build could use is refused with the reason the page shows.
+fn build_dir_from_text(text: &str) -> Result<Option<PathBuf>, String> {
+    let Some(path) = normalize_build_dir(text) else {
+        if text.trim().is_empty() {
+            return Ok(None);
+        }
+        return Err("Build directory must be an absolute path.".to_string());
+    };
+    if !path.is_dir() {
+        return Err(format!(
+            "Build directory {} is not an existing directory.",
+            path.display()
+        ));
+    }
+    Ok(Some(path))
 }
 
 /// The `IOWeight` every harness-launched build carries: the default, or the
@@ -1049,10 +1131,10 @@ impl Governor {
     }
 
     pub fn settings(&self) -> Settings {
-        *self
-            .settings
+        self.settings
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
     }
 
     pub fn saved_settings(&self) -> SavedSettings {
@@ -1060,6 +1142,14 @@ impl Governor {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .clone()
+    }
+
+    /// The configured build root, re-read from the settings file so a save
+    /// reaches the next spawn without a restart. `None` keeps every build in
+    /// its checkout's own `target/`.
+    pub fn build_directory(&self) -> Option<PathBuf> {
+        self.refresh_settings();
+        self.settings().build_dir
     }
 
     pub fn memory(&self) -> &Arc<dyn MemoryReader> {
@@ -1247,7 +1337,7 @@ impl Governor {
         write_json_atomically(&settings_path(&self.state_dir), &saved.to_json())
             .map_err(|error| format!("could not save the resource settings: {error}"))?;
         if let Ok(mut current) = self.settings.lock() {
-            *current = settings;
+            *current = settings.clone();
         }
         if let Ok(mut current) = self.saved.lock() {
             *current = saved;
@@ -1308,7 +1398,7 @@ impl Governor {
     /// is still there. The agent cap and the reserve are admission inputs the
     /// slice never sees, so changing only them needs no round trip.
     fn slice_carries(&self, settings: Settings) -> bool {
-        let applied = self.applied.lock().map(|applied| *applied).unwrap_or(None);
+        let applied = self.applied.lock().ok().and_then(|applied| applied.clone());
         let Some(applied) = applied else {
             return false;
         };
@@ -1340,6 +1430,7 @@ impl Governor {
         memory_high_mb: Option<&Value>,
         memory_max_mb: Option<&Value>,
         memory_reserve_mb: Option<&Value>,
+        build_dir: Option<&Value>,
     ) -> Result<Settings, String> {
         let number = |value: Option<&Value>, label: &str| -> Result<Option<u64>, String> {
             match value {
@@ -1364,6 +1455,14 @@ impl Governor {
         }
         if let Some(value) = number(memory_reserve_mb, "Reserve")? {
             settings.memory_reserve_mb = Some(value);
+        }
+        // A path field carries no "keep the current value" number. The page
+        // sends the empty string to clear it, and only `null` keeps what is in
+        // force, so a form that omits the field never unsets it.
+        match build_dir {
+            None | Some(Value::Null) => {}
+            Some(Value::String(text)) => settings.build_dir = build_dir_from_text(text)?,
+            Some(_) => return Err("Build directory must be a path.".to_string()),
         }
         let settings = self.persist(settings)?;
         self.schedule_apply();
@@ -1714,7 +1813,8 @@ impl Governor {
             return SliceInfo::default();
         }
         let marker = slice_owner_marker(&self.state_dir);
-        let applied = apply_slice_properties_owned(&self.slice_name, settings, Some(&marker));
+        let applied =
+            apply_slice_properties_owned(&self.slice_name, settings.clone(), Some(&marker));
         if applied.info.present {
             if let Some(path) = applied.path.clone() {
                 if let Ok(mut current) = self.slice_cgroup.lock() {
@@ -1947,6 +2047,57 @@ pub fn wrap_argv(argv: Vec<String>) -> Vec<String> {
         Some(governor) => governor.wrap_argv(argv),
         None => argv,
     }
+}
+
+/// The variable every cargo invocation reads for its output directory.
+pub const BUILD_DIR_ENV: &str = "CARGO_TARGET_DIR";
+
+/// The directory name one checkout's build output carries under the build
+/// root: the checkout's own name, or the name of the checkout that holds a
+/// harness directory. A worktree therefore answers with its directory name,
+/// and the served checkout with the repository's.
+pub fn checkout_build_name(cwd: &Path) -> String {
+    let mut directory = cwd;
+    if directory
+        .file_name()
+        .is_some_and(|name| name == ".devboard")
+    {
+        if let Some(parent) = directory.parent() {
+            directory = parent;
+        }
+    }
+    let raw = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let sanitized: String = raw
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-') {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = sanitized.trim_start_matches(['.', '-']);
+    if trimmed.is_empty() {
+        "checkout".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// The `CARGO_TARGET_DIR` one child running in `cwd` gets, or `None` when the
+/// operator kept every build in its checkout's own `target/`.
+///
+/// The value is the configured root joined with [`checkout_build_name`], so
+/// two checkouts never share a cargo lock or each other's fingerprints. It is
+/// read from the settings file through [`Governor::build_directory`], which
+/// picks up a save made after this process started.
+pub fn build_target_dir(cwd: &Path) -> Option<PathBuf> {
+    let root = global()?.build_directory()?;
+    Some(root.join(checkout_build_name(cwd)))
 }
 
 /// True when this process must join the slice through a wrapper.
@@ -2463,6 +2614,7 @@ mod tests {
             memory_high_mb: Some(64),
             memory_max_mb: Some(64),
             memory_reserve_mb: Some(512),
+            build_dir: None,
         };
         settings.normalize();
         assert_eq!(settings.memory_max_mb, Some(MIN_MEMORY_MAX_MB));
@@ -2561,7 +2713,7 @@ Pages purgeable:                           250.\n";
         let directory = scratch("update-refused");
         let governor = test_governor(&directory);
         let zero = json!(0);
-        let refused = governor.apply_update(Some(&zero), None, None, None);
+        let refused = governor.apply_update(Some(&zero), None, None, None, None);
         assert_eq!(
             refused,
             Err("Max concurrent agents must be between 1 and 64.".to_string())
@@ -2611,7 +2763,7 @@ Pages purgeable:                           250.\n";
         let max = json!(1_024);
         let reserve = json!(256);
         let saved = governor
-            .apply_update(Some(&peers), Some(&high), Some(&max), Some(&reserve))
+            .apply_update(Some(&peers), Some(&high), Some(&max), Some(&reserve), None)
             .expect("the update validates");
         assert_eq!(
             saved,
@@ -2620,6 +2772,7 @@ Pages purgeable:                           250.\n";
                 memory_high_mb: Some(512),
                 memory_max_mb: Some(1_024),
                 memory_reserve_mb: Some(256),
+                build_dir: None,
             }
         );
         assert_eq!(governor.settings(), saved);
@@ -2632,7 +2785,7 @@ Pages purgeable:                           250.\n";
         // An absent field keeps the value already in force.
         let peers = json!(3);
         let kept = governor
-            .apply_update(Some(&peers), None, None, None)
+            .apply_update(Some(&peers), None, None, None, None)
             .expect("the update validates");
         assert_eq!(kept.max_agent_peers, 3);
         assert_eq!(kept.memory_max_mb, Some(1_024));
@@ -2742,5 +2895,107 @@ Pages purgeable:                           250.\n";
         write_settings(&directory, "{");
         let _ = governor.state_event();
         assert_eq!(recorded.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_build_directory_save_round_trips_and_an_empty_value_clears_it() {
+        let directory = scratch("build-dir");
+        let governor = test_governor(&directory);
+        let builds = directory.join("builds");
+        fs::create_dir_all(&builds).expect("the build directory");
+        let value = json!(builds.to_string_lossy());
+        let saved = governor
+            .apply_update(None, None, None, None, Some(&value))
+            .expect("an existing absolute directory saves");
+        assert_eq!(saved.build_dir.as_deref(), Some(builds.as_path()));
+        let text = fs::read_to_string(settings_path(&directory)).expect("the settings file");
+        assert!(text.contains("\"buildDir\""), "{text}");
+        assert_eq!(
+            governor.state_event()["state"]["effective"]["buildDir"],
+            json!(builds.to_string_lossy())
+        );
+        // The page clears the field with the empty string, and the file stops
+        // naming it; `null` keeps what is in force, so a form that omits the
+        // field never unsets it.
+        let cleared = governor
+            .apply_update(None, None, None, None, Some(&json!("")))
+            .expect("an empty value clears the build directory");
+        assert_eq!(cleared.build_dir, None);
+        assert!(!fs::read_to_string(settings_path(&directory))
+            .expect("the settings file")
+            .contains("buildDir"));
+        governor
+            .apply_update(None, None, None, None, Some(&value))
+            .expect("the directory saves again");
+        let kept = governor
+            .apply_update(None, None, None, None, None)
+            .expect("an absent field keeps the value");
+        assert_eq!(kept.build_dir.as_deref(), Some(builds.as_path()));
+    }
+
+    #[test]
+    fn a_build_directory_that_is_relative_or_missing_is_refused() {
+        let directory = scratch("build-dir-refused");
+        let governor = test_governor(&directory);
+        let refused = governor
+            .apply_update(None, None, None, None, Some(&json!("relative/builds")))
+            .expect_err("a relative path is refused");
+        assert_eq!(
+            refused,
+            "Build directory must be an absolute path.".to_string()
+        );
+        let missing = directory.join("missing");
+        let refused = governor
+            .apply_update(
+                None,
+                None,
+                None,
+                None,
+                Some(&json!(missing.to_string_lossy())),
+            )
+            .expect_err("a path no directory answers is refused");
+        assert_eq!(
+            refused,
+            format!(
+                "Build directory {} is not an existing directory.",
+                missing.display()
+            )
+        );
+        assert!(!settings_path(&directory).exists());
+    }
+
+    #[test]
+    fn a_saved_file_reads_the_build_directory_and_refuses_another_type() {
+        let saved =
+            SavedSettings::from_value(&json!({"buildDir": "/srv/shared"})).expect("a path decodes");
+        assert_eq!(saved.build_dir.as_deref(), Some("/srv/shared"));
+        assert_eq!(
+            SavedSettings::from_value(&json!({"buildDir": 4})),
+            Err("buildDir must be a path".to_string())
+        );
+        let effective = effective_settings(
+            &Ok(64_000),
+            16,
+            &BTreeMap::new(),
+            &SavedSettings::from_value(&json!({"buildDir": " /srv/shared "})).expect("a path"),
+        );
+        assert_eq!(effective.build_dir, Some(PathBuf::from("/srv/shared")));
+    }
+
+    #[test]
+    fn a_checkout_build_name_names_its_checkout_not_the_harness_directory() {
+        assert_eq!(
+            checkout_build_name(Path::new("/home/ds/devboard")),
+            "devboard"
+        );
+        assert_eq!(
+            checkout_build_name(Path::new("/home/ds/devboard/.devboard")),
+            "devboard"
+        );
+        assert_eq!(
+            checkout_build_name(Path::new("/home/ds/devboard/.worktree/agent 42")),
+            "agent-42"
+        );
+        assert_eq!(checkout_build_name(Path::new("/")), "checkout");
     }
 }

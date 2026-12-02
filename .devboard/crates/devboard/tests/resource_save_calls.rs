@@ -73,6 +73,7 @@ fn settings(high: u64) -> Settings {
         memory_high_mb: Some(high),
         memory_max_mb: Some(16_384),
         memory_reserve_mb: Some(1024),
+        build_dir: None,
     }
 }
 
@@ -181,6 +182,10 @@ fn update(governor: &Arc<Governor>, settings: Settings) -> Result<Settings, Stri
         Some(&json!(settings.memory_high_mb)),
         Some(&json!(settings.memory_max_mb)),
         Some(&json!(settings.memory_reserve_mb)),
+        Some(&json!(settings
+            .build_dir
+            .as_ref()
+            .map(|dir| dir.to_string_lossy()))),
     )
 }
 

@@ -83,6 +83,7 @@ const DERIVED: ResourceSettings = {
   memoryHighMb: 38587,
   memoryMaxMb: 48234,
   memoryReserveMb: 24117,
+  buildDir: null,
 };
 
 const SAVED: ResourceSettings = {
@@ -90,6 +91,7 @@ const SAVED: ResourceSettings = {
   memoryHighMb: 1024,
   memoryMaxMb: 2048,
   memoryReserveMb: 512,
+  buildDir: "/srv/shared",
 };
 
 /** One `resourcesState` payload; a caller overrides one section at a time. */
@@ -329,6 +331,14 @@ test("a saved row that omits figures completes them from the effective budget", 
     state: frame({ saved: { maxAgentPeers: 2 } }),
   });
   expect(store.state?.saved).toEqual({ ...DERIVED, maxAgentPeers: 2 });
+
+  // The path figure completes the same way: a saved row carrying only
+  // `buildDir` reports the budget in force beside it.
+  socket.deliver({
+    type: "resourcesState",
+    state: frame({ saved: { buildDir: "/srv/shared" } }),
+  });
+  expect(store.state?.saved).toEqual({ ...DERIVED, buildDir: "/srv/shared" });
 });
 
 test("a saved figure that is present and malformed drops the frame", () => {
@@ -381,6 +391,7 @@ test("an unreadable memory total carries null marks and the reason", () => {
         memoryHighMb: null,
         memoryMaxMb: null,
         memoryReserveMb: null,
+        buildDir: null,
       },
       memoryError: reason,
     },
@@ -415,6 +426,7 @@ test("a frame that mixes a memory mark with an unavailable one drops", () => {
         memoryHighMb: 1024,
         memoryMaxMb: null,
         memoryReserveMb: null,
+        buildDir: null,
       },
     },
   });
@@ -433,6 +445,7 @@ test("a saved row keeps the marks an unreadable host cannot enforce", () => {
         memoryHighMb: null,
         memoryMaxMb: null,
         memoryReserveMb: null,
+        buildDir: null,
       },
       saved: { maxAgentPeers: 6, memoryHighMb: 1024 },
       memoryError: "could not read /proc/meminfo: No such file or directory",
@@ -446,4 +459,25 @@ test("a saved row keeps the marks an unreadable host cannot enforce", () => {
   expect(store.state?.saved?.maxAgentPeers).toBe(6);
   expect(store.state?.saved?.memoryHighMb).toBe(1024);
   expect(store.state?.saved?.memoryMaxMb).toBeNull();
+});
+
+test("a build directory that is not a path drops the frame", () => {
+  const store = new ResourcesStore();
+  const socket = opened(store);
+  socket.deliver({ type: "resourcesState", state: frame() });
+  const accepted = store.state;
+
+  for (const malformed of [7, false, [], {}]) {
+    socket.deliver({
+      type: "resourcesState",
+      state: frame({ effective: { ...DERIVED, buildDir: malformed as unknown as string } }),
+    });
+    expect(store.state).toBe(accepted);
+  }
+
+  socket.deliver({
+    type: "resourcesState",
+    state: frame({ effective: { ...DERIVED, buildDir: "/srv/shared" } }),
+  });
+  expect(store.state?.effective.buildDir).toBe("/srv/shared");
 });

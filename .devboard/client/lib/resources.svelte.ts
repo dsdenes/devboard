@@ -11,6 +11,11 @@ export interface ResourceSettings {
   memoryHighMb: number | null;
   memoryMaxMb: number | null;
   memoryReserveMb: number | null;
+  /**
+   * The root every checkout's build output moves under, or null when each
+   * checkout keeps its own `target/` in the project directory.
+   */
+  buildDir: string | null;
 }
 
 /** The governor's current counters; the slice fields are zero without one. */
@@ -50,6 +55,13 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
+/** A path the server reports, or `undefined` when the row carries neither. */
+function pathValue(value: unknown, base?: string | null): string | null | undefined {
+  if (value === null) return null;
+  if (value === undefined) return base;
+  return typeof value === "string" ? value : undefined;
+}
+
 /**
  * One settings row, or `undefined` when a figure it carries is malformed.
  * `base` completes the figures the row omits: the settings writer emits only
@@ -65,7 +77,9 @@ function settingsRow(
 ): ResourceSettings | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const row = value as Record<string, unknown>;
-  const figure = (key: keyof ResourceSettings): number | null | undefined => {
+  const figure = (
+    key: "maxAgentPeers" | "memoryHighMb" | "memoryMaxMb" | "memoryReserveMb",
+  ): number | null | undefined => {
     const present = row[key];
     if (present === null) return null;
     if (present === undefined) return base?.[key];
@@ -75,12 +89,14 @@ function settingsRow(
   const memoryHighMb = figure("memoryHighMb");
   const memoryMaxMb = figure("memoryMaxMb");
   const memoryReserveMb = figure("memoryReserveMb");
+  const buildDir = pathValue(row.buildDir, base?.buildDir);
   if (
     maxAgentPeers === undefined ||
     maxAgentPeers === null ||
     memoryHighMb === undefined ||
     memoryMaxMb === undefined ||
-    memoryReserveMb === undefined
+    memoryReserveMb === undefined ||
+    buildDir === undefined
   ) {
     return undefined;
   }
@@ -96,7 +112,7 @@ function settingsRow(
   ) {
     return undefined;
   }
-  return { maxAgentPeers, memoryHighMb, memoryMaxMb, memoryReserveMb };
+  return { maxAgentPeers, memoryHighMb, memoryMaxMb, memoryReserveMb, buildDir };
 }
 
 /** One live-counters row, or `undefined` when any figure is malformed. */
@@ -167,13 +183,14 @@ export function parseResourcesState(value: unknown): ResourcesState | undefined 
   return { saved, settingsError, memoryError, effective, live };
 }
 
-/** True when both rows carry the same four figures. */
+/** True when both rows carry the same figures and build directory. */
 function sameBudget(left: ResourceSettings, right: ResourceSettings): boolean {
   return (
     left.maxAgentPeers === right.maxAgentPeers &&
     left.memoryHighMb === right.memoryHighMb &&
     left.memoryMaxMb === right.memoryMaxMb &&
-    left.memoryReserveMb === right.memoryReserveMb
+    left.memoryReserveMb === right.memoryReserveMb &&
+    left.buildDir === right.buildDir
   );
 }
 

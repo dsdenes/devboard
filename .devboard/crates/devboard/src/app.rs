@@ -1110,12 +1110,14 @@ impl App {
                 memory_high_mb,
                 memory_max_mb,
                 memory_reserve_mb,
+                build_dir,
             } => {
                 match self.resources.apply_update(
                     max_agent_peers.as_ref(),
                     memory_high_mb.as_ref(),
                     memory_max_mb.as_ref(),
                     memory_reserve_mb.as_ref(),
+                    build_dir.as_ref(),
                 ) {
                     Ok(_) => self.broadcast(self.resources.state_event()),
                     Err(message) => conn.send(json!({"type": "error", "message": message})),
