@@ -2071,6 +2071,19 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         ),
         "{served}"
     );
+    // The one issues_list call names its mounted route, its binding, and the
+    // single argument pair, so no shell form or second listing follows.
+    assert!(
+        served.contains(
+            "- Invoke `issues_list` at most once in this turn as a tool call, never a bash command,\n  through its mounted route `xd://mcp__devboard_issues_list` or its binding\n  `await tool.mcp__devboard_issues_list({ \"state\": \"open\", \"limit\": 50 })`."
+        ),
+        "{served}"
+    );
+    assert!(
+        served.contains("\"route\": \"xd://mcp__devboard_issues_list\"")
+            && served.contains("\"binding\": \"await tool.mcp__devboard_issues_list(args)\""),
+        "{served}"
+    );
     assert!(
         served.contains(
             "`--help`, `--family`, `--reason`, a `cd … &&` prefix, `2>&1`, and `| head` are never valid\n  on it"
