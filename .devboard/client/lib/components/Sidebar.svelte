@@ -24,7 +24,7 @@
   import { queueCounts, queueSummary } from "../issues-queue";
   import { agents } from "../agents.svelte";
   import { DELIVERY_FEEDBACK_SCOPE, DELIVERY_MODE_LABELS, delivery } from "../delivery.svelte";
-  import { statusTone, verificationTone } from "../status-tone";
+  import { statusTone } from "../status-tone";
   import { layout } from "../layout.svelte";
   import type { WorkspaceTab } from "../layout.svelte";
   import type { DiscoverSkillState, DiscoverTab, Lane, Mode } from "../types";
@@ -484,12 +484,12 @@
         <Button
           bare
           class="sidebar-item"
-          aria-current={isActive("overview")}
-          data-command="open.flow.overview"
+          aria-current={isActive("implementation")}
+          data-command="open.flow.implementation"
           data-run-state={flowRun()}
-          onclick={() => open("flow", "overview", "overview", "overview", "Overview")}
+          onclick={() => open("flow", "implementation", "implementation", "implementation", "Implementation")}
         >
-          <span class="sidebar-item__label">Overview</span>
+          <span class="sidebar-item__label">Implementation</span>
           {#if flow.status !== "none"}
             <span class="badge" data-tone={statusTone(flow.status)}>
               {flow.status}
@@ -504,21 +504,11 @@
         <Button
           bare
           class="sidebar-item"
-          aria-current={isActive("decisions")}
-          data-command="open.flow.decisions"
-          onclick={() => open("flow", "decisions", "decisions", "decisions", "Decision board")}
+          aria-current={isActive("flow-goal")}
+          data-command="open.flow.flow-goal"
+          onclick={() => open("flow", "flow-goal", "flow-goal", "flow-goal", "Flow goal")}
         >
-          <span class="sidebar-item__label">Decision board</span>
-        </Button>
-        <Button
-          bare
-          class="sidebar-item"
-          aria-current={isActive("steering")}
-          data-command="open.flow.steering"
-          onclick={() => open("flow", "steering", "steering", "steering", "Steering")}
-        >
-          <span class="sidebar-item__label">Steering</span>
-          <span class="sidebar-item__meta">{flow.steering.length}</span>
+          <span class="sidebar-item__label">Flow goal</span>
         </Button>
         <Button
           bare
@@ -530,159 +520,6 @@
           <span class="sidebar-item__label">History</span>
           <span class="sidebar-item__meta">{flow.history.length}</span>
         </Button>
-      </section>
-
-      <section class="sidebar-group" aria-label="Session">
-        <div class="sidebar-group__title">Session</div>
-        <Button
-          bare
-          class="sidebar-item"
-          data-command="open.flow.overview"
-          data-run-state={flowRun()}
-          onclick={() => open("flow", "overview", "overview", "overview", "Overview")}
-        >
-          <span class="sidebar-item__label">Status</span>
-          {#if flow.status !== "none"}
-            <span class="badge" data-tone={statusTone(flow.status)}>
-              {flow.status}
-            </span>
-          {/if}
-          {#if flowRun() === "answer"}
-            <span class="badge" data-tone={runStateTone("answer")} data-testid="run-state-badge">
-              answer
-            </span>
-          {/if}
-        </Button>
-        {#if flow.branch !== null}
-          <div class="sidebar-item__meta" style="padding: 0 6px 4px;">branch {flow.branch}</div>
-        {/if}
-        {#if flow.pr !== null}
-          <Button
-            bare
-            class="sidebar-item"
-            data-command="open.flow.overview"
-            title={flow.pr.url}
-            onclick={() => open("flow", "overview", "overview", "overview", "Overview")}
-          >
-            <span class="sidebar-item__label">Pull request</span>
-            <span class="badge" data-tone={flow.pr.state === "merged" ? "success" : "accent"}>
-              #{flow.pr.number} {flow.pr.state}
-            </span>
-          </Button>
-        {:else}
-          <div class="sidebar-item__meta" style="padding: 0 6px 4px;">no pull request</div>
-        {/if}
-      </section>
-
-      <section class="sidebar-group" aria-label="Change widgets">
-        <div class="sidebar-group__title">
-          <span>Widgets</span>
-          <span>{flow.widgets.length}</span>
-        </div>
-        {#each flow.widgets as widget (widget.id)}
-          <Button
-            bare
-            class="sidebar-item"
-            aria-current={isActive(`widget:${widget.id}`)}
-            data-command={`flow.widget.open.${widget.id}`}
-            data-widget-id={widget.id}
-            data-category={widget.category}
-            data-accepted={widget.accepted ? "true" : "false"}
-            title={`${widget.category} · ${widget.summary}`}
-            onclick={() =>
-              open("flow", `widget:${widget.id}`, "widget", widget.id, widget.concept)}
-          >
-            <span class="sidebar-item__label">{widget.concept}</span>
-            <span class="badge" data-tone={widget.accepted ? "success" : "warning"}>
-              {widget.accepted ? "accepted" : "open"}
-            </span>
-          </Button>
-        {:else}
-          <p class="sidebar-empty">No widgets yet.</p>
-        {/each}
-      </section>
-
-      <section class="sidebar-group" aria-label="Changed files">
-        <div class="sidebar-group__title">
-          <span>Changed files</span>
-          <span>{flow.files.length}</span>
-        </div>
-        {#each flow.files as file (file.path)}
-          <Button
-            bare
-            class="sidebar-item"
-            aria-current={isActive(`file:${file.path}`)}
-            data-command={`flow.file.open.${file.path}`}
-            title={file.path}
-            onclick={() =>
-              open("flow", `file:${file.path}`, "file", file.path, file.path.split("/").pop() ?? file.path)}
-          >
-            <span class="sidebar-item__label mono">{file.path}</span>
-            <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
-              {file.status}
-            </span>
-          </Button>
-        {:else}
-          <p class="sidebar-empty">No changed files.</p>
-        {/each}
-      </section>
-
-      <section class="sidebar-group" aria-label="Checkpoints">
-        <div class="sidebar-group__title">
-          <span>Checkpoints</span>
-          <span>{flow.checkpoints.length}</span>
-        </div>
-        {#each flow.checkpoints as checkpoint (checkpoint.id)}
-          <Button
-            bare
-            class="sidebar-item"
-            aria-current={isActive(`checkpoint:${checkpoint.id}`)}
-            data-command={`flow.checkpoint.open.${checkpoint.id}`}
-            title={checkpoint.summary}
-            onclick={() =>
-              open(
-                "flow",
-                `checkpoint:${checkpoint.id}`,
-                "checkpoint",
-                checkpoint.id,
-                checkpoint.summary,
-              )}
-          >
-            <span class="sidebar-item__label">{checkpoint.summary}</span>
-            <span class="badge" data-tone={verificationTone(checkpoint.verification)}>
-              {checkpoint.verification}
-            </span>
-          </Button>
-        {:else}
-          <p class="sidebar-empty">No checkpoints.</p>
-        {/each}
-      </section>
-
-      <section class="sidebar-group" aria-label="Blockers">
-        <div class="sidebar-group__title">
-          <span>Blockers</span>
-          <span>{flow.blockers.filter((blocker) => !blocker.dismissed).length} open</span>
-        </div>
-        {#each flow.blockers as blocker (blocker.id)}
-          <Button
-            bare
-            class="sidebar-item"
-            data-command={`flow.blocker.open.${blocker.id}`}
-            data-dismissed={blocker.dismissed ? "true" : "false"}
-            title={blocker.text}
-            onclick={() => {
-              open("flow", "overview", "overview", "overview", "Overview");
-              void focusLater?.("flow", `#flow-blocker-${blocker.id}`);
-            }}
-          >
-            <span class="sidebar-item__label">{blocker.text}</span>
-            <span class="badge" data-tone={blocker.dismissed ? "success" : "error"}>
-              {blocker.dismissed ? "dismissed" : "open"}
-            </span>
-          </Button>
-        {:else}
-          <p class="sidebar-empty">No blockers.</p>
-        {/each}
       </section>
     {:else if layout.mode === "discover"}
       <section class="sidebar-group" aria-label="Discover sections">

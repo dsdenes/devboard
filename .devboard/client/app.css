@@ -1642,10 +1642,66 @@ kbd {
   border-left: 2px solid var(--flow-category-color, var(--border));
 }
 
-/* Flow overview: the goal editor and the activity console each own one page,
-   so a long session never shrinks either into a scrolling thumbnail. */
-.flow-overview > * {
+/* Flow implementation: the retained stream and the tracker are two pages side
+   by side, and each owns its own scroll container. */
+.flow-implementation {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.flow-implementation__split {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.flow-implementation__stream {
+  height: 100%;
+  min-height: 0;
+}
+
+.flow-stream__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.flow-stream__body .issues-activity {
+  flex: 1;
+  min-height: 0;
+}
+
+.flow-implementation__tracker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.flow-implementation__tracker > * {
   flex: 0 0 auto;
+}
+
+/* The separate goal page scrolls as one column; its panels keep their
+   content height instead of the old message-size flexible body. */
+.flow-goal-page > * {
+  flex: 0 0 auto;
+}
+
+.flow-goal-page .flow-goal-panel {
+  height: auto;
+  min-height: 0;
+}
+
+.flow-goal-page .flow-goal-editor {
+  min-height: 160px;
 }
 
 .flow-goal-panel {

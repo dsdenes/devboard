@@ -217,6 +217,65 @@ test("restores a persisted Complexity page", () => {
   expect(store.activeTab.devboard).toBe("complexity");
 });
 
+test("a fresh Flow mode opens on Implementation", () => {
+  const store = new LayoutStore();
+
+  expect(store.tabs.flow).toEqual([
+    { id: "implementation", kind: "implementation", resourceId: "implementation", title: "Implementation" },
+  ]);
+  expect(store.activeTab.flow).toBe("implementation");
+});
+
+test("an Overview, Decision board, or Steering Flow tab restores as Implementation", () => {
+  for (const stored of [
+    { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
+    { id: "decisions", kind: "decisions", resourceId: "decisions", title: "Decision board" },
+    { id: "steering", kind: "steering", resourceId: "steering", title: "Steering" },
+  ]) {
+    const storage = installStorage();
+    storage.setItem(
+      LAYOUT_KEY,
+      JSON.stringify({
+        version: 1,
+        mode: "flow",
+        theme: "dark",
+        tabs: { flow: [stored] },
+        activeTab: { flow: stored.id },
+      }),
+    );
+
+    const store = new LayoutStore();
+
+    expect(store.tabs.flow).toEqual([
+      { id: "implementation", kind: "implementation", resourceId: "implementation", title: "Implementation" },
+    ]);
+    expect(store.activeTab.flow).toBe("implementation");
+  }
+});
+
+test("a saved flow-goal tab restores the separate goal page", () => {
+  const storage = installStorage();
+  storage.setItem(
+    LAYOUT_KEY,
+    JSON.stringify({
+      version: 1,
+      mode: "flow",
+      theme: "dark",
+      tabs: {
+        flow: [{ id: "flow-goal", kind: "flow-goal", resourceId: "flow-goal", title: "Flow goal" }],
+      },
+      activeTab: { flow: "flow-goal" },
+    }),
+  );
+
+  const store = new LayoutStore();
+
+  expect(store.tabs.flow).toEqual([
+    { id: "flow-goal", kind: "flow-goal", resourceId: "flow-goal", title: "Flow goal" },
+  ]);
+  expect(store.activeTab.flow).toBe("flow-goal");
+});
+
 test("the Issues indicator lands on Overview from another surface", () => {
   const store = new LayoutStore();
   store.openTab("issues", {

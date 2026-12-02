@@ -17,6 +17,23 @@ interface LayoutSnapshot {
 }
 
 export const LAYOUT_KEY = "devboard.layout.v1";
+
+/** The Flow implementation page: the only Flow tab that is not a detail tab. */
+export const FLOW_IMPLEMENTATION_TAB: WorkspaceTab = {
+  id: "implementation",
+  kind: "implementation",
+  resourceId: "implementation",
+  title: "Implementation",
+};
+
+/** The page that owns the goal text, the brief, and the goal interview. */
+export const FLOW_GOAL_TAB: WorkspaceTab = {
+  id: "flow-goal",
+  kind: "flow-goal",
+  resourceId: "flow-goal",
+  title: "Flow goal",
+};
+
 export const THEME_KEY = "devboard.theme";
 export const PANE_KEY_PREFIX = "paneforge:";
 
@@ -26,6 +43,7 @@ function defaultTab(mode: Mode): WorkspaceTab {
   if (mode === "devboard") {
     return { id: "tools", kind: "mcp-tools", resourceId: "tools", title: "MCP tools" };
   }
+  if (mode === "flow") return { ...FLOW_IMPLEMENTATION_TAB };
   return {
     id: "overview",
     kind: "overview",
@@ -48,7 +66,7 @@ function defaultActive(): Record<Mode, string | null> {
   return {
     goal: "overview",
     issues: "overview",
-    flow: "overview",
+    flow: FLOW_IMPLEMENTATION_TAB.id,
     discover: "overview",
     devboard: "tools",
   };
@@ -77,7 +95,20 @@ function validTab(value: unknown): value is WorkspaceTab {
 
 /** A tab a previous revision could persist but this one no longer renders. */
 function normalizeTab(mode: Mode, tab: WorkspaceTab): WorkspaceTab {
-  if (mode === "flow" && tab.id === "flow-goal") return defaultTab("flow");
+  if (mode === "flow" && tab.id === "flow-goal") return { ...FLOW_GOAL_TAB };
+  // The goal surface moved out of the old Overview, and the Decision board and
+  // Steering pages became sections of the one Implementation page.
+  if (
+    mode === "flow" &&
+    (tab.id === "overview" ||
+      tab.id === "decisions" ||
+      tab.id === "steering" ||
+      tab.kind === "overview" ||
+      tab.kind === "decisions" ||
+      tab.kind === "steering")
+  ) {
+    return { ...FLOW_IMPLEMENTATION_TAB };
+  }
   if (mode === "issues" && agentRegistry.get(tab.kind) !== undefined) {
     return defaultTab("issues");
   }

@@ -13,7 +13,12 @@ import type { FlowStore } from "./flow.svelte";
 import type { DiscoverStore } from "./discover.svelte";
 import type { IssuesStore } from "./issues.svelte";
 import type { GoalDraftsStore } from "./goal-drafts.svelte";
-import type { LayoutStore, WorkspaceTab } from "./layout.svelte";
+import {
+  FLOW_GOAL_TAB,
+  FLOW_IMPLEMENTATION_TAB,
+  type LayoutStore,
+  type WorkspaceTab,
+} from "./layout.svelte";
 import type { ConnectionStore } from "./connection.svelte";
 import type { NotificationStore } from "./notifications.svelte";
 import { providers } from "./providers.svelte";
@@ -237,9 +242,8 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
         },
       ],
     ),
-    ["flow", { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" }],
-    ["flow", { id: "decisions", kind: "decisions", resourceId: "decisions", title: "Decision board" }],
-    ["flow", { id: "steering", kind: "steering", resourceId: "steering", title: "Steering" }],
+    ["flow", FLOW_IMPLEMENTATION_TAB],
+    ["flow", FLOW_GOAL_TAB],
     ["flow", { id: "history", kind: "history", resourceId: "history", title: "History" }],
     ["discover", { id: "warnings", kind: "warnings", resourceId: "warnings", title: "Warnings" }],
   ];
@@ -603,7 +607,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     title: "Focus Flow steering",
     group: "Flow",
     run: () => {
-      ctx.openTab("flow", { id: "steering", kind: "steering", resourceId: "steering", title: "Steering" });
+      ctx.openTab("flow", { ...FLOW_IMPLEMENTATION_TAB });
       return ctx.focusLater("flow", "#flow-steering-text");
     },
   });
@@ -669,7 +673,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     id: "flow.diff.close",
     title: "Close the diff detail",
     group: "Flow",
-    run: () => layout.activateTab("flow", "overview"),
+    run: () => layout.activateTab("flow", FLOW_IMPLEMENTATION_TAB.id),
   });
   for (const widget of flow.widgets) {
     add({
@@ -752,8 +756,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
       id: `flow.blocker.open.${blocker.id}`,
       title: `Open blocker ${blocker.text}`,
       group: "Flow blockers",
-      run: () =>
-        ctx.openTab("flow", { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" }),
+      run: () => ctx.openTab("flow", { ...FLOW_IMPLEMENTATION_TAB }),
     });
   }
   for (const blocker of flow.blockers.filter((entry) => !entry.dismissed)) {
@@ -782,7 +785,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
       run: () => {
         const tab =
           target === "goal"
-            ? { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" }
+            ? { ...FLOW_GOAL_TAB }
             : target === "conversation" && flow.conversation !== null
               ? {
                   id: `conversation:${flow.conversation.widgetId}`,
@@ -790,7 +793,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
                   resourceId: flow.conversation.widgetId,
                   title: "Widget conversation",
                 }
-              : { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" };
+              : { ...FLOW_IMPLEMENTATION_TAB };
         ctx.openTab("flow", tab);
         return ctx.focusLater("flow", `#flow-answer-${target}`);
       },

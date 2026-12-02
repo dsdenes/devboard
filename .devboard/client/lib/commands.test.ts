@@ -97,9 +97,55 @@ test("every workspace tab is reachable under a title that names its mode", () =>
 
   expect(overviews).toEqual([
     ["open.issues.overview", "Open Issues: Overview"],
-    ["open.flow.overview", "Open Flow: Overview"],
     ["discover.tab.overview", "Open Discover: Overview"],
   ]);
+});
+
+test("Flow offers exactly the Implementation, Flow goal, and History pages", () => {
+  const ids = new Set(buildCommands(context).map((command) => command.id));
+
+  expect(ids.has("open.flow.implementation")).toBe(true);
+  expect(ids.has("open.flow.flow-goal")).toBe(true);
+  expect(ids.has("open.flow.history")).toBe(true);
+  for (const removed of [
+    "open.flow.overview",
+    "open.flow.decisions",
+    "open.flow.steering",
+  ]) {
+    expect(ids.has(removed)).toBe(false);
+  }
+});
+
+test("every Flow page command opens a surface this revision renders", () => {
+  const tabs: Array<{ id: string; kind: string; title: string }> = [];
+  const recording = {
+    ...context,
+    openTab: (_mode: string, tab: { id: string; kind: string; title: string }) => tabs.push(tab),
+  } as unknown as CommandContext;
+
+  for (const command of buildCommands(recording)) {
+    if (command.id.startsWith("open.flow.")) command.run();
+  }
+
+  expect(tabs.map((tab) => [tab.id, tab.kind])).toEqual([
+    ["implementation", "implementation"],
+    ["flow-goal", "flow-goal"],
+    ["history", "history"],
+  ]);
+});
+
+test("Focus Flow steering opens Implementation and focuses the inline composer", () => {
+  const calls: string[] = [];
+  const recording = {
+    ...context,
+    openTab: (_mode: string, tab: { id: string }) => calls.push(`open ${tab.id}`),
+    focusLater: (mode: string, selector: string) => calls.push(`focus ${mode} ${selector}`),
+  } as unknown as CommandContext;
+  const command = buildCommands(recording).find((entry) => entry.id === "flow.steering.focus");
+
+  command?.run();
+
+  expect(calls).toEqual(["open implementation", "focus flow #flow-steering-text"]);
 });
 
 test("registers every Discover page once, keeping the sidebar ids", () => {

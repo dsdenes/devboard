@@ -861,41 +861,56 @@ test("the Issues entries read only the issues snapshot and draft runs", async ()
   expect(drafts()?.getAttribute("data-run-state")).toBe("failed");
 });
 
-test("the Flow Overview and Status entries read only flow.status and its question", async () => {
+test("Flow mode lists exactly Implementation, Flow goal, and History", async () => {
   layout.mode = "flow";
   flow.status = "running";
+  flow.question = null;
+  flow.widgets = [
+    {
+      id: "w1",
+      category: "contract",
+      concept: "The widget concept",
+      summary: "The widget summary",
+      rationale: "",
+      files: [],
+      accepted: false,
+    },
+  ];
+  flow.files = [
+    { path: "src/a.ts", status: "modified", insertions: 2, deletions: 1, diff: "" },
+  ];
+  flow.blockers = [
+    { id: "b1", timestamp: "2026-11-01T00:00:00.000Z", text: "Blocked", dismissed: false },
+  ];
   mount();
   await tick();
-  const flowEntries = () => [...document.querySelectorAll('[data-command="open.flow.overview"][data-run-state]')];
-  expect(flowEntries().map((entry) => entry.getAttribute("data-run-state"))).toEqual([
-    "running",
-    "running",
-  ]);
-  const labels = flowEntries().map(
-    (entry) => entry.querySelector(".sidebar-item__label")?.textContent?.trim() ?? "",
+
+  const labels = [
+    ...document.querySelectorAll('.sidebar-group[aria-label="Flow surfaces"] .sidebar-item__label'),
+  ].map((entry) => entry.textContent?.trim());
+  expect(labels).toEqual(["Implementation", "Flow goal", "History"]);
+
+  const implementation = document.querySelector(
+    '[data-command="open.flow.implementation"][data-run-state]',
   );
-  expect(labels).toEqual(["Overview", "Status"]);
-  expect(flowEntries().map((entry) => badgeText(entry))).toEqual(["running", "running"]);
+  expect(implementation?.getAttribute("data-run-state")).toBe("running");
+
+  for (const removed of [
+    "open.flow.overview",
+    "open.flow.decisions",
+    "open.flow.steering",
+    "flow.widget.open.w1",
+    "flow.file.open.src/a.ts",
+    "flow.checkpoint.open.cp-0",
+    "flow.blocker.open.b1",
+  ]) {
+    expect(document.querySelector(`[data-command="${removed}"]`)).toBeNull();
+  }
 
   flow.question = { id: "q", message: "Which?", options: [] };
   await tick();
-  expect(flowEntries().map((entry) => entry.getAttribute("data-run-state"))).toEqual([
-    "answer",
-    "answer",
-  ]);
-  expect(flowEntries().map((entry) => badgeText(entry))).toEqual(["answer", "answer"]);
-
-  flow.question = null;
-  flow.status = "stopped";
-  await tick();
-  expect(flowEntries().map((entry) => entry.getAttribute("data-run-state"))).toEqual(["idle", "idle"]);
-
-  discover.handleEvent({
-    type: "discoverState",
-    state: discoverPayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
-  });
-  await tick();
-  expect(flowEntries().map((entry) => entry.getAttribute("data-run-state"))).toEqual(["idle", "idle"]);
+  expect(implementation?.getAttribute("data-run-state")).toBe("answer");
+  expect(badgeText(implementation as Element)).toBe("answer");
 });
 
 test("each background-agent entry follows its own lifecycle and no Discover run", async () => {
@@ -996,27 +1011,6 @@ test("an enabled background agent keeps its unmarked sidebar entry", async () =>
   expect(entry?.hasAttribute("title")).toBe(false);
   expect(entry?.querySelector('[data-testid="agent-gate-scout"]')).toBeNull();
   expect(document.querySelector('[data-testid="agent-start"]')).toBeNull();
-});
-
-test("a checkpoint badge names its verification tone", async () => {
-  const verifications = ["not-run", "passed", "failed"] as const;
-  flow.checkpoints = verifications.map((verification, index) => ({
-    id: `cp-${index}`,
-    timestamp: "2026-11-01T00:00:00.000Z",
-    summary: `Checkpoint ${index}`,
-    files: 1,
-    commit: `c${index}`.padEnd(12, "0"),
-    verification,
-  }));
-  layout.mode = "flow";
-  mount();
-  await tick();
-  const tones = verifications.map((_, index) =>
-    document
-      .querySelector(`[data-command="flow.checkpoint.open.cp-${index}"] .badge`)
-      ?.getAttribute("data-tone"),
-  );
-  expect(tones).toEqual(["warning", "success", "error"]);
 });
 
 test("the Devboard group lists Resources directly after Complexity", async () => {

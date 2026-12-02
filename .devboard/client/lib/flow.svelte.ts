@@ -30,6 +30,47 @@ function appendLine(lines: string[], text: string, append: boolean): string[] {
   return [...lines, text];
 }
 
+/**
+ * The retained stream lines of one Flow session, kept in this tab so a reload
+ * can replay a finished run: the server snapshot carries the live activity
+ * only, and its stopped answer is deliberately empty.
+ */
+const ACTIVITY_KEY_PREFIX = "devboard.flow.activity.";
+
+function activityStorage(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readStoredActivity(sessionId: string | null): string[] {
+  if (sessionId === null) return [];
+  try {
+    const raw = activityStorage()?.getItem(`${ACTIVITY_KEY_PREFIX}${sessionId}`);
+    if (raw === null || raw === undefined) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((line): line is string => typeof line === "string");
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredActivity(sessionId: string | null, lines: string[]): void {
+  if (sessionId === null) return;
+  try {
+    const storage = activityStorage();
+    if (storage === null) return;
+    const key = `${ACTIVITY_KEY_PREFIX}${sessionId}`;
+    if (lines.length === 0) storage.removeItem(key);
+    else storage.setItem(key, JSON.stringify(lines));
+  } catch {
+    // A blocked sessionStorage keeps the stream for this page only.
+  }
+}
+
 export class FlowStore {
   sessionId = $state<string | null>(null);
   status = $state<FlowStatus>("none");
@@ -134,7 +175,7 @@ export class FlowStore {
   }
 
   get steeringDisabled(): boolean {
-    return this.steeringMerged || this.steeringDraft.trim().length === 0;
+    return this.restoring || this.steeringMerged || this.steeringDraft.trim().length === 0;
   }
 
   get conversationStale(): boolean {
@@ -176,6 +217,8 @@ export class FlowStore {
   }
 
   applySnapshot(message: FlowSnapshot): void {
+    const previousSession = this.sessionId;
+    const previousActivity = this.activity;
     this.sessionId = message.sessionId;
     this.status = message.status;
     this.goal = message.goal;
@@ -198,7 +241,13 @@ export class FlowStore {
     this.goalCreation = message.goalCreation;
     this.conversation = message.conversation;
     this.#settleConversation(message.conversation?.messages ?? []);
-    this.activity = message.activity;
+    this.activity =
+      message.activity.length > 0
+        ? message.activity
+        : message.sessionId !== null && message.sessionId === previousSession
+          ? previousActivity
+          : readStoredActivity(message.sessionId);
+    if (this.activity.length > 0) writeStoredActivity(this.sessionId, this.activity);
     this.notice = message.notice;
     this.history = message.history;
     this.#settleAnswer();
@@ -410,6 +459,7 @@ export class FlowStore {
         };
       } else {
         this.activity = appendLine(this.activity, message.text, append);
+        writeStoredActivity(this.sessionId, this.activity);
       }
       return;
     }
@@ -445,9 +495,11 @@ export class FlowStore {
     }
     if (type === "flowImplementationStarted") {
       this.status = "running";
+      writeStoredActivity(this.sessionId, []);
       this.activity = [];
       this.implementationStartedAt = new Date().toISOString();
       if (typeof message.sessionId === "string") this.sessionId = message.sessionId;
+      writeStoredActivity(this.sessionId, []);
       if (typeof message.worktree === "string") this.worktree = message.worktree;
       if (typeof message.branch === "string") this.branch = message.branch;
       if (typeof message.baseRevision === "string") this.baseRevision = message.baseRevision;

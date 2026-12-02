@@ -3,18 +3,19 @@
   import "diff2html/bundles/css/diff2html.min.css";
   import { connection } from "./lib/connection.svelte";
   import { flow } from "./lib/flow.svelte";
-  import { isHttpUrl, outputTail } from "./lib/flow-presentation";
+  import { isHttpUrl } from "./lib/flow-presentation";
   import { createCommandBusy } from "./lib/command-busy.svelte";
   import { layout } from "./lib/layout.svelte";
   import type { WorkspaceTab } from "./lib/layout.svelte";
   import { verificationTone } from "./lib/status-tone";
-  import type { FlowFile, FlowWidget, RunQuestion } from "./lib/types";
+  import type { FlowCheckpoint, FlowFile, FlowWidget } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import CommandNotice from "./lib/components/CommandNotice.svelte";
-  import DecisionBoard from "./lib/components/DecisionBoard.svelte";
   import DetailSplit from "./lib/components/DetailSplit.svelte";
-  import IssuesAgentLog from "./lib/components/IssuesAgentLog.svelte";
+  import FlowGoal from "./FlowGoal.svelte";
+  import FlowImplementation from "./FlowImplementation.svelte";
+  import FlowQuestion from "./lib/components/FlowQuestion.svelte";
   import Button from "./lib/components/ui/button.svelte";
 
   interface Props {
@@ -32,27 +33,12 @@
   };
 
   const activeWidget = $derived(tab?.kind === "widget" ? flow.widget(tab.resourceId) : null);
-  const pendingSteering = $derived(flow.steering.filter((note) => note.status === "new").length);
   const focusedFile = $derived(tab?.kind === "file" ? flow.file(tab.resourceId) : null);
   const checkpoint = $derived(
     tab?.kind === "checkpoint" ? flow.checkpoint(tab.resourceId) : null,
   );
   const conversationWidget = $derived(
     flow.conversation === null ? null : flow.widget(flow.conversation.widgetId),
-  );
-  // The overview bar follows the implementation only: an interview streams
-  // inline in its own panel, exactly as goal elaboration does.
-  const overviewBarState = $derived(
-    flow.status === "running"
-      ? ("running" as const)
-      : flow.status === "stopped"
-        ? ("stopped" as const)
-        : ("idle" as const),
-  );
-  const overviewBarActivity = $derived(flow.activity);
-  const overviewBarQuestion = $derived(flow.question);
-  const overviewBarStartedAt = $derived(
-    overviewBarState === "running" ? flow.implementationStartedAt : null,
   );
 
   function openWidget(entry: FlowWidget): void {
@@ -68,130 +54,26 @@
     });
   }
 
-  function submitAnswer(
-    pending: RunQuestion,
-    target: "goal" | "implementation" | "conversation",
-  ): boolean {
-    return flow.answerQuestion(pending, flow.answers[target], target);
+  function openCheckpoint(entry: FlowCheckpoint): void {
+    openTab({
+      id: `checkpoint:${entry.id}`,
+      kind: "checkpoint",
+      resourceId: entry.id,
+      title: entry.summary,
+    });
   }
 
-  const answerPending = {
-    goal: createCommandBusy({
-      label: "Submit answer",
-      evidence: () => flow.answerActivity("goal"),
-    }),
-    implementation: createCommandBusy({
-      label: "Submit answer",
-      evidence: () => flow.answerActivity("implementation"),
-    }),
-    conversation: createCommandBusy({
-      label: "Submit answer",
-      evidence: () => flow.answerActivity("conversation"),
-    }),
-  };
   const conversationSendPending = createCommandBusy({
     label: "Send",
     evidence: () => flow.conversation?.messages.length,
     refusal: () => connection.refusalRevision("sendFlowConversation"),
   });
 
-  // The render only reads the latches; the answering frame settles them here.
+  // The render only reads the latch; the answering frame settles it here.
   $effect(() => {
-    answerPending.goal.settle();
-    answerPending.implementation.settle();
-    answerPending.conversation.settle();
     conversationSendPending.settle();
   });
-
-  const hasGoal = $derived(flow.goal.trim().length > 0);
-  const goalHeaderState = $derived.by(() => {
-    if (flow.restoring) {
-      return { state: "restoring", tone: "accent", label: "Restoring" };
-    }
-    if (flow.goalCreation !== null) {
-      return { state: "running", tone: "accent", label: "Interview running" };
-    }
-    if (hasGoal) {
-      return { state: "saved", tone: "success", label: "Saved" };
-    }
-    return { state: "empty", tone: null, label: "No goal yet" };
-  });
 </script>
-
-{#snippet questionPanel(
-  pending: RunQuestion,
-  target: "goal" | "implementation" | "conversation",
-  testid: string,
-)}
-  <div class="flow-question" data-testid={testid} data-target={target}>
-    <p class="flow-question__message">{pending.message}</p>
-    {#if pending.options.length > 0}
-      <div class="choice-list">
-        {#each pending.options as option (option.label)}
-          <CommandButton
-            bare
-            type="button"
-            class="choice"
-            label={option.label}
-            busyLabel="Answering…"
-            evidence={() => flow.answerActivity(target)}
-            command={() => flow.answerQuestion(pending, option.label, target)}
-            data-testid="flow-choice"
-            data-command={`flow.answer.submit.${target}`}
-          >
-            <span class="choice__label">
-              {option.label}
-              {#if option.recommended}
-                <span class="choice__recommended">Recommended</span>
-              {/if}
-            </span>
-            {#if option.description}
-              <span class="choice__description">{option.description}</span>
-            {/if}
-          </CommandButton>
-        {/each}
-      </div>
-    {/if}
-    <form
-      class="answer-form"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (flow.answers[target].trim().length === 0) return;
-        answerPending[target].start();
-        if (!submitAnswer(pending, target)) answerPending[target].refuse();
-      }}
-    >
-      <input
-        id={`flow-answer-${target}`}
-        class="textarea"
-        style="min-height: 28px; padding: 4px 6px;"
-        type="text"
-        value={flow.answers[target]}
-        oninput={(event) => (flow.answers[target] = event.currentTarget.value)}
-        placeholder="Your answer"
-        aria-label="Your answer"
-        data-testid="flow-answer-input"
-      />
-      <Button
-        variant="default"
-        type="submit"
-        label="Submit answer"
-        busy={answerPending[target].busy}
-        data-command={`flow.answer.submit.${target}`}
-        data-testid="flow-submit-answer"
-        disabled={flow.answers[target].trim().length === 0}
-      >
-        Submit answer
-      </Button>
-    </form>
-    {#if answerPending[target].notice !== null}
-      <CommandNotice
-        text={answerPending[target].notice}
-        ondismiss={() => answerPending[target].dismiss()}
-      />
-    {/if}
-  </div>
-{/snippet}
 
 {#snippet diffStack(files: FlowFile[])}
   <div
@@ -342,421 +224,8 @@
   </section>
 {/snippet}
 
-{#snippet widgetsSection()}
-  <section class="panel" data-testid="flow-widgets-section">
-    <div class="panel__header">
-      <h2 class="panel__title">Change widgets</h2>
-      <span class="muted">{flow.widgets.length}</span>
-    </div>
-    <div class="panel__body panel__body--flush">
-      {#each flow.widgets as widget (widget.id)}
-        <div
-          class="flow-widget"
-          data-testid="flow-widget"
-          data-widget-id={widget.id}
-          data-accepted={widget.accepted ? "true" : "false"}
-          data-category={widget.category}
-          data-command={`flow.widget.open.${widget.id}`}
-        >
-          <span class="badge" data-tone="accent" data-category={widget.category}>
-            {widget.category}
-          </span>
-          <Button
-            bare
-            type="button"
-            class="sidebar-item grow"
-            data-testid="flow-widget-open"
-            data-command={`flow.widget.open.${widget.id}`}
-            onclick={() => openWidget(widget)}
-          >
-            <span class="sidebar-item__label">{widget.concept}</span>
-            <span class="muted" style="max-width: 40%; overflow: hidden; text-overflow: ellipsis;">
-              {widget.summary}
-            </span>
-            <span class="mono muted">{widget.files.length} files</span>
-          </Button>
-          <label class="row-sm" style="gap: 4px;">
-            <input
-              type="checkbox"
-              checked={widget.accepted}
-              data-testid="flow-widget-accept"
-              data-command={`flow.widget.accept.${widget.id}`}
-              onchange={() => flow.toggleWidget(widget)}
-            />
-            <span class="muted">accepted</span>
-          </label>
-          <CommandButton
-            variant="secondary"
-            size="sm"
-            label="Discuss"
-            evidence={() => flow.conversation}
-            command={() => flow.discuss(widget)}
-            data-command={`flow.widget.discuss.${widget.id}`}
-            data-testid="flow-widget-discuss"
-          >
-            Discuss
-          </CommandButton>
-          <Button
-            variant="outline"
-            size="sm"
-            data-command={`flow.widget.refuse.${widget.id}`}
-            data-testid="flow-widget-refuse"
-            onclick={() => flow.startRefuse(widget)}
-          >
-            Refuse
-          </Button>
-        </div>
-        {#if flow.refusingId === widget.id}
-          <div class="flow-refuse" data-testid="flow-refuse" style="padding: 6px;">
-            <textarea
-              class="textarea"
-              data-testid="refuse-widget-reason"
-              placeholder="Optional reason"
-              aria-label="Reason for refusing this change"
-              bind:value={flow.refuseReason}
-            ></textarea>
-            <div class="row-sm" style="justify-content: flex-end; margin-top: 4px;">
-              <CommandButton
-                variant="destructive"
-                label="Confirm refuse"
-                evidence={() => flow.widgets}
-                command={() => flow.confirmRefuse(widget)}
-                data-command={`flow.widget.refuse.confirm.${widget.id}`}
-                data-testid="confirm-refuse-widget"
-              >
-                Confirm refuse
-              </CommandButton>
-              <Button
-                variant="outline"
-                data-command={`flow.widget.refuse.cancel.${widget.id}`}
-                data-testid="cancel-refuse-widget"
-                onclick={() => flow.cancelRefuse()}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        {/if}
-      {:else}
-        <p class="empty">No change widgets yet.</p>
-      {/each}
-    </div>
-  </section>
-{/snippet}
-
-{#snippet goalPanel()}
-  <section
-    class="panel flow-goal-panel"
-    class:flow-goal-panel--collapsed={flow.goalCreation !== null}
-    class:flow-goal-panel--empty={flow.goalCreation === null && !hasGoal}
-    data-testid="flow-goal"
-    data-collapsed={flow.goalCreation === null ? "false" : "true"}
-  >
-    <div class="panel__header flow-goal__header">
-      <div class="flow-goal__identity">
-        <h2 class="panel__title flow-goal__title">Flow goal</h2>
-        <span
-          class="badge flow-goal__state"
-          data-state={goalHeaderState.state}
-          data-tone={goalHeaderState.tone}
-          data-testid="flow-goal-state"
-        >
-          {goalHeaderState.label}
-        </span>
-      </div>
-      <div class="row-sm flow-goal__actions">
-        <Button
-          variant={hasGoal ? "outline" : "default"}
-          data-command="flow.goal.create"
-          data-testid="elaborate-flow-goal"
-          title={flow.restoring ? "A stored Flow session is still being restored." : undefined}
-          disabled={flow.restoring}
-          onclick={() => flow.createGoal()}
-        >
-          {hasGoal ? "Elaborate a new flow goal" : "Elaborate flow goal"}
-        </Button>
-      </div>
-    </div>
-    {#if flow.goalCreation === null}
-      {#if hasGoal}
-        <div class="panel__body flow-goal-editor">
-          <pre class="flow-document__text mono" data-testid="flow-goal-text" aria-label="Flow goal">{flow.goal}</pre>
-        </div>
-      {:else if flow.restoring}
-        <div class="panel__body flow-goal-onboarding" data-testid="flow-restoring">
-          <p style="margin: 0;">
-            This dashboard holds a Flow session that is still being restored. Its goal, decisions,
-            and widgets appear as soon as the restore finishes.
-          </p>
-        </div>
-      {:else}
-        <div class="panel__body flow-goal-onboarding" data-testid="flow-goal-onboarding">
-          <p style="margin: 0;">
-            The Flow goal starts as an <strong>interview</strong>: the agent asks one question at a
-            time until the end result and its boundaries are settled. It writes one
-            <strong>goal</strong>. The <strong>implementation</strong> agent then works from that
-            goal in an isolated worktree.
-          </p>
-          <p class="muted" style="margin: 0;">
-            Describe the goal in your own words below; Elaborate flow goal starts the interview.
-          </p>
-        </div>
-      {/if}
-      {#if !flow.restoring}
-        <div class="panel__body">
-          <div class="field">
-            <label class="field__label" for="flow-goal-brief">Initial goal and request</label>
-            <textarea
-              id="flow-goal-brief"
-              class="textarea"
-              data-testid="flow-goal-brief"
-              rows="4"
-              placeholder="Describe the goal you want to reach and the request that starts it."
-              bind:value={flow.goalBrief}
-            ></textarea>
-          </div>
-          <p class="muted" style="margin: 6px 0 0;">
-            The interview starts from these words and asks for anything they leave open.
-          </p>
-        </div>
-      {/if}
-    {/if}
-  </section>
-{/snippet}
-
-{#snippet overview()}
-  <div class="scroll-column flow-overview">
-    {@render goalPanel()}
-
-    {#if flow.goalCreation !== null}
-      {@const creation = flow.goalCreation}
-      <section class="panel" data-testid="flow-goal-active">
-        <div class="panel__header">
-          <h2 class="panel__title">Goal interview</h2>
-          <Button
-            variant="outline"
-            data-command="flow.goal.cancel"
-            data-testid="cancel-flow-goal"
-            onclick={() => flow.cancelGoal()}
-          >
-            Cancel goal interview
-          </Button>
-        </div>
-        <div class="panel__body stack-sm">
-          {#if creation.question !== null}
-            {@render questionPanel(creation.question, "goal", "flow-goal-question")}
-          {/if}
-          <div class="flow-goal-activity" data-testid="flow-goal-activity-section">
-            <div class="field__label">Interview activity</div>
-            <IssuesAgentLog
-              lines={creation.activity}
-              testid="flow-goal-activity"
-              identity={flow.goalCreationStartedAt ?? ""}
-            />
-          </div>
-        </div>
-      </section>
-    {/if}
-
-    {#if flow.question !== null}
-      <section class="panel" data-testid="flow-question-section">
-        <div class="panel__header">
-          <h2 class="panel__title">Implementation question</h2>
-        </div>
-        <div class="panel__body">
-          {@render questionPanel(flow.question, "implementation", "flow-question")}
-        </div>
-      </section>
-    {/if}
-
-    <section class="panel" data-testid="flow-pr-section">
-      <div class="panel__header">
-        <h2 class="panel__title">Pull request</h2>
-        <div class="row-sm">
-          <CommandButton
-            variant="secondary"
-            label="Retry PR"
-            evidence={() => flow.pr}
-            command={() => flow.retryPr()}
-            data-command="flow.pr.retry"
-            data-testid="retry-flow-pr"
-            disabled={flow.prError === null}
-          >
-            Retry PR
-          </CommandButton>
-          <CommandButton
-            variant="secondary"
-            label="Mark ready"
-            evidence={() => flow.pr?.state}
-            command={() => flow.markPrReady()}
-            data-command="flow.pr.ready"
-            data-testid="mark-flow-pr-ready"
-            title={flow.readyDisabled ? "Only a stopped session with a draft PR can be marked ready." : undefined}
-            disabled={flow.readyDisabled}
-          >
-            Mark ready
-          </CommandButton>
-          <CommandButton
-            variant="default"
-            label="Merge"
-            evidence={() => flow.pr?.state}
-            command={() => flow.mergePr()}
-            data-command="flow.pr.merge"
-            data-testid="merge-flow-pr"
-            title={flow.mergeDisabled ? "Only a stopped session with a live PR can be merged." : undefined}
-            disabled={flow.mergeDisabled}
-          >
-            Merge
-          </CommandButton>
-        </div>
-      </div>
-      <div class="panel__body">
-        {#if flow.pr === null}
-          <p class="empty">No pull request yet.</p>
-        {:else}
-          <p class="row-sm" data-testid="flow-pr" data-state={flow.pr.state}>
-            <span class="muted">Forge</span><span>{flow.pr.forge}</span>
-            <span class="muted">Number</span><span class="mono">#{flow.pr.number}</span>
-            <span class="muted">State</span><span>{flow.pr.state}</span>
-            {#if isHttpUrl(flow.pr.url)}
-              <a href={flow.pr.url} target="_blank" rel="noopener noreferrer" data-testid="flow-pr-link">
-                {flow.pr.url}
-              </a>
-            {/if}
-          </p>
-        {/if}
-        {#if flow.prError !== null}
-          <p class="message" data-severity="error" data-testid="flow-pr-error" role="alert">
-            {flow.prError}
-          </p>
-        {/if}
-        {#if flow.status === "merged" && flow.leftover !== null}
-          <p class="muted" data-testid="flow-leftover">{flow.leftover}</p>
-        {/if}
-      </div>
-    </section>
-
-    {#if flow.verification !== null}
-      <section class="panel" data-testid="flow-verification" data-status={flow.verification.status}>
-        <div class="panel__header">
-          <h2 class="panel__title">Verification</h2>
-          <span class="badge" data-tone={verificationTone(flow.verification.status)}>
-            {flow.verification.status}
-          </span>
-        </div>
-        <div class="panel__body stack-xs">
-          <p class="mono" style="margin: 0;">{flow.verification.command}</p>
-          <p class="muted" style="margin: 0;">{flow.verification.timestamp}</p>
-          <pre class="verification-output">{outputTail(flow.verification.output)}</pre>
-        </div>
-      </section>
-    {/if}
-
-    {@render widgetsSection()}
-
-    <section class="panel" data-testid="flow-files-section">
-      <div class="panel__header">
-        <h2 class="panel__title">Changed files</h2>
-        <span class="muted">{flow.files.length}</span>
-      </div>
-      <div class="panel__body panel__body--flush">
-        {#each flow.files as file (file.path)}
-          <Button
-            bare
-            type="button"
-            class="sidebar-item"
-            data-testid="flow-file"
-            data-path={file.path}
-            data-status={file.status}
-            data-command={`flow.file.open.${file.path}`}
-            onclick={() => openFile(file)}
-          >
-            <code class="sidebar-item__label">{file.path}</code>
-            <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
-              {file.status}
-            </span>
-            <span class="mono muted">+{file.insertions}/-{file.deletions}</span>
-          </Button>
-        {:else}
-          <p class="empty">No changed files.</p>
-        {/each}
-      </div>
-    </section>
-
-    {#if flow.blockers.length > 0}
-      <section class="panel" data-testid="flow-blockers">
-        <div class="panel__header"><h2 class="panel__title">Blockers</h2></div>
-        <div class="panel__body panel__body--flush">
-          {#each flow.blockers as blocker (blocker.id)}
-            <div
-              class="flow-blocker sidebar-item"
-              id={`flow-blocker-${blocker.id}`}
-              tabindex="-1"
-              data-testid="flow-blocker"
-              data-dismissed={blocker.dismissed ? "true" : "false"}
-            >
-              <span class="mono muted">{blocker.timestamp}</span>
-              <span class="sidebar-item__label">{blocker.text}</span>
-              {#if blocker.dismissed}
-                <span class="badge" data-tone="success">Dismissed</span>
-              {:else}
-                <CommandButton
-                  variant="outline"
-                  size="sm"
-                  label="Dismiss"
-                  evidence={() => flow.blockers}
-                  command={() => flow.dismissBlocker(blocker)}
-                  data-command={`flow.blocker.dismiss.${blocker.id}`}
-                  data-testid="dismiss-flow-blocker"
-                >
-                  Dismiss
-                </CommandButton>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      </section>
-    {/if}
-  </div>
-{/snippet}
-
 <div class="flow-mode mode-body" data-testid="flow-view" data-status={flow.status}>
-  {#if tab?.kind === "overview"}
-    <AgentActivityBar
-      identity={`${layout.mode}:${tab.id}`}
-      label="Flow implementation"
-      status={overviewBarState}
-      activity={overviewBarActivity}
-      startedAt={overviewBarStartedAt}
-      waiting={overviewBarQuestion !== null}
-    >
-      {#snippet control()}
-        <CommandButton
-          variant="default"
-          label="Start implementation"
-          evidence={() => flow.status}
-          command={() => flow.startImplementation()}
-          data-command="flow.start"
-          data-testid="start-flow-implementation"
-          title={flow.startDisabled ? "A flow goal and an idle session are required." : undefined}
-          disabled={flow.startDisabled}
-        >
-          Start implementation
-        </CommandButton>
-        <CommandButton
-          variant="destructive"
-          label="Stop implementation"
-          evidence={() => flow.status}
-          command={() => flow.stopImplementation()}
-          data-command="flow.stop"
-          data-testid="stop-flow-implementation"
-          disabled={flow.stopDisabled}
-        >
-          Stop implementation
-        </CommandButton>
-      {/snippet}
-    </AgentActivityBar>
-  {:else if tab?.kind === "conversation" && flow.conversation !== null}
+  {#if tab?.kind === "conversation" && flow.conversation !== null}
     <AgentActivityBar
       identity={`${layout.mode}:${tab.id}`}
       label="Widget conversation"
@@ -778,82 +247,10 @@
 
   {#if tab === null}
     <p class="empty">No tab is open. Choose a surface from the sidebar.</p>
-  {:else if tab.kind === "overview"}
-    {@render overview()}
-  {:else if tab.kind === "decisions"}
-    <div class="scroll-column">
-      <DecisionBoard decisions={flow.decisions} restoring={flow.restoring} />
-    </div>
-  {:else if tab.kind === "steering"}
-    <div class="scroll-column">
-      <section class="panel" data-testid="flow-steering">
-        <div class="panel__header">
-          <h2 class="panel__title">Steering</h2>
-          <span
-            class="panel__subtitle steering-state"
-            data-testid="flow-steering-state"
-            data-state={flow.steeringMerged
-              ? "merged"
-              : pendingSteering > 0
-                ? "waiting"
-                : flow.steering.length > 0
-                  ? "read"
-                  : "empty"}
-          >
-            {#if flow.steeringMerged}
-              Session merged; no checkpoint will read notes
-            {:else if pendingSteering > 0}
-              {pendingSteering} note{pendingSteering === 1 ? "" : "s"} waiting for the next checkpoint
-            {:else if flow.steering.length > 0}
-              All notes read
-            {:else}
-              Read at the next checkpoint
-            {/if}
-          </span>
-        </div>
-        <div class="panel__body stack-sm">
-          <div class="steering-composer">
-            <textarea
-              id="flow-steering-text"
-              class="textarea"
-              data-testid="flow-steering-text"
-              placeholder="Steer the implementation"
-              aria-label="Steering note"
-              bind:value={flow.steeringDraft}
-            ></textarea>
-            <div class="steering-composer__actions">
-              <CommandButton
-                variant="default"
-                label="Send"
-                evidence={() => flow.steering.length}
-                command={() => flow.sendSteering()}
-                data-command="flow.steering.send"
-                data-testid="send-flow-steering"
-                disabled={flow.steeringDisabled}
-              >
-                Send
-              </CommandButton>
-            </div>
-          </div>
-          {#each flow.steering as note (note.id)}
-            <div
-              class="steering-note"
-              data-testid="flow-steering-note"
-              data-status={note.status}
-            >
-              <div class="steering-meta">
-                <span>{note.source}</span>
-                <span>{note.timestamp}</span>
-                <span>{note.status}</span>
-              </div>
-              <p style="margin: 2px 0 0;">{note.text}</p>
-            </div>
-          {:else}
-            <p class="empty">No steering notes yet.</p>
-          {/each}
-        </div>
-      </section>
-    </div>
+  {:else if tab.kind === "implementation"}
+    <FlowImplementation {openWidget} {openFile} {openCheckpoint} />
+  {:else if tab.kind === "flow-goal"}
+    <FlowGoal />
   {:else if tab.kind === "history"}
     <div class="scroll-column">
       <section class="panel" data-testid="flow-history">
@@ -1016,7 +413,11 @@
                 {/each}
               </div>
               {#if convo.question !== null}
-                {@render questionPanel(convo.question, "conversation", "flow-conversation-question")}
+                <FlowQuestion
+                  pending={convo.question}
+                  target="conversation"
+                  testid="flow-conversation-question"
+                />
               {/if}
               <form
                 class="answer-form"
