@@ -590,6 +590,10 @@ fn remote_tip(origin: &Path, branch: &str) -> Option<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn flow_goal_decisions_steering_and_conversation_round_trip() {
     let _env = ENV_LOCK.lock().await;
+    // The classification this test waits for runs one analyst turn, and a
+    // sibling test in this binary shortens the budget for its own run: state
+    // the budget this test needs instead of inheriting whatever ran before.
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
     let fixture = fixture("round-trip");
     let app = fixture.app.clone();
     let mut client = Client::connect(&app).await;
@@ -718,13 +722,17 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
     assert_eq!(first["accepted"], false);
 
     // The checkpoint and verification the stub recorded reach the view, with
-    // the local check that produced the verdict.
+    // the local check that produced the verdict. A tick that sees the commit
+    // before the agent's own record lands publishes the checkpoint with no
+    // command, so wait for the reconciled record instead of the first frame.
     let checkpoint_frame = client
-        .wait_for("a checkpoint", |frame| {
+        .wait_for("the recorded checkpoint", |frame| {
             frame["type"] == "flowCheckpoints"
-                && frame["checkpoints"]
-                    .as_array()
-                    .is_some_and(|checkpoints| !checkpoints.is_empty())
+                && frame["checkpoints"].as_array().is_some_and(|checkpoints| {
+                    checkpoints.first().is_some_and(|checkpoint| {
+                        checkpoint["command"].as_str() == Some("bun test")
+                    })
+                })
         })
         .await;
     let checkpoint = &checkpoint_frame["checkpoints"][0];
