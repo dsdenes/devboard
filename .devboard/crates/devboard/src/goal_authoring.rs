@@ -1692,24 +1692,26 @@ impl GoalAuthoring {
                         return;
                     };
                     if agent.answer(&acp_id, &value).await {
-                        let owner = active.owner();
-                        let cleared = {
+                        // The run finishes on its own schedule: it can clear
+                        // the question between the accepted write and this
+                        // step. Clearing it again is a no-op, and the accepted
+                        // answer still owes the page its clear frame.
+                        {
+                            let owner = active.owner();
                             let mut question = lock(&owner.question);
-                            let cleared = question
+                            if question
                                 .as_ref()
-                                .is_some_and(|current| question_id_key(&current.id) == id);
-                            if cleared {
+                                .is_some_and(|current| question_id_key(&current.id) == id)
+                            {
                                 *question = None;
                             }
-                            cleared
-                        };
+                        }
                         // The page keeps the prompt and the draft until a
-                        // frame proves the answer was accepted.
-                        if cleared {
-                            if let Some(app) = &app {
-                                app.shared
-                                    .broadcast(question_cleared_event(&question_id, None));
-                            }
+                        // frame proves the answer was accepted, so every
+                        // accepted answer publishes one.
+                        if let Some(app) = &app {
+                            app.shared
+                                .broadcast(question_cleared_event(&question_id, None));
                         }
                         return;
                     }
