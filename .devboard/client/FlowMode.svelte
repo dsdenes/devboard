@@ -131,7 +131,7 @@
   testid: string,
 )}
   <div class="flow-question" data-testid={testid} data-target={target}>
-    <p class="muted" style="margin: 0 0 6px;">{pending.message}</p>
+    <p class="flow-question__message">{pending.message}</p>
     {#if pending.options.length > 0}
       <div class="choice-list">
         {#each pending.options as option (option.label)}
@@ -161,7 +161,6 @@
     {/if}
     <form
       class="answer-form"
-      style="margin-top: 6px;"
       onsubmit={(event) => {
         event.preventDefault();
         if (flow.answers[target].trim().length === 0) return;
