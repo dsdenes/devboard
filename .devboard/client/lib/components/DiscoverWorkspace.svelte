@@ -1,10 +1,6 @@
 <script lang="ts">
-  import {
-    conceptTitle,
-    contextTitle,
-    labelText,
-    TABS,
-  } from "../discover-format";
+  import { conceptTitle, contextTitle } from "../discover-glossary";
+  import { labelText, TABS } from "../discover-format";
   import { DISCOVER_AGENTS } from "../../../lib/discover-agents.ts";
   import { discover } from "../discover.svelte";
   import { glossaryView } from "../discover-glossary-view.svelte";

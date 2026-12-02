@@ -1,13 +1,11 @@
 import { connection, type ConnectionStore } from "./connection.svelte";
 import { dependencyName } from "../../lib/dependencies.ts";
+import { commandAlias, scalarText, sectionLeaf } from "./discover-format";
 import {
-  commandAlias,
   conceptSignificance,
   conceptUsage,
   glossaryHasSignificance,
-  scalarText,
-  sectionLeaf,
-} from "./discover-format";
+} from "./discover-glossary";
 import type {
   ConceptSignificance,
   ConceptUsage,

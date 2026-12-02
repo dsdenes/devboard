@@ -8,7 +8,7 @@
  * Discover wire protocol touch different units.
  */
 
-import { filterContexts, SIGNIFICANCE_FLOOR } from "./discover-format";
+import { filterContexts, SIGNIFICANCE_FLOOR } from "./discover-glossary";
 import type { Glossary, GlossarySignificance } from "./types";
 
 export class GlossaryView {
