@@ -30,10 +30,6 @@ function appendLine(lines: string[], text: string, append: boolean): string[] {
   return [...lines, text];
 }
 
-function isHttpUrl(url: string): boolean {
-  return url.startsWith("https://") || url.startsWith("http://");
-}
-
 export class FlowStore {
   sessionId = $state<string | null>(null);
   status = $state<FlowStatus>("none");
@@ -372,14 +368,6 @@ export class FlowStore {
 
   mergePr(): void {
     connection.send({ type: "mergeFlowPr" });
-  }
-
-  isHttpUrl(url: string): boolean {
-    return isHttpUrl(url);
-  }
-
-  outputTail(output: string): string {
-    return output.length > 2000 ? `…${output.slice(-2000)}` : output;
   }
 
   handleEvent(message: Message): void {

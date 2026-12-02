@@ -3,6 +3,7 @@
   import "diff2html/bundles/css/diff2html.min.css";
   import { connection } from "./lib/connection.svelte";
   import { flow } from "./lib/flow.svelte";
+  import { isHttpUrl, outputTail } from "./lib/flow-presentation";
   import { createCommandBusy } from "./lib/command-busy.svelte";
   import { layout } from "./lib/layout.svelte";
   import type { WorkspaceTab } from "./lib/layout.svelte";
@@ -599,7 +600,7 @@
             <span class="muted">Forge</span><span>{flow.pr.forge}</span>
             <span class="muted">Number</span><span class="mono">#{flow.pr.number}</span>
             <span class="muted">State</span><span>{flow.pr.state}</span>
-            {#if flow.isHttpUrl(flow.pr.url)}
+            {#if isHttpUrl(flow.pr.url)}
               <a href={flow.pr.url} target="_blank" rel="noopener noreferrer" data-testid="flow-pr-link">
                 {flow.pr.url}
               </a>
@@ -628,7 +629,7 @@
         <div class="panel__body stack-xs">
           <p class="mono" style="margin: 0;">{flow.verification.command}</p>
           <p class="muted" style="margin: 0;">{flow.verification.timestamp}</p>
-          <pre class="verification-output">{flow.outputTail(flow.verification.output)}</pre>
+          <pre class="verification-output">{outputTail(flow.verification.output)}</pre>
         </div>
       </section>
     {/if}
@@ -844,7 +845,7 @@
             <div class="history-entry" data-testid="flow-history-entry">
               <code>{entry.sessionId}</code>
               <span>{entry.goal}</span>
-              {#if entry.pr !== null && flow.isHttpUrl(entry.pr.url)}
+              {#if entry.pr !== null && isHttpUrl(entry.pr.url)}
                 <a href={entry.pr.url} target="_blank" rel="noopener noreferrer">
                   PR #{entry.pr.number}
                 </a>
