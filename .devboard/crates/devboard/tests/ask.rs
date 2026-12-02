@@ -1,6 +1,8 @@
 //! Behavior proofs for Ask conversations: frames, refusals, reuse, close, and
 //! the durable transcript, driven by the deterministic stub agent.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,13 +16,6 @@ use devboard::providers::{save_subscriptions, ProviderId, StoredSubscription};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
-fn devboard_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
-
 /// A test directory under `.devboard/.test-tmp`, removed when the test ends.
 struct Scratch {
     path: PathBuf,
@@ -33,7 +28,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("clock is after the epoch")
             .as_nanos();
-        let root = devboard_root().join(".test-tmp");
+        let root = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&root).expect("scratch root exists");
         let path = root.join(format!(
             "ask-{label}-{}-{nanos}-{}",

@@ -1,5 +1,7 @@
 //! The REST transport and the per-run output sockets.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,38 +32,13 @@ struct Instance {
     server: std::sync::Arc<Server>,
 }
 
-/// The harness workspace this test binary belongs to, resolved from the tree it
-/// runs in rather than the tree it was compiled in.
-///
-/// `cargo test` starts a package's test binary with the package root as its
-/// working directory, while the workspace runner (`bun run test`) starts the
-/// same binary from the harness directory. The compile-time manifest path names
-/// the checkout the binary was built in, and a target directory shared with
-/// another checkout can hand this test a binary whose checkout is already gone,
-/// which is how a whole-suite attempt panicked here while its isolated retry
-/// passed. Both starting directories therefore probe their ancestors for the
-/// shipped contract corpus, and the compile-time path is the last resort.
-fn harness_root() -> PathBuf {
-    if let Ok(cwd) = std::env::current_dir() {
-        for ancestor in cwd.ancestors() {
-            if ancestor.join("contract/command-map.json").is_file() {
-                return ancestor.to_path_buf();
-            }
-        }
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the harness directory exists")
-}
-
 fn scratch(label: &str) -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("a clock")
         .as_nanos();
-    let root = harness_root().join(".test-tmp").join(format!(
+    let root = common::harness_root().join(".test-tmp").join(format!(
         "rest-{label}-{}-{nanos}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::SeqCst)
@@ -935,7 +912,7 @@ async fn run_socket_replays_from_cursor() {
 
 #[tokio::test]
 async fn every_retired_command_has_an_http_operation() {
-    let path = harness_root().join("contract/command-map.json");
+    let path = common::harness_root().join("contract/command-map.json");
     let text = std::fs::read_to_string(&path).expect("the command map");
     let value: Value = serde_json::from_str(&text).expect("JSON");
     let map = value["commands"].as_object().expect("commands");
@@ -943,7 +920,8 @@ async fn every_retired_command_has_an_http_operation() {
         .iter()
         .map(|route| (route.command, (route.method.as_str(), route.path)))
         .collect();
-    let openapi = std::fs::read_to_string(harness_root().join("openapi.yaml")).expect("openapi");
+    let openapi =
+        std::fs::read_to_string(common::harness_root().join("openapi.yaml")).expect("openapi");
     let document: Value = serde_yaml::from_str(&openapi).expect("valid YAML");
     let paths = document["paths"].as_object().expect("paths");
     for (name, entry) in map {
@@ -965,7 +943,8 @@ async fn every_retired_command_has_an_http_operation() {
 
 #[tokio::test]
 async fn rest_route_inventory_matches_openapi() {
-    let openapi = std::fs::read_to_string(harness_root().join("openapi.yaml")).expect("openapi");
+    let openapi =
+        std::fs::read_to_string(common::harness_root().join("openapi.yaml")).expect("openapi");
     let document: Value = serde_yaml::from_str(&openapi).expect("valid YAML");
     assert_eq!(document["openapi"], "3.1.0");
     assert!(document["info"]["title"].is_string());

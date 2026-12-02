@@ -3,6 +3,8 @@
 //! reviewable decisions, the steering feed, a read-only decision conversation, and
 //! every refusal path's exact message.
 
+mod common;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
@@ -21,13 +23,6 @@ use devboard::journal::Journal;
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
-fn devboard_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
-
 /// A test directory under `.devboard/.test-tmp`, removed when the test ends.
 struct Scratch {
     path: PathBuf,
@@ -39,7 +34,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("clock is after the epoch")
             .as_nanos();
-        let path = devboard_root()
+        let path = common::harness_root()
             .join(".test-tmp")
             .join(format!("flow-{label}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&path).expect("a scratch root");

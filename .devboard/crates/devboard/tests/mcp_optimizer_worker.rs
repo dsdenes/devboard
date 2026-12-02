@@ -1,5 +1,11 @@
 //! The MCP optimizer worker: the cycle over a fixture repository, the
 //! projection bytes, settings and caps, failure recording, and drain.
+//!
+//! The harness workspace is resolved from the tree a test runs in, since a
+//! build directory shared between checkouts can hand a test binary to a run
+//! whose own checkout is already gone.
+
+mod common;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -28,14 +34,6 @@ fn fixed_ms() -> i64 {
 }
 const START_TEXT: &str = "2026-01-09T12:00:00.000Z";
 
-fn harness_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .map(Path::to_path_buf)
-        .expect("the crate sits inside the harness")
-}
-
 struct Fixture {
     root: PathBuf,
     repo_dir: PathBuf,
@@ -46,7 +44,7 @@ impl Fixture {
     fn new(name: &str) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let index = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let root = harness_root().join(".test-tmp").join(format!(
+        let root = common::harness_root().join(".test-tmp").join(format!(
             "mcp-optimizer-{name}-{}-{index}",
             std::process::id()
         ));
@@ -415,7 +413,7 @@ async fn the_startup_write_formats_the_projection_byte_for_byte() {
     let mut activity = Activity::new(ActivityOptions {
         repo_dir: fixture.repo_dir.clone(),
         state_dir: fixture.state_dir.clone(),
-        harness_dir: harness_root(),
+        harness_dir: common::harness_root(),
         running_version: None,
         environment: HashMap::new(),
         directory: Some(directory.clone()),
@@ -1392,7 +1390,7 @@ async fn a_newer_harness_starts_once_and_drains_the_older_worker() {
     let mut activity = Activity::new(ActivityOptions {
         repo_dir: fixture.repo_dir.clone(),
         state_dir: fixture.state_dir.clone(),
-        harness_dir: harness_root(),
+        harness_dir: common::harness_root(),
         running_version: Some("1.0.1".to_string()),
         environment: HashMap::new(),
         directory: Some(directory.clone()),

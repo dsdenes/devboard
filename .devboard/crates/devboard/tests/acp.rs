@@ -1,5 +1,7 @@
 //! Behavior proofs for the ACP client, driven by the deterministic stub agent.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -11,13 +13,6 @@ use devboard::acp::{
 };
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
-
-fn devboard_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
 
 fn stub_command(arguments: &[String]) -> String {
     let binary = env!("CARGO_BIN_EXE_devboard");
@@ -41,7 +36,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("clock is after the epoch")
             .as_nanos();
-        let root = devboard_root().join(".test-tmp");
+        let root = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&root).expect("scratch root exists");
         let path = root.join(format!(
             "acp-{label}-{}-{nanos}-{}",
@@ -662,7 +657,7 @@ fn owner_with_its_peer(ready: &str) {
         .expect("the owner runtime");
     runtime.block_on(async move {
         let cwd = std::env::var("STATE_DIR")
-            .unwrap_or_else(|_| devboard_root().to_string_lossy().into_owned());
+            .unwrap_or_else(|_| common::harness_root().to_string_lossy().into_owned());
         let options = AcpConnectionOptions::new(command, cwd);
         let (connection, _events) = AcpConnection::connect(options)
             .await

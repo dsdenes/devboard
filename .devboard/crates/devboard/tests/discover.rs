@@ -1,5 +1,7 @@
 //! Discover Mode: the crawl, its published artifacts, and the remote target.
 
+mod common;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
@@ -22,13 +24,6 @@ use devboard::resources::{
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-fn devboard_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
-
 static CLONE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn stub_agent() -> String {
@@ -46,7 +41,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("clock is after the epoch")
             .as_nanos();
-        let root = devboard_root().join(".test-tmp");
+        let root = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&root).expect("scratch root exists");
         let path = root.join(format!(
             "discover-{label}-{}-{nanos}-{}",
@@ -111,7 +106,7 @@ fn fixture_repo(scratch: &Scratch, label: &str, harness_source: bool) -> PathBuf
     write(&repo.join("GOAL.md"), "# Fixture goal\n");
     write(&repo.join(".gitignore"), "state/\n");
     // The page reads its cards' prompts from the host's `.devboard/prompts`.
-    let prompts = devboard_root().join(".devboard").join("prompts");
+    let prompts = common::harness_root().join(".devboard").join("prompts");
     if let Ok(entries) = std::fs::read_dir(&prompts) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -3313,7 +3308,7 @@ async fn a_remote_run_shows_the_prompt_its_live_checkout_holds() {
         .iter()
         .find(|agent| agent["id"] == json!("sheet"))
         .expect("the sheet card");
-    let shipped = std::fs::read_to_string(devboard_root().join("prompts/discover-sheet.md"))
+    let shipped = std::fs::read_to_string(common::harness_root().join("prompts/discover-sheet.md"))
         .expect("the shipped prompt");
     assert_eq!(sheet["prompt"]["error"], Value::Null);
     assert_eq!(
@@ -3366,11 +3361,11 @@ fn install_discover_support_replaces_symlinks_in_the_cloned_checkout() {
     let shipped = [
         (
             ".omp/commands/discover-sheet.md",
-            devboard_root().join("omp/commands/discover-sheet.md"),
+            common::harness_root().join("omp/commands/discover-sheet.md"),
         ),
         (
             ".devboard/prompts/discover-sheet.md",
-            devboard_root().join("prompts/discover-sheet.md"),
+            common::harness_root().join("prompts/discover-sheet.md"),
         ),
     ];
     for (link, source) in shipped {
@@ -5128,7 +5123,7 @@ const PR_SKILLS: &[&str] = &[
 ];
 
 fn client_file(relative: &str) -> String {
-    std::fs::read_to_string(devboard_root().join(relative))
+    std::fs::read_to_string(common::harness_root().join(relative))
         .unwrap_or_else(|error| panic!("{relative} is readable: {error}"))
 }
 
@@ -5236,7 +5231,7 @@ fn discover_pr_agents_replace_contribution() {
         let mut roots = vec!["client/lib".to_string(), "contract".to_string()];
         roots.push("lib/discover-agents.ts".to_string());
         for root in roots {
-            let path = devboard_root().join(&root);
+            let path = common::harness_root().join(&root);
             if path.is_file() {
                 assert!(
                     !std::fs::read_to_string(&path)

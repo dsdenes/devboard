@@ -4,6 +4,35 @@
 // rest behind.
 #![allow(dead_code)]
 
+use std::path::PathBuf;
+
+/// The harness workspace these test binaries belong to, resolved from the tree
+/// they run in rather than the tree they were compiled in.
+///
+/// `cargo test` starts a package's test binary with the package root as its
+/// working directory, while the workspace runner (`bun run test`) starts the
+/// same binary from the harness directory. The compile-time manifest path names
+/// the checkout the binary was built in, and a build directory shared between
+/// checkouts can hand a test binary to a run whose own checkout is already gone:
+/// a whole-suite attempt then panics resolving this path while its isolated
+/// retry passes. Both starting directories are therefore probed for the shipped
+/// contract corpus, and the compile-time path is only the last resort.
+pub fn harness_root() -> PathBuf {
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors() {
+            if ancestor.join("contract/command-map.json").is_file() {
+                return ancestor
+                    .canonicalize()
+                    .unwrap_or_else(|_| ancestor.to_path_buf());
+            }
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("the harness directory exists")
+}
+
 /// A loopback port that refuses every connection until the test opens it.
 ///
 /// A port released with `drop(TcpListener)` can be claimed by any other test

@@ -3,6 +3,8 @@
 //! repository directory that does not exist still refuses the start, and forge
 //! discovery reads the served repository rather than the working directory.
 
+mod common;
+
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -18,13 +20,6 @@ fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_devboard")
 }
 
-fn harness_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
-
 struct Scratch {
     path: PathBuf,
     releases: PathBuf,
@@ -36,7 +31,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("the clock is after the epoch")
             .as_nanos();
-        let root = harness_root().join(".test-tmp");
+        let root = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&root).expect("the scratch root");
         let path = root.join(format!(
             "serve-paths-{label}-{}-{nanos}",

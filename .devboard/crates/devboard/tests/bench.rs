@@ -1,6 +1,8 @@
 //! The runs-view benchmark measures one dashboard serving the shipped page: it
 //! opens no `/agent-runs` request and no per-run output socket of its own.
 
+mod common;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,10 +11,7 @@ use serde_json::{json, Value};
 
 /// A fresh directory under the harness scratch root.
 fn scratch(label: &str) -> PathBuf {
-    let harness = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists");
+    let harness = common::harness_root();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock is after the epoch")

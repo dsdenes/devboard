@@ -1,6 +1,8 @@
 //! Behavior proofs for the Goal-mode lifecycle, its lanes, a manual ADR run,
 //! and the implementation reset, driven by the deterministic stub agent.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -24,13 +26,6 @@ fn serial() -> &'static tokio::sync::Mutex<()> {
     &LOCK
 }
 
-fn devboard_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
-
 struct Scratch {
     path: PathBuf,
 }
@@ -42,7 +37,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("clock is after the epoch")
             .as_nanos();
-        let root = devboard_root().join(".test-tmp");
+        let root = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&root).expect("scratch root exists");
         let path = root.join(format!(
             "goal-run-{label}-{}-{nanos}-{}",

@@ -16,7 +16,6 @@ use devboard::journal::Journal;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-#[cfg(target_os = "linux")]
 mod common;
 
 #[cfg(target_os = "linux")]
@@ -4162,9 +4161,11 @@ async fn a_deploy_settings_save_is_refused_because_the_family_has_none() {
 
 #[tokio::test]
 async fn the_deploy_prompt_loads_through_the_family_prompt_kind() {
-    let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let root = scratch("deploy-prompt");
-    let repo = harness.canonicalize().expect("the harness root");
+    let repo = common::harness_root()
+        .parent()
+        .expect("the harness root has a parent")
+        .to_path_buf();
     let config = Config {
         hostname: "127.0.0.1".to_string(),
         port: 0,

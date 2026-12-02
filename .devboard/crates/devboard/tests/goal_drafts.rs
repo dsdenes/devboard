@@ -1,6 +1,8 @@
 //! The Drafts view: elaboration start, activity, questions, stop, delete, and
 //! the durable run state a replacement dashboard replays.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -15,10 +17,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 static ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
-    let harness = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the harness directory exists");
+    let harness = common::harness_root();
     let root = harness
         .join(".test-tmp")
         .join(format!("goal-drafts-{}", std::process::id()));

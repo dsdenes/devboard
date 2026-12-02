@@ -16,18 +16,10 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
-#[cfg(target_os = "linux")]
 mod common;
 
 #[cfg(target_os = "linux")]
 use common::AccessCounter;
-
-fn devboard_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
 
 struct Scratch {
     path: PathBuf,
@@ -40,7 +32,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("clock is after the epoch")
             .as_nanos();
-        let root = devboard_root().join(".test-tmp");
+        let root = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&root).expect("scratch root exists");
         let path = root.join(format!(
             "runs-{label}-{}-{nanos}-{}",

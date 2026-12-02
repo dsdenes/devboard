@@ -1,15 +1,8 @@
 //! The raster icons are rendered from `favicon.svg` by one generator.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod common;
 
-fn harness_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("the crate sits inside the harness")
-        .to_path_buf()
-}
+use std::process::Command;
 
 /// The tab fallback, the iOS home-screen icon, and the binary's embedded
 /// copies must all carry the mark `public/favicon.svg` defines. A raster that
@@ -17,7 +10,7 @@ fn harness_root() -> PathBuf {
 /// `--check` with the stale paths and fails here.
 #[test]
 fn the_checked_in_icons_match_their_svg_source() {
-    let harness = harness_root();
+    let harness = common::harness_root();
     let generator = harness.join("scripts").join("generate-icons.py");
     let run = Command::new("python3")
         .arg(&generator)

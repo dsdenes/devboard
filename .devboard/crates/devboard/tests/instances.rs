@@ -9,13 +9,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-fn harness_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("the devboard harness directory exists")
-}
-
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_devboard")
 }
@@ -30,7 +23,7 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .expect("the clock is after the epoch")
             .as_nanos();
-        let root = harness_root().join(".test-tmp");
+        let root = common::harness_root().join(".test-tmp");
         std::fs::create_dir_all(&root).expect("the scratch root");
         let path = root.join(format!("instances-{label}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&path).expect("a scratch directory");

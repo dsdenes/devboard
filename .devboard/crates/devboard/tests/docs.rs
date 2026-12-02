@@ -1,22 +1,20 @@
 //! The root contract and the shipped template are one document.
 
+mod common;
+
 #[test]
 fn the_root_agents_contract_is_byte_identical_to_the_template() {
-    let harness = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let harness = common::harness_root();
     let root = std::fs::read(harness.join("../AGENTS.md")).expect("the root contract");
     let template =
         std::fs::read(harness.join("templates/host-AGENTS.md")).expect("the shipped template");
     assert_eq!(root, template, "AGENTS.md and its template must match");
 }
 
-fn harness_root() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 #[test]
 fn the_contract_scopes_completion_by_project_kind() {
-    let text =
-        std::fs::read_to_string(harness_root().join("../AGENTS.md")).expect("the root contract");
+    let text = std::fs::read_to_string(common::harness_root().join("../AGENTS.md"))
+        .expect("the root contract");
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(text.contains(
         "Harness source: a change is finished when it is merged, pushed, and released by the Release Train."
@@ -29,7 +27,7 @@ fn the_contract_scopes_completion_by_project_kind() {
 
 #[test]
 fn the_issue_prompt_ends_at_the_landing_proof() {
-    let text = std::fs::read_to_string(harness_root().join("prompts/implement-issue.md"))
+    let text = std::fs::read_to_string(common::harness_root().join("prompts/implement-issue.md"))
         .expect("the issue prompt");
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(normalized.contains(
@@ -48,7 +46,7 @@ fn the_prompts_name_no_host_release_train() {
         "design-system.md",
         "deploy-on-main.md",
     ] {
-        let text = std::fs::read_to_string(harness_root().join("prompts").join(prompt))
+        let text = std::fs::read_to_string(common::harness_root().join("prompts").join(prompt))
             .unwrap_or_else(|error| panic!("{prompt}: {error}"));
         assert!(
             !text.contains("The Release Train releases the pushed commit later"),
@@ -67,7 +65,7 @@ fn the_prompts_name_no_host_release_train() {
 
 #[test]
 fn the_design_prompt_pushes_without_a_release_train() {
-    let prompt = std::fs::read_to_string(harness_root().join("prompts/design-system.md"))
+    let prompt = std::fs::read_to_string(common::harness_root().join("prompts/design-system.md"))
         .expect("the design prompt");
     let normalized = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(!prompt.contains("The Release Train releases the pushed commit later"));
@@ -81,7 +79,7 @@ fn the_design_prompt_pushes_without_a_release_train() {
         "the pull-request mode never pushes the integration branch"
     );
     let wrapper = std::fs::read_to_string(
-        harness_root().join("omp/commands/background-agent-design-system.md"),
+        common::harness_root().join("omp/commands/background-agent-design-system.md"),
     )
     .expect("the design command");
     assert!(wrapper.contains("documentation delivery"));
