@@ -3236,6 +3236,8 @@ fn prompt_text(sections: &PromptSections) -> String {
         "  takes `family` and `reason`, never `familyKey` or `family_key`.".to_string(),
         "- Call `mcp_optimizer_proposal_skip` only through its mounted route,".to_string(),
         "  `xd://mcp__devboard_mcp_optimizer_proposal_skip`, with exactly `family` and `reason`.".to_string(),
+        "  `--help`, `--family`, `--reason`, a `cd … &&` prefix, `2>&1`, and `| head` are never valid".to_string(),
+        "  on it.".to_string(),
         "- A Devboard MCP call that times out at the transport gets at most one retry of that exact".to_string(),
         "  call. A second timeout ends that tool path for this cycle: finish through the path that".to_string(),
         "  still answers, or call `mcp_optimizer_proposal_skip` once for this family. Never probe".to_string(),
@@ -3259,8 +3261,10 @@ fn prompt_text(sections: &PromptSections) -> String {
         "  carries one to five `- [ ]` criteria checkable from the evidence.".to_string(),
         "- File with `issue_create` and no labels. Its returned number and URL are the record.".to_string(),
         "- When the family needs no change, a duplicate exists, a cap leaves no room, or filing".to_string(),
-        "  fails, call `mcp_optimizer_proposal_skip` with the family key and one reason sentence.".to_string(),
-        "  Call either `issue_create` or `mcp_optimizer_proposal_skip` for this family, never both.".to_string(),
+        "  fails, call `mcp_optimizer_proposal_skip` once with the family key and one reason sentence".to_string(),
+        "  that names the concrete blocking fact: the filing room or cap number, or the number of the".to_string(),
+        "  open issue that owns this family, rather than only the cap's name. Call either".to_string(),
+        "  `issue_create` or `mcp_optimizer_proposal_skip` for this family, never both.".to_string(),
         String::new(),
     ]
     .join("\n")

@@ -2062,12 +2062,24 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         served.contains("\"route\": \"xd://mcp__devboard_issue_get\""),
         "{served}"
     );
-    // The one `--help` mention rejects the bash forms as arguments; the prompt
+    // Each `--help` mention rejects the bash forms as arguments; the prompt
     // never renders a shell flag or a `--help` probe for those names.
-    assert_eq!(served.matches("--help").count(), 1, "{served}");
+    assert_eq!(served.matches("--help").count(), 2, "{served}");
     assert!(
         served.contains(
             "`--help`, `--state`,\n  `--limit`, `2>&1`, `| head`, and `| jq` are never valid on it"
+        ),
+        "{served}"
+    );
+    assert!(
+        served.contains(
+            "`--help`, `--family`, `--reason`, a `cd … &&` prefix, `2>&1`, and `| head` are never valid\n  on it"
+        ),
+        "{served}"
+    );
+    assert!(
+        served.contains(
+            "call `mcp_optimizer_proposal_skip` once with the family key and one reason sentence\n  that names the concrete blocking fact: the filing room or cap number, or the number of the\n  open issue that owns this family"
         ),
         "{served}"
     );
