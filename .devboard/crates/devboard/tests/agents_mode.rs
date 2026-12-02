@@ -2042,21 +2042,28 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         served.contains("- Everything this call needs is above. Do not read, search, list, or run"),
         "{served}"
     );
-    // A missing MCP manager is answered through the session-tool binding, never
-    // through the cancelled shell probes the family evidences.
+    // A missing MCP manager is answered through the session-tool binding the
+    // catalog renders, never through a shell probe.
     assert!(
         served.contains(
-            "- When a `read xd://mcp__devboard_<tool>` reports `No MCP manager available`, call the same\n  tool through the session-tool binding, `await tool.mcp__devboard_<tool>(args)` in `eval`,"
+            "- When a `read` of a catalog `route` reports `No MCP manager available`, call the same tool\n  through its `binding`, `await tool.<mount>(args)` in `eval`, and treat its first answer as\n  the full structured result."
         ),
         "{served}"
     );
-    // The route rule spells the one tool whose catalog name already carries the
-    // prefix, and the skip rule names the two argument fields a peer must send.
+    // Each catalog entry renders its mounted route and binding, with the
+    // `devboard_status` mount carrying one `devboard` segment, and the prompt
+    // offers no shell invocation or `--help` probe for those names.
     assert!(
-        served.contains("`devboard_status` mounts as `xd://mcp__devboard_status`,")
-            && served.contains("never `xd://mcp__devboard_devboard_status`"),
+        served.contains("\"route\": \"xd://mcp__devboard_status\"")
+            && served.contains("\"binding\": \"await tool.mcp__devboard_status(args)\""),
         "{served}"
     );
+    assert!(
+        served.contains("\"route\": \"xd://mcp__devboard_issue_get\""),
+        "{served}"
+    );
+    assert!(!served.contains("--help"), "{served}");
+    assert!(!served.contains("MCP Tool Commands"), "{served}");
     assert!(
         served.contains(
             "- Spell every argument exactly as the tool's schema names it: `mcp_optimizer_proposal_skip`\n  takes `family` and `reason`, never `familyKey` or `family_key`."

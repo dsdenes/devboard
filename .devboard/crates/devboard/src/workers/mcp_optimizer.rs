@@ -3196,7 +3196,7 @@ fn prompt_text(sections: &PromptSections) -> String {
         "Excerpts:".to_string(),
         sections.excerpts.clone(),
         String::new(),
-        "MCP catalog:".to_string(),
+        "MCP catalog (route and session-tool binding per tool):".to_string(),
         sections.catalog.clone(),
         String::new(),
         "Open MCP optimizer issues:".to_string(),
@@ -3212,33 +3212,23 @@ fn prompt_text(sections: &PromptSections) -> String {
         "- Everything this call needs is above. Do not read, search, list, or run anything in the".to_string(),
         "  repository: the only tool calls this turn makes are the open-issue reads and exactly one".to_string(),
         "  `issue_create` or `mcp_optimizer_proposal_skip`.".to_string(),
-        "- Call every mounted Devboard MCP tool through the tool interface with the arguments its".to_string(),
-        "  schema names, never through bash: no `--help`, no shell redirection such as `2>&1`, and no".to_string(),
-        "  `head` or `jq` pipe. A cancelled permission request is an invocation-path error, not a tool".to_string(),
-        "  failure: fix the path and issue that call once, never retry the shell form.".to_string(),
-        "- When a `read xd://mcp__devboard_<tool>` reports `No MCP manager available`, call the same".to_string(),
-        "  tool through the session-tool binding, `await tool.mcp__devboard_<tool>(args)` in `eval`,".to_string(),
-        "  and treat its first answer as the full structured result. `--help`, `2>&1`, and `head`/`jq`".to_string(),
-        "  pipes are never a fallback for an MCP tool: they are cancelled without output and never".to_string(),
-        "  become the way to learn a tool's arguments.".to_string(),
-        "- Invoke `issues_list` exactly once per cycle through its mounted route,".to_string(),
-        "  `xd://mcp__devboard_issues_list`, with `{ \"state\": \"open\", \"limit\": 50 }` or".to_string(),
-        "  `await tool.mcp__devboard_issues_list({ state: \"open\", limit: 50 })`, and never as a".to_string(),
-        "  shell command: no `--help`, no `2>&1`, no `| head`, no `| jq`. `state` takes `open`,".to_string(),
-        "  `closed`, or `all` and `limit` is 1 through 200, so that one call carries the whole".to_string(),
-        "  listing and no second listing follows; a bare call followed by a filtered repeat is never".to_string(),
-        "  needed. The harness-injected `MCP Tool Commands` bash guidance and its \"run `--help` before".to_string(),
-        "  first use\" line do not apply to Devboard MCP tools. Read any single issue with an".to_string(),
-        "  `issue_get` call through its mounted route. A proposal duplicates an open issue when".to_string(),
-        "  that issue carries this family's tag or the same title. A duplicate files and comments on".to_string(),
-        "  nothing.".to_string(),
-        "- Address a tool only through its mounted route: `xd://mcp__devboard_` once, then the catalog".to_string(),
-        "  name without a second `devboard_`. `devboard_status` mounts as `xd://mcp__devboard_status`,".to_string(),
-        "  never `xd://mcp__devboard_devboard_status`; every other name appends verbatim, as in".to_string(),
-        "  `xd://mcp__devboard_issue_create`. Before the first write of a turn, resolve each route that".to_string(),
-        "  way: a bare `xd://<name>`, a route with two `devboard` segments, and a `path` that is not a".to_string(),
-        "  device route are not tools, and a device list that omits an MCP name never means that name".to_string(),
-        "  is unavailable. Fix the route and issue the call once.".to_string(),
+        "- Invoke every Devboard MCP tool only through the `route` and `binding` its catalog entry".to_string(),
+        "  renders, with the arguments its schema names. A cancelled permission request is an".to_string(),
+        "  invocation-path error, not a tool failure: fix the path and issue that call once.".to_string(),
+        "- When a `read` of a catalog `route` reports `No MCP manager available`, call the same tool".to_string(),
+        "  through its `binding`, `await tool.<mount>(args)` in `eval`, and treat its first answer as".to_string(),
+        "  the full structured result.".to_string(),
+        "- Invoke `issues_list` at most once in this turn, through its catalog `route` or `binding`,".to_string(),
+        "  with `{ \"state\": \"open\", \"limit\": 50 }`. `state` takes `open`, `closed`, or `all` and".to_string(),
+        "  `limit` is 1 through 200, so that one call carries the whole listing and no second listing".to_string(),
+        "  follows; a bare call followed by a filtered repeat is never needed. Read any single issue".to_string(),
+        "  with one `issue_get` call through its catalog entry. A proposal duplicates an open issue".to_string(),
+        "  when that issue carries this family's tag or the same title. A duplicate files and".to_string(),
+        "  comments on nothing.".to_string(),
+        "- Before the first write of a turn, check each route against the mounted devices: a bare".to_string(),
+        "  `xd://<name>`, a route with two `devboard` segments, and a `path` that is not a device".to_string(),
+        "  route are not tools, and a device list that omits an MCP name never means that name is".to_string(),
+        "  unavailable. Fix the route and issue the call once.".to_string(),
         "- Spell every argument exactly as the tool's schema names it: `mcp_optimizer_proposal_skip`".to_string(),
         "  takes `family` and `reason`, never `familyKey` or `family_key`.".to_string(),
         "- Call `mcp_optimizer_proposal_skip` only through its mounted route,".to_string(),
@@ -3273,7 +3263,8 @@ fn prompt_text(sections: &PromptSections) -> String {
     .join("\n")
 }
 
-/// The catalog JSON every prompt carries: name/title pairs in catalog order.
+/// The catalog JSON every prompt carries: each tool's mounted route and its
+/// session-tool binding, in catalog order.
 fn catalog_json() -> String {
     let payload = crate::mcp::tool_list_payload();
     let tools = payload
@@ -3284,8 +3275,10 @@ fn catalog_json() -> String {
     let names: Vec<Value> = tools
         .iter()
         .map(|tool| {
+            let mount = tool_mount(tool.get("name").and_then(Value::as_str).unwrap_or_default());
             json!({
-                "name": tool.get("name").cloned().unwrap_or(Value::Null),
+                "route": format!("xd://{mount}"),
+                "binding": format!("await tool.{mount}(args)"),
                 "title": tool.get("title").cloned().unwrap_or(Value::Null),
             })
         })
@@ -3302,6 +3295,13 @@ fn catalog_json() -> String {
     }
     let covers: Vec<String> = covers.into_iter().collect();
     pretty_json(&json!({ "tools": names, "covers": covers }))
+}
+
+/// The session mount of one catalog name: the `devboard` server prefix, then
+/// the name without its redundant `devboard_` segment.
+fn tool_mount(name: &str) -> String {
+    let name = name.strip_prefix("devboard_").unwrap_or(name);
+    format!("mcp__devboard_{name}")
 }
 
 fn pretty_json(value: &Value) -> String {
