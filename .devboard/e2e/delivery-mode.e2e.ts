@@ -3,12 +3,12 @@
  *
  * One built dashboard is started against a host fixture — a checkout with no
  * harness source manifest — so the group is enabled. The spec proves the group
- * order above Background agents, the single switch row, both flips (pointer to
- * pull request and keyboard back to merge), the computed track and thumb states
- * for each mode, the un-clipped label at a 1024×720 viewport with the default
- * 300px sidebar, both transient save notes, the server's persisted mode after
- * each save, and that each mode survives a reload. The disabled harness-source
- * checkout is covered by the client suite.
+ * order above Background agents, the one switch row with both mode names around
+ * the track, both flips (pointer to pull request and keyboard back to merge), the
+ * computed track and thumb states for each mode, both labels un-clipped at a
+ * 1024×720 viewport with the default 300px sidebar, both transient save notes,
+ * the server's persisted mode after each save, and that each mode survives a load.
+ * The disabled harness-source checkout is covered by the client suite.
  *
  * The fixture dashboard is stopped on a bound, so a dashboard that crashed or
  * was killed before teardown ends the spec at its own assertion instead of a
@@ -161,14 +161,24 @@ async function switchStyle(page: Page): Promise<{ track: string; thumbLeft: stri
   });
 }
 
-/** The label is fully visible: no ellipsis at the sidebar's default width. */
-async function expectLabelUnclipped(page: Page): Promise<void> {
-  const metrics = await page.locator('[data-testid="delivery-mode-label"]').evaluate((node) => ({
-    scrollWidth: node.scrollWidth,
-    clientWidth: node.clientWidth,
-  }));
-  expect(metrics.clientWidth).toBeGreaterThan(0);
-  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+/** Every option label is fully visible: no ellipsis at the sidebar's default width. */
+async function expectLabelsUnclipped(page: Page): Promise<void> {
+  const metrics = await page
+    .locator(
+      '[data-testid="delivery-mode-merge-label"], [data-testid="delivery-mode-pull-request-label"]',
+    )
+    .evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        text: node.textContent?.trim() ?? "",
+        scrollWidth: node.scrollWidth,
+        clientWidth: node.clientWidth,
+      })),
+    );
+  expect(metrics.map((entry) => entry.text)).toEqual(["Merge to main", "Open pull request"]);
+  for (const entry of metrics) {
+    expect(entry.clientWidth).toBeGreaterThan(0);
+    expect(entry.scrollWidth).toBeLessThanOrEqual(entry.clientWidth);
+  }
 }
 
 test("the Delivery mode switch flips both ways and persists", async ({ page }) => {
@@ -194,32 +204,62 @@ test("the Delivery mode switch flips both ways and persists", async ({ page }) =
     expect(index).toBeGreaterThanOrEqual(0);
     expect(order[index + 1]).toBe("Background agents");
 
+    // Both options are visible at rest, with the track between them.
     const control = toggle(page);
     await expect(control).toHaveAttribute("role", "switch");
     await expect(control).toHaveAttribute("aria-checked", "false");
     await expect(control).toHaveAttribute("data-mode", "merge");
-    await expect(control).toHaveAccessibleName("Merge to main");
+    await expect(control).toHaveAccessibleName("Delivery mode: Merge to main");
     await expect(control).toHaveAttribute("title", "Switch to Open pull request");
+    await expect(control.locator('[data-testid="delivery-mode-merge-label"]')).toHaveText(
+      "Merge to main",
+    );
+    await expect(
+      control.locator('[data-testid="delivery-mode-pull-request-label"]'),
+    ).toHaveText("Open pull request");
+    expect(
+      await control.evaluate((node) =>
+        [...node.children].map((child) => child.getAttribute("data-testid")),
+      ),
+    ).toEqual([
+      "delivery-mode-merge-label",
+      "delivery-mode-track",
+      "delivery-mode-pull-request-label",
+    ]);
+    await expect(control.locator('[data-testid="delivery-mode-merge-label"]')).toHaveAttribute(
+      "data-active",
+      "true",
+    );
+    await expect(
+      control.locator('[data-testid="delivery-mode-pull-request-label"]'),
+    ).toHaveAttribute("data-active", "false");
     await expect(control.locator('[data-testid="delivery-mode-track"]')).toHaveCount(1);
     await expect(control.locator('[data-testid="delivery-mode-thumb"]')).toHaveCount(1);
     await expect(feedback(page)).toHaveCount(0);
     await expect(page.locator('[data-testid="delivery-mode-saving"]')).toHaveCount(0);
-    await expectLabelUnclipped(page);
+    await expectLabelsUnclipped(page);
     const mergeStyle = await switchStyle(page);
 
     // Pointer flip to pull request, confirmed by the server and the note.
     await control.click();
     await expect(control).toHaveAttribute("data-mode", "pull-request");
     await expect(control).toHaveAttribute("aria-checked", "true");
-    await expect(control).toHaveAccessibleName("Open pull request");
+    await expect(control).toHaveAccessibleName("Delivery mode: Open pull request");
     await expect(control).toHaveAttribute("title", "Switch to Merge to main");
+    await expect(
+      control.locator('[data-testid="delivery-mode-pull-request-label"]'),
+    ).toHaveAttribute("data-active", "true");
+    await expect(control.locator('[data-testid="delivery-mode-merge-label"]')).toHaveAttribute(
+      "data-active",
+      "false",
+    );
     const saved = feedback(page);
     await expect(saved).toBeVisible();
     await expect(saved).toHaveAttribute("role", "status");
     await expect(saved).toHaveAttribute("aria-live", "polite");
     await expect(saved.locator(".save-feedback__icon svg")).toHaveCount(1);
     await expect(saved).toHaveText("Delivery mode saved: Open pull request.");
-    await expectLabelUnclipped(page);
+    await expectLabelsUnclipped(page);
     await expect.poll(() => serverMode(baseUrl), { timeout: 20_000 }).toBe("pull-request");
 
     // The rendered state changed, not only the typed one.
@@ -237,7 +277,7 @@ test("the Delivery mode switch flips both ways and persists", async ({ page }) =
     const reloaded = toggle(page);
     await expect(reloaded).toHaveAttribute("data-mode", "pull-request");
     await expect(reloaded).toHaveAttribute("aria-checked", "true");
-    await expect(reloaded).toHaveAccessibleName("Open pull request");
+    await expect(reloaded).toHaveAccessibleName("Delivery mode: Open pull request");
     await expect(page.locator('[data-testid="save-feedback"]')).toHaveCount(0);
     expect(await serverMode(baseUrl)).toBe("pull-request");
 
@@ -246,7 +286,7 @@ test("the Delivery mode switch flips both ways and persists", async ({ page }) =
     await page.keyboard.press("Enter");
     await expect(reloaded).toHaveAttribute("data-mode", "merge");
     await expect(reloaded).toHaveAttribute("aria-checked", "false");
-    await expect(reloaded).toHaveAccessibleName("Merge to main");
+    await expect(reloaded).toHaveAccessibleName("Delivery mode: Merge to main");
     const back = feedback(page);
     await expect(back).toBeVisible();
     await expect(back).toHaveText("Delivery mode saved: Merge to main.");

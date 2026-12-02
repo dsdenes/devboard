@@ -459,7 +459,8 @@ kbd {
   color: var(--error);
 }
 
-/* One switch row: the active mode's name and a track whose thumb follows it. */
+/* One switch row: both mode names with a track between them, so the operator
+   sees the state and the alternative in one place. */
 .sidebar-delivery {
   align-items: center;
   background: transparent;
@@ -469,11 +470,36 @@ kbd {
   cursor: pointer;
   display: flex;
   font-size: 12px;
-  gap: 8px;
+  gap: 6px;
   min-height: 26px;
   padding: 3px 6px;
   text-align: left;
   width: 100%;
+}
+
+/* The two names hug the track: the left one right-aligned, the right one
+   left-aligned, each taking half of the free width. */
+.sidebar-delivery__option {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-delivery__option:first-child {
+  color: var(--muted-foreground);
+  text-align: right;
+}
+
+.sidebar-delivery__option:last-child {
+  color: var(--muted-foreground);
+  text-align: left;
+}
+
+.sidebar-delivery__option[data-active="true"] {
+  color: var(--foreground);
+  font-weight: 500;
 }
 
 .sidebar-delivery:hover:not(:disabled) {

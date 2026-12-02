@@ -1173,8 +1173,17 @@ test("the delivery switch is one row immediately above Background agents", async
   expect(toggle.getAttribute("role")).toBe("switch");
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   expect(toggle.getAttribute("data-mode")).toBe("merge");
-  expect(toggle.textContent?.trim()).toBe(DELIVERY_MODE_LABELS.merge);
+  expect(toggle.getAttribute("aria-label")).toBe(`Delivery mode: ${DELIVERY_MODE_LABELS.merge}`);
+  expect(toggle.textContent?.replace(/\s+/g, " ").trim()).toBe(
+    `${DELIVERY_MODE_LABELS.merge} ${DELIVERY_MODE_LABELS["pull-request"]}`,
+  );
   expect(toggle.getAttribute("title")).toBe(`Switch to ${DELIVERY_MODE_LABELS["pull-request"]}`);
+  const mergeOption = toggle.querySelector('[data-testid="delivery-mode-merge-label"]');
+  const pullOption = toggle.querySelector('[data-testid="delivery-mode-pull-request-label"]');
+  expect(mergeOption?.textContent?.trim()).toBe(DELIVERY_MODE_LABELS.merge);
+  expect(pullOption?.textContent?.trim()).toBe(DELIVERY_MODE_LABELS["pull-request"]);
+  expect(mergeOption?.getAttribute("data-active")).toBe("true");
+  expect(pullOption?.getAttribute("data-active")).toBe("false");
   expect(toggle.querySelectorAll('[data-testid="delivery-mode-track"]').length).toBe(1);
   expect(toggle.querySelectorAll('[data-testid="delivery-mode-thumb"]').length).toBe(1);
 
@@ -1203,7 +1212,22 @@ test("a delivery activation flips optimistically and confirms the save", async (
     expect(delivery.mode).toBe("merge");
     expect(toggle.getAttribute("data-mode")).toBe("pull-request");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(toggle.textContent?.trim()).toBe(DELIVERY_MODE_LABELS["pull-request"]);
+    expect(toggle.getAttribute("aria-label")).toBe(
+      `Delivery mode: ${DELIVERY_MODE_LABELS["pull-request"]}`,
+    );
+    expect(
+      toggle
+        .querySelector('[data-testid="delivery-mode-merge-label"]')
+        ?.getAttribute("data-active"),
+    ).toBe("false");
+    expect(
+      toggle
+        .querySelector('[data-testid="delivery-mode-pull-request-label"]')
+        ?.getAttribute("data-active"),
+    ).toBe("true");
+    expect(toggle.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      `${DELIVERY_MODE_LABELS.merge} ${DELIVERY_MODE_LABELS["pull-request"]}`,
+    );
     expect(
       document.querySelector('[data-testid="delivery-mode-saving"]')?.textContent?.trim(),
     ).toBe("Saving…");
@@ -1248,7 +1272,17 @@ test("a refused delivery save restores the previous mode and shows the error", a
     await tick();
     expect(toggle.getAttribute("data-mode")).toBe("merge");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(toggle.textContent?.trim()).toBe(DELIVERY_MODE_LABELS.merge);
+    expect(toggle.getAttribute("aria-label")).toBe(`Delivery mode: ${DELIVERY_MODE_LABELS.merge}`);
+    expect(
+      toggle
+        .querySelector('[data-testid="delivery-mode-merge-label"]')
+        ?.getAttribute("data-active"),
+    ).toBe("true");
+    expect(
+      toggle
+        .querySelector('[data-testid="delivery-mode-pull-request-label"]')
+        ?.getAttribute("data-active"),
+    ).toBe("false");
     expect(
       document.querySelector('[data-testid="delivery-mode-error"]')?.textContent?.trim(),
     ).toContain("Unknown delivery mode");

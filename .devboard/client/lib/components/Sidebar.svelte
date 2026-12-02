@@ -810,17 +810,29 @@
           class="sidebar-delivery"
           role="switch"
           aria-checked={delivery.shown === "pull-request" ? "true" : "false"}
+          aria-label={`Delivery mode: ${DELIVERY_MODE_LABELS[delivery.shown]}`}
           data-mode={delivery.shown}
           data-testid="delivery-mode-toggle"
           disabled={delivery.disabled}
           title={`Switch to ${DELIVERY_MODE_LABELS[delivery.other]}`}
           onclick={() => delivery.choose(delivery.other)}
         >
+          <span
+            class="sidebar-delivery__option"
+            data-testid="delivery-mode-merge-label"
+            data-active={delivery.shown === "merge" ? "true" : "false"}
+          >
+            {DELIVERY_MODE_LABELS.merge}
+          </span>
           <span class="sidebar-delivery__track" data-testid="delivery-mode-track" aria-hidden="true">
             <span class="sidebar-delivery__thumb" data-testid="delivery-mode-thumb"></span>
           </span>
-          <span class="sidebar-item__label" data-testid="delivery-mode-label">
-            {DELIVERY_MODE_LABELS[delivery.shown]}
+          <span
+            class="sidebar-delivery__option"
+            data-testid="delivery-mode-pull-request-label"
+            data-active={delivery.shown === "pull-request" ? "true" : "false"}
+          >
+            {DELIVERY_MODE_LABELS["pull-request"]}
           </span>
         </Button>
         {#if delivery.saving}

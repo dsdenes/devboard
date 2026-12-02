@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe — Delivery mode labels</title>
+<style>
+  :root { --ink:#222; --muted:#777; --line:#bbb; --fill:#f4f4f4; --accent:#0b5cad; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 13px/1.45 system-ui, sans-serif; }
+  .app { display: grid; grid-template-columns: 72px 300px 1fr; min-height: 100vh; }
+  .rail { border-right: 1px solid var(--line); padding: 8px 4px; display: flex; flex-direction: column;
+          gap: 6px; }
+  .mode { border: 1px solid var(--line); border-radius: 4px; padding: 8px 2px; text-align: center;
+          font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .mode[aria-current="true"] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
+  .sidebar { border-right: 1px solid var(--line); padding: 6px; }
+  .group { margin-bottom: 10px; }
+  .group__title { color: var(--muted); font-size: 10px; letter-spacing: .08em;
+                  text-transform: uppercase; margin-bottom: 3px; }
+  .row { border: 1px dashed var(--line); border-radius: 3px; display: flex; align-items: center;
+         gap: 6px; min-height: 26px; padding: 3px 6px; }
+  .option { flex: 1 1 0; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap; }
+  .option:first-child { text-align: right; }
+  .option:last-child { text-align: left; }
+  .option[data-active="true"] { color: var(--ink); font-weight: 500; }
+  .option[data-active="false"] { color: var(--muted); }
+  .track { border: 1px solid #000; border-radius: 999px; flex: 0 0 26px; height: 14px;
+           position: relative; }
+  .thumb { background: #000; border-radius: 999px; height: 8px; left: 2px; position: absolute;
+           top: 2px; width: 8px; }
+  .thumb[data-mode="pull-request"] { left: 14px; }
+  .aux { color: var(--muted); font-size: 11px; padding: 4px 6px; }
+  .item { border: 1px solid transparent; font-size: 12px; padding: 3px 6px; }
+  .annotation { border: 1px dashed var(--accent); border-radius: 3px; padding: 2px 4px;
+                color: var(--accent); font: 10px/1.2 ui-monospace, monospace; }
+  .workspace { padding: 10px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail">
+    <span class="mode" aria-current="true">Devboard</span>
+    <span class="mode">Goal</span>
+    <span class="mode">Issues</span>
+    <span class="mode">Flow</span>
+    <span class="mode">Discover</span>
+  </nav>
+  <div class="sidebar">
+    <div class="group">
+      <div class="group__title">Delivery mode</div>
+      <div class="row" role="img" aria-label="Merge to main, switch off, Open pull request">
+        <span class="option" data-active="true">Merge to main</span>
+        <span class="track"><span class="thumb" data-mode="merge"></span></span>
+        <span class="option" data-active="false">Open pull request</span>
+      </div>
+      <div class="aux">(optional) Saving… / reason / refusal / saved note</div>
+    </div>
+    <div class="group">
+      <div class="group__title">Delivery mode — other state</div>
+      <div class="row" role="img" aria-label="Merge to main, switch on, Open pull request">
+        <span class="option" data-active="false">Merge to main</span>
+        <span class="track"><span class="thumb" data-mode="pull-request"></span></span>
+        <span class="option" data-active="true">Open pull request</span>
+      </div>
+    </div>
+    <div class="group">
+      <div class="group__title">Background agents</div>
+      <div class="item">Deploy on main</div>
+      <div class="item">Release Train</div>
+    </div>
+    <div class="annotation">One row, both names, track between them</div>
+  </div>
+  <div class="workspace">structure only — neutral primitives, no product styling</div>
+</div>
+</body>
+</html>
