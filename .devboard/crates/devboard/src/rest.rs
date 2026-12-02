@@ -404,7 +404,14 @@ pub static ROUTES: &[Route] = &[
         201,
         true
     ),
-    route!("createFlowGoal", POST, "/flows/goals", [], 201, true),
+    route!(
+        "createFlowGoal",
+        POST,
+        "/flows/goals",
+        [body_field!("text", "text")],
+        201,
+        true
+    ),
     route!("cancelFlowGoal", DELETE, "/flows/goals", [], 200, false),
     route!(
         "startFlowImplementation",

@@ -475,12 +475,12 @@
         <Button
           variant={hasGoal ? "outline" : "default"}
           data-command="flow.goal.create"
-          data-testid="create-flow-goal"
+          data-testid="elaborate-flow-goal"
           title={flow.restoring ? "A stored Flow session is still being restored." : undefined}
           disabled={flow.restoring}
           onclick={() => flow.createGoal()}
         >
-          {hasGoal ? "Recreate flow goal" : "Create flow goal"}
+          {hasGoal ? "Elaborate a new flow goal" : "Elaborate flow goal"}
         </Button>
       </div>
     </div>
@@ -505,7 +505,25 @@
             goal in an isolated worktree.
           </p>
           <p class="muted" style="margin: 0;">
-            Create flow goal starts the interview.
+            Describe the goal in your own words below; Elaborate flow goal starts the interview.
+          </p>
+        </div>
+      {/if}
+      {#if !flow.restoring}
+        <div class="panel__body">
+          <div class="field">
+            <label class="field__label" for="flow-goal-brief">Initial goal and request</label>
+            <textarea
+              id="flow-goal-brief"
+              class="textarea"
+              data-testid="flow-goal-brief"
+              rows="4"
+              placeholder="Describe the goal you want to reach and the request that starts it."
+              bind:value={flow.goalBrief}
+            ></textarea>
+          </div>
+          <p class="muted" style="margin: 6px 0 0;">
+            The interview starts from these words and asks for anything they leave open.
           </p>
         </div>
       {/if}
