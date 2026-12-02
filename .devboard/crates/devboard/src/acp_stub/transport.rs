@@ -273,7 +273,12 @@ impl Stub {
         }));
     }
 
-    /// Appends one line to `--log=`, when the peer was given one.
+    /// Appends one whole line to `--log=`, when the peer was given one.
+    ///
+    /// Peers that hand a log path from one process to the next append to the
+    /// same file, so a record is formatted first and written with one call: a
+    /// process leaving while its successor starts never embeds a line inside
+    /// another one.
     pub(super) fn log(&self, line: &str) {
         let Some(path) = &self.log_path else {
             return;
@@ -284,7 +289,10 @@ impl Stub {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(file, "{line}");
+            let mut record = String::with_capacity(line.len() + 1);
+            record.push_str(line);
+            record.push('\n');
+            let _ = file.write_all(record.as_bytes());
         }
     }
 
