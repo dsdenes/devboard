@@ -41,7 +41,8 @@
   import { installVisibilityCadence, queryClient } from "./lib/query-client";
   import { resources } from "./lib/resources.svelte";
   import { delivery } from "./lib/delivery.svelte";
-  import { slowUiAction, fileSlowUiAction, type SlowUiActionContext } from "./lib/slow-ui-action";
+  import type { NotificationContext } from "./lib/notification-issue";
+  import { slowUiAction, fileSlowUiAction } from "./lib/slow-ui-action";
   import type { FeedbackAction, FeedbackPhase, Mode } from "./lib/types";
   import { MINIMUM_VIEWPORT, viewport } from "./lib/viewport.svelte";
 
@@ -214,7 +215,7 @@
    * the operator was using is the target; the body stands in when focus is
    * outside the document.
    */
-  function captureSlowActionContext(): SlowUiActionContext {
+  function captureSlowActionContext(): NotificationContext {
     const active = document.activeElement;
     const target = active instanceof HTMLElement ? active : document.body;
     const selector =

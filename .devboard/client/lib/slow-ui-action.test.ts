@@ -13,10 +13,10 @@ import {
   slowActionReport,
   slowUiAction,
   slowUiActionIdempotencyKey,
-  type SlowUiActionContext,
   type SlowUiActionNotice,
   type SlowUiActionSink,
 } from "./slow-ui-action";
+import type { NotificationContext } from "./notification-issue";
 import type { NotificationIssueState } from "./types";
 
 const DISPATCHED_AT = Date.parse("2026-11-07T12:00:00.000Z");
@@ -35,7 +35,7 @@ function refused(detail = "The issue could not be filed."): Response {
   });
 }
 
-const context: SlowUiActionContext = {
+const context: NotificationContext = {
   route: "/issues",
   url: "http://localhost:3001/issues",
   selector: "#issues-start",
@@ -60,7 +60,7 @@ class FakeSink implements SlowUiActionSink {
     return this.enabled;
   }
 
-  captureContext(): SlowUiActionContext {
+  captureContext(): NotificationContext {
     return this.page;
   }
 

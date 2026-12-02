@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { SlowUiActionContext } from "../slow-ui-action";
+import type { NotificationContext } from "../notification-issue";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 
@@ -261,7 +261,7 @@ test("a slow action filing failure offers a retry that links the issue", async (
     ok: false,
     error: "The issue could not be filed.",
   };
-  const page: SlowUiActionContext = {
+  const page: NotificationContext = {
     route: "/",
     url: "http://localhost:3001/",
     selector: "#issues-start",

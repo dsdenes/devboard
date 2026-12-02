@@ -1,5 +1,5 @@
 import { fnv1a64 } from "./hash";
-import { codePointPrefix } from "./notification-issue";
+import { codePointPrefix, type NotificationContext } from "./notification-issue";
 import { deliverReport } from "./report-resource";
 import type { NotificationIssueState } from "./types";
 
@@ -25,17 +25,6 @@ export const SLOW_UI_ACTION_INSTRUCTION =
 /** Where one send came from. Only an operator action and a first-paint read are guarded. */
 export type SlowUiActionOrigin = "operator" | "initial" | "refresh" | "reconnect";
 
-/** The page context captured when an action is dispatched. */
-export interface SlowUiActionContext {
-  route: string;
-  url: string;
-  selector: string;
-  domExcerpt: string;
-  visibleText: string;
-  viewport: string;
-  capturedAt: string;
-}
-
 /** Completes one action when its own answer arrives, whatever the status. */
 export interface SlowUiActionTicket {
   complete(): void;
@@ -56,7 +45,7 @@ export interface SlowUiActionNotice {
 /** The card links one breach to its filed issue, or states why it is not filed. */
 export interface SlowUiActionSink {
   reportingEnabled(): boolean;
-  captureContext(): SlowUiActionContext;
+  captureContext(): NotificationContext;
   show(notice: SlowUiActionNotice): number;
   update(notificationId: number, issue: NotificationIssueState): void;
   file(
@@ -259,7 +248,7 @@ export function slowActionReport(
     SlowUiActionNotice,
     "label" | "command" | "subject" | "route" | "budgetMs" | "dispatchedAt"
   >,
-  context: SlowUiActionContext,
+  context: NotificationContext,
 ): string {
   const label = capped(notice.label, 280);
   const first = `Slow UI action: ${label} exceeded the ${notice.budgetMs} ms budget.`;
@@ -462,7 +451,7 @@ export class SlowUiActionGuard {
     const sink = this.#sink;
     if (sink === null) return;
     if (this.#cards.has(action.identity)) return;
-    const context: SlowUiActionContext = sink.captureContext();
+    const context: NotificationContext = sink.captureContext();
     const notice: SlowUiActionNotice = {
       identity: action.identity,
       command: action.commandName,
