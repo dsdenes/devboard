@@ -381,7 +381,7 @@ async fn kill_owner(state: &Path, repo: &Path, session_id: &str) {
 /// One started goal interview: the Flow session, its pending question, and
 /// the activity it had published by then.
 async fn start_goal_interview(app: &Arc<App>, client: &mut Client) -> (String, Value, Vec<String>) {
-    send(app, &client.conn, Command::CreateFlowGoal).await;
+    send(app, &client.conn, Command::CreateFlowGoal { text: None }).await;
     client
         .wait_for("flowGoalStarted", |frame| {
             frame["type"] == "flowGoalStarted"
