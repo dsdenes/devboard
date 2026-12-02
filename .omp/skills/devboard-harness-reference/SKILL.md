@@ -1049,9 +1049,13 @@ recover key material, which is what the loss path reports.
 The first detection of a missing or unusable primary is one loss event: one `server-error` journal
 record naming the primary path, one app-wide `{"type":"error"}` frame naming it, and, when the
 harness source checkout has `DEVBOARD_GITEA_URL` configured, exactly one issue through the Gitea
-reporting path with no key material. Repeated detections of the same loss add nothing, including
-across a restart that reads the marker; a loss ends when the primary is valid again after repair or
-a successful mutation, and a later loss alarms again. The key-free presence marker
+reporting path with no key material. A dashboard serving a verification fixture — a repository
+under `<anything>/.devboard/.tmp` or `<anything>/.devboard/.test-tmp` — journals and broadcasts the
+loss but files no issue, because the test that started it deletes the state and proves an
+assertion; the watchdog never surveys such a dashboard either. Repeated detections of the same loss
+add nothing, including across a restart that reads the marker; a loss ends when the primary is
+valid again after repair or a successful mutation, and a later loss alarms again. The key-free
+presence marker
 `<stateDir>/state/provider-credentials.json`
 distinguishes a lost store from a fresh one and records the loss identity and whether its alarm was
 emitted. When both files are missing and no in-memory list exists, the marker makes `providersState`

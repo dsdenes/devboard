@@ -633,12 +633,21 @@ impl App {
             crate::project_kind::ProjectKind::HarnessSource => shared.config.feedback.clone(),
             crate::project_kind::ProjectKind::Host => None,
         };
+        // A verification fixture's failures prove an assertion, so the harness
+        // never reports one on its own: the provider alarm is journaled and
+        // broadcast, and no issue is filed. The operator-run report endpoint
+        // keeps the configured target, because a suite drives it deliberately.
+        let alarm_reporting = reporting.clone().filter(|_| {
+            !crate::workers::watchdog::is_fixture_repository(
+                &config_repo_dir(&shared).to_string_lossy(),
+            )
+        });
         let providers = crate::providers::ProviderService::with_options(
             config_state_dir(&shared),
             config_repo_dir(&shared),
             crate::providers::ProviderOptions {
                 log: Some(Arc::new(|line: &str| eprintln!("{line}"))),
-                audit: Some(provider_audit_sink(&shared, reporting.clone())),
+                audit: Some(provider_audit_sink(&shared, alarm_reporting)),
                 ..crate::providers::ProviderOptions::default()
             },
         );

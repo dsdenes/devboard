@@ -1403,7 +1403,10 @@ pub fn serving_harness(process: &ProcessSnapshot) -> Option<PathBuf> {
 /// fixture hands its child names `.test-tmp` only once `.` and `..` collapse.
 /// The fold reads no directory, because the test that started the dashboard
 /// may already have deleted the fixture when its journal is collected.
-fn is_fixture_repository(repo_dir: &str) -> bool {
+///
+/// The dashboard reads this same verdict before it files an issue of its own:
+/// a fixture's provider alarm is journaled and broadcast, never reported.
+pub(crate) fn is_fixture_repository(repo_dir: &str) -> bool {
     let mut segments: Vec<&str> = Vec::new();
     for segment in repo_dir
         .split(['/', '\\'])

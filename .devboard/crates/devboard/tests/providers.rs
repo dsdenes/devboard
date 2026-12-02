@@ -2029,22 +2029,44 @@ async fn a_worker_retries_a_lost_store_then_succeeds_or_refuses() {
     );
 }
 
-#[tokio::test]
-async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
+/// The key the alarm fixtures store; no report may carry it.
+const ALARM_KEY: &str = "sk-alarm-13572468";
+
+/// A repository path outside every harness scratch root: a loss there is the
+/// operator's own dashboard losing credentials, which is reported. The crate's
+/// ordinary fixture root sits under `.test-tmp`, which is exactly what the
+/// fixture test below needs, so this one lives in build output instead.
+fn reporting_root(label: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("target")
+        .join("provider-reports")
+        .join(format!("{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a reporting root");
+    root
+}
+
+/// One credential loss through a dashboard serving `repo` over `state`, and
+/// the record it leaves: the issue bodies a stub forge received, the error
+/// frames a connected client got, and the journal's server-error text.
+///
+/// The dispatch is spawned, so the read waits up to two seconds for a request
+/// that should either arrive at once or never exist.
+async fn loss_alarm(repo: &Path, state: &Path) -> (Vec<Value>, Vec<Value>, String) {
     use axum::{extract::Json, routing::post, Router};
 
-    let root = fixture_root("loss-alarm");
-    let repo = root.join("repo");
-    let state = root.join("state");
     std::fs::create_dir_all(repo.join(".devboard")).expect("a harness directory");
     std::fs::write(
         repo.join(".devboard/package.json"),
         "{\"name\":\"@dsdenes/devboard\",\"version\":\"0.1.0\"}\n",
     )
     .expect("a source manifest");
-    let key = "sk-alarm-13572468";
-    save_subscriptions(&state, &[subscription("go", ProviderId::OpenCodeGo, key)])
-        .expect("credentials");
+    save_subscriptions(
+        state,
+        &[subscription("go", ProviderId::OpenCodeGo, ALARM_KEY)],
+    )
+    .expect("credentials");
 
     let calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -2074,11 +2096,11 @@ async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
         hostname: "127.0.0.1".to_string(),
         port: 0,
         adrs_dir: repo.join("adrs"),
-        repo_dir: repo.clone(),
+        repo_dir: repo.to_path_buf(),
         goal_file: repo.join("GOAL.md"),
         static_dir: None,
         agent_command: "true".to_string(),
-        state_dir: state.clone(),
+        state_dir: state.to_path_buf(),
         allowed_hosts: Vec::new(),
         feedback: Some(devboard::config::FeedbackConfig {
             base_url: base,
@@ -2092,16 +2114,44 @@ async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
     let (conn, mut inbox) = connection();
     app.register(conn.clone()).await;
 
-    let primary_path = credentials_path(&state);
-    std::fs::remove_file(&primary_path).expect("delete the primary");
-    std::fs::remove_file(credentials_backup_path(&state)).expect("delete the backup");
+    std::fs::remove_file(credentials_path(state)).expect("delete the primary");
+    std::fs::remove_file(credentials_backup_path(state)).expect("delete the backup");
     app.providers.reconcile_credentials();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while calls.lock().expect("calls").is_empty() && std::time::Instant::now() < deadline {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    let calls = calls.lock().expect("calls");
+    let filed = calls.lock().expect("calls").clone();
+    let frames: Vec<Value> = all_frames(&mut inbox)
+        .iter()
+        .filter_map(|frame| serde_json::from_str::<Value>(frame).ok())
+        .filter(|frame| frame["type"] == "error")
+        .collect();
+    let journal_text =
+        std::fs::read_to_string(devboard::journal::journal_file(state, repo)).expect("the journal");
+    let errors: Vec<Value> = journal_text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record["kind"] == "server-error")
+        .collect();
+    assert_eq!(errors.len(), 1, "exactly one server-error record");
+    let text = errors[0]["text"]
+        .as_str()
+        .expect("the record text")
+        .to_string();
+
+    server.abort();
+    (filed, frames, text)
+}
+
+#[tokio::test]
+async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
+    let root = reporting_root("loss-alarm");
+    let state = root.join("state");
+    let (calls, frames, text) = loss_alarm(&root.join("repo"), &state).await;
+    let primary_path = credentials_path(&state);
+
     assert_eq!(calls.len(), 1, "exactly one issue is filed");
     let issue = &calls[0];
     let title = issue["title"].as_str().expect("a title");
@@ -2109,29 +2159,30 @@ async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
     assert!(title.contains(&primary_path.display().to_string()));
     assert!(body.contains(&primary_path.display().to_string()));
     assert!(body.contains("settings.providers"));
-    assert!(!title.contains(key) && !body.contains(key));
+    assert!(!title.contains(ALARM_KEY) && !body.contains(ALARM_KEY));
 
-    let frames: Vec<Value> = all_frames(&mut inbox)
-        .iter()
-        .filter_map(|frame| serde_json::from_str::<Value>(frame).ok())
-        .filter(|frame| frame["type"] == "error")
-        .collect();
     assert_eq!(frames.len(), 1, "exactly one error frame: {frames:?}");
     let message = frames[0]["message"].as_str().expect("a message");
     assert!(message.contains(&primary_path.display().to_string()));
-    assert!(!message.contains(key));
+    assert!(!message.contains(ALARM_KEY));
 
-    let journal_text = std::fs::read_to_string(devboard::journal::journal_file(&state, &repo))
-        .expect("the journal");
-    let errors: Vec<Value> = journal_text
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|record| record["kind"] == "server-error")
-        .collect();
-    assert_eq!(errors.len(), 1, "exactly one server-error record");
-    let text = errors[0]["text"].as_str().expect("the record text");
     assert!(text.contains(&primary_path.display().to_string()));
-    assert!(!text.contains(key));
+    assert!(!text.contains(ALARM_KEY));
+}
 
-    server.abort();
+/// A verification fixture's loss is journaled and broadcast but never filed:
+/// the test that started it deletes the state, and the issue it used to file
+/// reached the board as real work.
+#[tokio::test]
+async fn a_fixture_dashboard_journals_a_loss_without_filing_an_issue() {
+    let root = fixture_root("fixture-loss-alarm");
+    let state = root.join("state");
+    let (calls, frames, text) = loss_alarm(&root.join("repo"), &state).await;
+    let primary_path = credentials_path(&state);
+
+    assert!(calls.is_empty(), "a fixture files no issue: {calls:?}");
+    assert_eq!(frames.len(), 1, "the error frame still reaches a page");
+    assert!(text.contains(&primary_path.display().to_string()));
+    assert!(text.contains("settings.providers"));
+    assert!(!text.contains(ALARM_KEY));
 }
