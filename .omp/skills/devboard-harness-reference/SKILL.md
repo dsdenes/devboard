@@ -870,6 +870,11 @@ paths are named, so the caller finishes that rebase in the branch's worktree and
 again. `--json` prints the same record as one object, and `--repo-dir` names the directory the
 checkout is resolved from when the caller is not standing inside the repository.
 
+The `devboard_land` session tool is the same landing through the MCP server: it takes only
+`{ branch }`, resolves the checkout from the server's own `REPO_DIR`, and returns
+`{ ok, mergedCommit, remoteTip, ahead, behind, detail }`. It calls `land.rs` rather than a second
+landing path, and a refused landing answers the land path's first stderr line as the tool error.
+
 ### Release suite
 
 `devboard publish` runs the workspace suite before it tags, pushes, or dispatches the release
@@ -4074,6 +4079,10 @@ from those headers and parses only the matching file, so one read does not cost 
 - `watchdog_duplicate_record` records one watchdog candidate's duplicate disposition for the
   cycle, and `mcp_optimizer_proposal_skip` records why one MCP optimizer family filed nothing.
   Neither creates or comments on an issue.
+- `devboard_land` lands one already-committed branch with `{ branch }` and returns
+  `{ ok, mergedCommit, remoteTip, ahead, behind, detail }`. It resolves the integration checkout
+  from the server's own `REPO_DIR` and calls the same `land.rs` path as `devboard land`, so a
+  caller passes no working directory, manifest path, or package name.
 - `issue_close` closes one issue through the repository's forge as `completed` or `not planned` and
   returns the resulting state. Every issue read and write shares one bounded forge client: a
   credential probe or forge command that outlives its deadline (60 seconds by default) fails the
@@ -4117,12 +4126,14 @@ dashboard refuses is an error result naming its reason, with no state change.
 Every path argument resolves inside `REPO_DIR`, `STATE_DIR`, or the one directory its tool names.
 Absolute paths, `..`, and symlinks leaving those roots are refused. The server never executes an
 arbitrary shell command, never prints a known secret environment value or a token-shaped string,
-never edits a prompt, command wrapper, or source file, never creates a worktree, branch, commit,
-merge, or push, and never applies a label the caller did not name. Read-only tools leave every file
-byte-identical, a refused call has no side effect, and an identical call on unchanged state returns
-identical JSON except for live timestamps. Every write tool validates its own arguments against the
-catalog schema before acting and returns the created or recorded identity; no tool asks an agent
-for an answer document to parse later.
+never edits a prompt, command wrapper, or source file, never creates a worktree, branch, or commit,
+and never applies a label the caller did not name. The one tool that moves published history is
+`devboard_land`, which merges and pushes a branch the caller already committed through the same
+`land.rs` path as the command and never force-pushes or rewrites a published commit. Read-only tools
+leave every file byte-identical, a refused call has no side effect, and an identical call on
+unchanged state returns identical JSON except for live timestamps. Every write tool validates its
+own arguments against the catalog schema before acting and returns the created or recorded
+identity; no tool asks an agent for an answer document to parse later.
 
 `verify:mcp` starts a source dashboard against a throwaway host with a stub forge, stub ACP command,
 and seeded sessions, journal, goals, drafts, and issues; speaks JSON-RPC over the declared command;
