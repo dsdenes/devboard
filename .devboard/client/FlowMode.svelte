@@ -14,6 +14,7 @@
   import CommandNotice from "./lib/components/CommandNotice.svelte";
   import DecisionBoard from "./lib/components/DecisionBoard.svelte";
   import DetailSplit from "./lib/components/DetailSplit.svelte";
+  import IssuesAgentLog from "./lib/components/IssuesAgentLog.svelte";
   import Button from "./lib/components/ui/button.svelte";
 
   interface Props {
@@ -39,27 +40,19 @@
   const conversationWidget = $derived(
     flow.conversation === null ? null : flow.widget(flow.conversation.widgetId),
   );
+  // The overview bar follows the implementation only: an interview streams
+  // inline in its own panel, exactly as goal elaboration does.
   const overviewBarState = $derived(
-    flow.goalCreation !== null
+    flow.status === "running"
       ? ("running" as const)
-      : flow.status === "running"
-        ? ("running" as const)
-        : flow.status === "stopped"
-          ? ("stopped" as const)
-          : ("idle" as const),
+      : flow.status === "stopped"
+        ? ("stopped" as const)
+        : ("idle" as const),
   );
-  const overviewBarActivity = $derived(
-    flow.goalCreation === null ? flow.activity : flow.goalCreation.activity,
-  );
-  const overviewBarQuestion = $derived(
-    flow.goalCreation === null ? flow.question : flow.goalCreation.question,
-  );
+  const overviewBarActivity = $derived(flow.activity);
+  const overviewBarQuestion = $derived(flow.question);
   const overviewBarStartedAt = $derived(
-    overviewBarState !== "running"
-      ? null
-      : flow.goalCreation !== null
-        ? flow.goalCreationStartedAt
-        : flow.implementationStartedAt,
+    overviewBarState === "running" ? flow.implementationStartedAt : null,
   );
 
   function openWidget(entry: FlowWidget): void {
@@ -131,7 +124,7 @@
   testid: string,
 )}
   <div class="flow-question" data-testid={testid} data-target={target}>
-    <p class="muted" style="margin: 0 0 6px;">{pending.message}</p>
+    <p class="flow-question__message">{pending.message}</p>
     {#if pending.options.length > 0}
       <div class="choice-list">
         {#each pending.options as option (option.label)}
@@ -161,7 +154,6 @@
     {/if}
     <form
       class="answer-form"
-      style="margin-top: 6px;"
       onsubmit={(event) => {
         event.preventDefault();
         if (flow.answers[target].trim().length === 0) return;
@@ -476,12 +468,12 @@
         <Button
           variant={hasGoal ? "outline" : "default"}
           data-command="flow.goal.create"
-          data-testid="create-flow-goal"
+          data-testid="elaborate-flow-goal"
           title={flow.restoring ? "A stored Flow session is still being restored." : undefined}
           disabled={flow.restoring}
           onclick={() => flow.createGoal()}
         >
-          {hasGoal ? "Recreate flow goal" : "Create flow goal"}
+          {hasGoal ? "Elaborate a new flow goal" : "Elaborate flow goal"}
         </Button>
       </div>
     </div>
@@ -506,7 +498,25 @@
             goal in an isolated worktree.
           </p>
           <p class="muted" style="margin: 0;">
-            Create flow goal starts the interview.
+            Describe the goal in your own words below; Elaborate flow goal starts the interview.
+          </p>
+        </div>
+      {/if}
+      {#if !flow.restoring}
+        <div class="panel__body">
+          <div class="field">
+            <label class="field__label" for="flow-goal-brief">Initial goal and request</label>
+            <textarea
+              id="flow-goal-brief"
+              class="textarea"
+              data-testid="flow-goal-brief"
+              rows="4"
+              placeholder="Describe the goal you want to reach and the request that starts it."
+              bind:value={flow.goalBrief}
+            ></textarea>
+          </div>
+          <p class="muted" style="margin: 6px 0 0;">
+            The interview starts from these words and asks for anything they leave open.
           </p>
         </div>
       {/if}
@@ -549,6 +559,14 @@
           {#if creation.question !== null}
             {@render questionPanel(creation.question, "goal", "flow-goal-question")}
           {/if}
+          <div class="flow-goal-activity" data-testid="flow-goal-activity-section">
+            <div class="field__label">Interview activity</div>
+            <IssuesAgentLog
+              lines={creation.activity}
+              testid="flow-goal-activity"
+              identity={flow.goalCreationStartedAt ?? ""}
+            />
+          </div>
         </div>
       </section>
     {/if}

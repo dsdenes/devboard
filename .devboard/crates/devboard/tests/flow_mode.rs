@@ -594,7 +594,15 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     let mut client = Client::connect(&app).await;
 
     // --- the goal interview
-    send(&app, &client.conn, Command::CreateFlowGoal).await;
+    let brief = "Ship the flow brief field.\nSeed the interview from it.";
+    send(
+        &app,
+        &client.conn,
+        Command::CreateFlowGoal {
+            text: Some(json!(brief)),
+        },
+    )
+    .await;
     let started = client
         .wait_for("flowGoalStarted", |frame| {
             frame["type"] == "flowGoalStarted"
@@ -657,6 +665,10 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     assert_eq!(
         std::fs::read_to_string(directory.join("goal.md")).expect("goal.md"),
         goal_stopped["text"].as_str().expect("goal text")
+    );
+    assert_eq!(
+        std::fs::read_to_string(directory.join("brief.md")).expect("brief.md"),
+        brief
     );
 
     // --- the implementation turn
@@ -1305,7 +1317,7 @@ async fn a_forge_transition_refuses_a_tip_the_push_never_reached() {
     let app = fixture.app.clone();
     let mut client = Client::connect(&app).await;
 
-    send(&app, &client.conn, Command::CreateFlowGoal).await;
+    send(&app, &client.conn, Command::CreateFlowGoal { text: None }).await;
     client
         .wait_for("flowGoalStarted", |frame| {
             frame["type"] == "flowGoalStarted"
@@ -1569,7 +1581,7 @@ async fn a_failed_steering_write_surfaces_a_flow_error() {
     let app = fixture.app.clone();
     let mut client = Client::connect(&app).await;
 
-    send(&app, &client.conn, Command::CreateFlowGoal).await;
+    send(&app, &client.conn, Command::CreateFlowGoal { text: None }).await;
     let snapshot = client
         .wait_for("a session snapshot", |frame| {
             frame["type"] == "flowSnapshot" && frame["sessionId"].is_string()
@@ -1617,7 +1629,7 @@ async fn a_merged_session_refuses_a_steering_note() {
     let app = fixture.app.clone();
     let mut client = Client::connect(&app).await;
 
-    send(&app, &client.conn, Command::CreateFlowGoal).await;
+    send(&app, &client.conn, Command::CreateFlowGoal { text: None }).await;
     let snapshot = client
         .wait_for("a session snapshot", |frame| {
             frame["type"] == "flowSnapshot" && frame["sessionId"].is_string()

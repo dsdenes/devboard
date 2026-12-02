@@ -2262,6 +2262,9 @@ pub fn spawn_owner(
     for (key, value) in environment {
         command.env(key, value);
     }
+    if let Some(directory) = crate::resources::build_target_dir(cwd) {
+        command.env(crate::resources::BUILD_DIR_ENV, directory);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;

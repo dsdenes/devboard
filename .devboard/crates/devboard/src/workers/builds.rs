@@ -27,8 +27,13 @@
 //! forever; that output shares the filesystem the CI runner builds on, and an
 //! unbounded one fills the host until a link step fails with `No space left on
 //! device`.
+//!
+//! A configured build root moves that output out of its checkout, one
+//! directory per checkout named after it. A checkout that leaves takes nothing
+//! with it, so the same pass removes a build directory no live checkout names;
+//! a root inside the repository is the project directory and is never swept.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -45,6 +50,9 @@ pub enum BuildCandidateKind {
     /// A worktree's whole `target/debug`, removed because no live process
     /// works in that checkout.
     WorktreeTargetDebug,
+    /// One checkout's whole build directory under the configured build root,
+    /// removed because that checkout no longer exists.
+    RetiredCheckout,
 }
 
 impl BuildCandidateKind {
@@ -53,6 +61,7 @@ impl BuildCandidateKind {
             Self::Duplicate => "duplicate",
             Self::TargetDebug => "target-debug",
             Self::WorktreeTargetDebug => "worktree-target-debug",
+            Self::RetiredCheckout => "retired-checkout",
         }
     }
 }
@@ -460,6 +469,31 @@ pub fn run_build_cleanup_with_age(
     busy_directories: &dyn Fn() -> Vec<PathBuf>,
     min_age_ms: i64,
 ) -> BuildCleanupReport {
+    let build_root = crate::resources::global().and_then(|governor| governor.build_directory());
+    run_build_cleanup_with_build_root(
+        root,
+        build_root.as_deref(),
+        dry_run,
+        max_bytes,
+        build_running_in,
+        busy_directories,
+        min_age_ms,
+    )
+}
+
+/// [`run_build_cleanup_with_age`] with the configured build root supplied by
+/// the caller instead of read from the governor. `None` is the project
+/// directory: no build output lives outside a checkout, so nothing outside
+/// one is swept.
+pub fn run_build_cleanup_with_build_root(
+    root: &Path,
+    build_root: Option<&Path>,
+    dry_run: bool,
+    max_bytes: u64,
+    build_running_in: &dyn Fn(&Path) -> bool,
+    busy_directories: &dyn Fn() -> Vec<PathBuf>,
+    min_age_ms: i64,
+) -> BuildCleanupReport {
     let mut report = BuildCleanupReport::default();
     let debug = root.join(".devboard").join("target").join("debug");
     let canonical_before = if debug.is_dir() {
@@ -483,7 +517,15 @@ pub fn run_build_cleanup_with_age(
     let mut worktree_before = 0u64;
     let mut worktree_after = 0u64;
     let now = now_ms();
-    for (worktree, worktree_debug) in worktree_debug_directories(root) {
+    let worktrees = worktree_debug_directories(root);
+    // One entry per checkout: the served one and every worktree still on
+    // disk. A build directory named by any of them is not retired.
+    let mut live_checkouts: HashSet<String> = HashSet::new();
+    live_checkouts.insert(crate::resources::checkout_build_name(root));
+    for (worktree, _) in &worktrees {
+        live_checkouts.insert(crate::resources::checkout_build_name(worktree));
+    }
+    for (worktree, worktree_debug) in worktrees {
         let bytes = apparent_size(&worktree_debug);
         worktree_before += bytes;
         let real = canonical(&worktree);
@@ -532,7 +574,107 @@ pub fn run_build_cleanup_with_age(
             }
         }
     }
-    report.bytes_before = canonical_before + worktree_before;
-    report.bytes_after = canonical_after + worktree_after;
+    let (retired_before, retired_after) = match build_root {
+        Some(build_root) => sweep_retired_build_directories(
+            build_root,
+            root,
+            &live_checkouts,
+            &busy,
+            dry_run,
+            min_age_ms,
+            &mut report,
+        ),
+        None => (0, 0),
+    };
+    report.bytes_before = canonical_before + worktree_before + retired_before;
+    report.bytes_after = canonical_after + worktree_after + retired_after;
     report
+}
+
+/// Removes the build directory of a checkout that no longer exists.
+///
+/// A redirected build lives outside its checkout, named after it, so removing
+/// the checkout leaves the target tree behind with nothing that refers to it.
+/// An entry a live checkout names stays; so does one a live process works
+/// inside, one younger than the pass's minimum age, and one whose cargo lock
+/// is held. The build root itself is never swept when it lies inside the
+/// repository or holds it: that is the project directory, not a build root.
+fn sweep_retired_build_directories(
+    build_root: &Path,
+    root: &Path,
+    live: &HashSet<String>,
+    busy: &[PathBuf],
+    dry_run: bool,
+    min_age_ms: i64,
+    report: &mut BuildCleanupReport,
+) -> (u64, u64) {
+    let served = canonical(root);
+    let build_root_real = canonical(build_root);
+    if build_root_real.starts_with(&served) || served.starts_with(&build_root_real) {
+        return (0, 0);
+    }
+    let Ok(entries) = std::fs::read_dir(&build_root_real) else {
+        return (0, 0);
+    };
+    let now = now_ms();
+    let mut before = 0u64;
+    let mut after = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !metadata.is_dir() {
+            continue;
+        }
+        let bytes = apparent_size(&path);
+        before += bytes;
+        if live.contains(&entry.file_name().to_string_lossy().into_owned()) {
+            after += bytes;
+            continue;
+        }
+        let real = canonical(&path);
+        if busy
+            .iter()
+            .any(|directory| directory.starts_with(&real) || real.starts_with(directory))
+        {
+            after += bytes;
+            continue;
+        }
+        if min_age_ms > 0 && now.saturating_sub(modified_ms(&path)) < min_age_ms {
+            after += bytes;
+            continue;
+        }
+        let candidate = BuildCandidate {
+            path: path.clone(),
+            bytes,
+            kind: BuildCandidateKind::RetiredCheckout,
+        };
+        report.candidates.push(candidate.clone());
+        if dry_run {
+            after += bytes;
+            continue;
+        }
+        let _lock = match TargetLock::try_acquire(&path.join("debug"), true) {
+            Ok(TargetLockTry::Acquired(lock)) => Some(lock),
+            Ok(TargetLockTry::Busy) => {
+                after += bytes;
+                continue;
+            }
+            Ok(TargetLockTry::Absent) => None,
+            Err(error) => {
+                after += bytes;
+                report.errors.push(format!("{}: {error}", path.display()));
+                continue;
+            }
+        };
+        match std::fs::remove_dir_all(&path) {
+            Ok(()) => report.removed.push(candidate),
+            Err(error) => {
+                after += bytes;
+                report.errors.push(format!("{}: {error}", path.display()));
+            }
+        }
+    }
+    (before, after)
 }

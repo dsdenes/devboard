@@ -25,6 +25,7 @@ pub enum Command {
         memory_high_mb: Option<Value>,
         memory_max_mb: Option<Value>,
         memory_reserve_mb: Option<Value>,
+        build_dir: Option<Value>,
     },
     SetInstalledSkillEnabled {
         name: Option<Value>,
@@ -117,7 +118,9 @@ pub enum Command {
         name: Option<Value>,
     },
     ResetImplementation,
-    CreateFlowGoal,
+    CreateFlowGoal {
+        text: Option<Value>,
+    },
     CancelFlowGoal,
     RetryFlowGoal,
     StartFlowImplementation,
@@ -279,7 +282,7 @@ impl Command {
             Self::GetSkills => "getSkills",
             Self::DeleteSkill { .. } => "deleteSkill",
             Self::ResetImplementation => "resetImplementation",
-            Self::CreateFlowGoal => "createFlowGoal",
+            Self::CreateFlowGoal { .. } => "createFlowGoal",
             Self::CancelFlowGoal => "cancelFlowGoal",
             Self::RetryFlowGoal => "retryFlowGoal",
             Self::StartFlowImplementation => "startFlowImplementation",
@@ -394,6 +397,7 @@ pub fn command_from_json(text: &str) -> Option<Command> {
             memory_high_mb: field("memoryHighMb"),
             memory_max_mb: field("memoryMaxMb"),
             memory_reserve_mb: field("memoryReserveMb"),
+            build_dir: field("buildDir"),
         },
         "setDeliveryMode" => Command::SetDeliveryMode {
             mode: field("mode"),
@@ -474,7 +478,9 @@ pub fn command_from_json(text: &str) -> Option<Command> {
             name: field("name"),
         },
         "resetImplementation" => Command::ResetImplementation,
-        "createFlowGoal" => Command::CreateFlowGoal,
+        "createFlowGoal" => Command::CreateFlowGoal {
+            text: field("text"),
+        },
         "cancelFlowGoal" => Command::CancelFlowGoal,
         "retryFlowGoal" => Command::RetryFlowGoal,
         "startFlowImplementation" => Command::StartFlowImplementation,

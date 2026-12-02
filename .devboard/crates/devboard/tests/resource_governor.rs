@@ -714,13 +714,14 @@ fn budget_policy_uses_the_host_minus_the_reserve() {
         memory_high_mb: Some(60_000),
         memory_max_mb: Some(86_468),
         memory_reserve_mb: Some(10_000),
+        build_dir: None,
     };
     governor
-        .save(at_the_limit)
+        .save(at_the_limit.clone())
         .expect("the host total minus the reserve is available");
     let over = Settings {
         memory_max_mb: Some(86_469),
-        ..at_the_limit
+        ..at_the_limit.clone()
     };
     assert!(
         governor.save(over).is_err(),
@@ -731,19 +732,19 @@ fn budget_policy_uses_the_host_minus_the_reserve() {
             memory_max_mb: Some(72_351),
             memory_high_mb: Some(57_880),
             memory_reserve_mb: Some(24_117),
-            ..at_the_limit
+            ..at_the_limit.clone()
         })
         .expect("the default reserve bounds the maximum");
     governor
         .save(Settings {
             max_agent_peers: 64,
-            ..at_the_limit
+            ..at_the_limit.clone()
         })
         .expect("a cap of 64 is accepted");
     assert!(governor
         .save(Settings {
             max_agent_peers: 65,
-            ..at_the_limit
+            ..at_the_limit.clone()
         })
         .is_err());
     let saved = Settings {
@@ -751,9 +752,10 @@ fn budget_policy_uses_the_host_minus_the_reserve() {
         memory_high_mb: Some(60_000),
         memory_max_mb: Some(70_000),
         memory_reserve_mb: Some(10_000),
+        build_dir: None,
     };
     governor
-        .save(saved)
+        .save(saved.clone())
         .expect("the live saved budget is accepted");
     assert_eq!(governor.settings(), saved);
 
@@ -768,6 +770,7 @@ fn budget_policy_uses_the_host_minus_the_reserve() {
                 memory_high_mb: Some(400),
                 memory_max_mb: Some(512),
                 memory_reserve_mb: Some(128),
+                build_dir: None,
             },
             true,
         );
@@ -798,6 +801,7 @@ fn a_second_dashboard_joins_without_rewriting_the_budget() {
             memory_high_mb: Some(1_600),
             memory_max_mb: Some(2_000),
             memory_reserve_mb: Some(256),
+            build_dir: None,
         },
         true,
     );
@@ -810,6 +814,7 @@ fn a_second_dashboard_joins_without_rewriting_the_budget() {
             memory_high_mb: Some(800),
             memory_max_mb: Some(1_024),
             memory_reserve_mb: Some(256),
+            build_dir: None,
         },
         true,
     );
@@ -825,6 +830,7 @@ fn a_second_dashboard_joins_without_rewriting_the_budget() {
             memory_high_mb: Some(1_200),
             memory_max_mb: Some(1_536),
             memory_reserve_mb: Some(256),
+            build_dir: None,
         })
         .expect("the owner still applies its own budget");
     assert_eq!(owner.slice_info().memory_max_mb, 1_536);
@@ -879,6 +885,7 @@ fn budget_formula_and_overrides() {
             memory_high_mb: Some(1_600),
             memory_max_mb: Some(2_000),
             memory_reserve_mb: Some(900),
+            build_dir: None,
         })
         .expect("the settings validate");
     let restarted = in_memory_governor(
@@ -898,10 +905,11 @@ fn settings_persist_across_restart() {
         memory_high_mb: Some(256),
         memory_max_mb: Some(512),
         memory_reserve_mb: Some(128),
+        build_dir: None,
     };
     {
         let governor = in_memory_governor(&directory, FakeMemory::new(64_000, 60_000, 16), &[]);
-        governor.save(saved).expect("the settings validate");
+        governor.save(saved.clone()).expect("the settings validate");
         let frame = governor.state_event();
         assert_eq!(frame["state"]["saved"]["maxAgentPeers"], 2);
         assert_eq!(frame["state"]["effective"]["memoryMaxMb"], 512);
@@ -917,7 +925,7 @@ fn settings_persist_across_restart() {
     // Validation refuses impossible combinations.
     let refused = restarted.save(Settings {
         max_agent_peers: 0,
-        ..saved
+        ..saved.clone()
     });
     assert!(refused.is_err());
 
@@ -941,6 +949,7 @@ fn settings_persist_across_restart() {
                 memory_high_mb: Some(320),
                 memory_max_mb: Some(640),
                 memory_reserve_mb: Some(128),
+                build_dir: None,
             })
             .expect("the updated settings validate");
         let info = governor.slice_info();
@@ -1119,7 +1128,7 @@ fn a_two_gib_host_accepts_the_budget_it_preseeded() {
     // The Resources page seeds its inputs from `effective` and sends them back
     // unchanged; the same values must pass the save path.
     let saved = governor
-        .apply_update(None, None, None, None)
+        .apply_update(None, None, None, None, None)
         .expect("the preseeded budget is one the server accepts");
     assert_eq!(saved, preseeded);
     assert_eq!(governor.settings(), preseeded);
@@ -1139,6 +1148,7 @@ fn slice_budget() -> Settings {
         memory_high_mb: Some(128),
         memory_max_mb: Some(128),
         memory_reserve_mb: Some(64),
+        build_dir: None,
     }
 }
 
@@ -1153,7 +1163,7 @@ fn spawn_allocator(governor: &Governor, limit: Settings) -> Child {
             "-c".to_string(),
             "a = bytearray(512 * 1024 * 1024)".to_string(),
         ],
-        limit,
+        limit.clone(),
     );
     assert_eq!(
         wrapped.first().map(String::as_str),
@@ -1626,6 +1636,7 @@ fn desktop_session_survives_a_slice_that_reaches_its_maximum() {
             memory_high_mb: Some(128),
             memory_max_mb: Some(128),
             memory_reserve_mb: Some(64),
+            build_dir: None,
         },
         true,
     );
@@ -1745,6 +1756,7 @@ fn the_slice_defaults_follow_the_saved_budget() {
             memory_high_mb: Some(1_600),
             memory_max_mb: Some(2_000),
             memory_reserve_mb: Some(512),
+            build_dir: None,
         },
         true,
     );
@@ -1768,6 +1780,7 @@ fn the_slice_defaults_follow_the_saved_budget() {
             memory_high_mb: Some(256),
             memory_max_mb: Some(512),
             memory_reserve_mb: Some(128),
+            build_dir: None,
         },
     );
     stop_slice_for(test_slice());

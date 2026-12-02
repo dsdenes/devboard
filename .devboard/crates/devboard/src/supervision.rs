@@ -408,6 +408,9 @@ pub fn supervised_spawn(
         command.env_clear();
         command.envs(env);
     }
+    if let Some(directory) = crate::resources::build_target_dir(&options.cwd) {
+        command.env(crate::resources::BUILD_DIR_ENV, directory);
+    }
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -500,6 +503,9 @@ pub fn supervised_detach(argv: &[String], options: SupervisedDetachOptions) -> O
     command.current_dir(&options.cwd);
     command.env_clear();
     command.envs(&options.env);
+    if let Some(directory) = crate::resources::build_target_dir(&options.cwd) {
+        command.env(crate::resources::BUILD_DIR_ENV, directory);
+    }
     command
         .stdin(options.stdio.stdin)
         .stdout(options.stdio.stdout)

@@ -579,7 +579,8 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
   // Flow mode.
   add({
     id: "flow.goal.create",
-    title: flow.goal.trim().length > 0 ? "Recreate flow goal" : "Create flow goal",
+    title:
+      flow.goal.trim().length > 0 ? "Elaborate a new flow goal" : "Elaborate flow goal",
     group: "Flow",
     run: () => flow.createGoal(),
   });

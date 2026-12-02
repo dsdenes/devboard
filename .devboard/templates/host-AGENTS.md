@@ -425,6 +425,18 @@ A host whose memory total cannot be read derives no memory budget at all: the ag
 no memory mark is derived, saved, or written to the slice, the failed read is journaled once as
 activity, and the Resources page reports `memory unavailable` instead of a number.
 
+The same page carries the build directory: the root every checkout's cargo output moves under.
+Empty is the project directory, where each checkout keeps its own `target/`; `DEVBOARD_BUILD_DIR`
+supplies the default and a saved path wins. Set, the harness exports
+`CARGO_TARGET_DIR=<root>/<checkout>` to every process it starts — agent peers, workers, detached run
+owners, and the publish and release-suite cargo runs — so two checkouts never share a cargo lock or
+each other's fingerprints. A checkout answers with its own directory name, and a harness directory
+with the checkout that holds it. A save refuses a path that is not an absolute existing directory;
+an empty value clears it, and `null` keeps what is in force. A path that later disappears stays
+configured, so a missing disk surfaces as cargo's own error instead of a silent return to the
+project directory. Forge CI jobs do not read this setting: a workflow job's output directory is
+its own.
+
 The host write path is bounded too. `/etc/sysctl.d/99-io-tuning.conf` sets
 `vm.dirty_background_bytes=268435456` and `vm.dirty_bytes=1073741824`, so a workspace build cannot
 accumulate several GiB of dirty page cache before the kernel throttles it. The
@@ -434,8 +446,10 @@ calibrates iocost for the root device. The slice and every transient scope under
 measured build proves the weight insufficient. The workspace links with `mold` from the apt
 package `mold` (2.40.4 or newer) through `.cargo/config.toml`. Build output is reclaimed only when
 no process works inside it: `target/debug` and `.devboard/target/debug` under every registered
-worktree, under `.worktree/*` and `.worktrees/*`, `.devboard/.test-tmp`, and
-`.devboard/target/debug` beyond its 20 GiB cap; a live worktree target is skipped and named. The
+worktree, under `.worktree/*` and `.worktrees/*`, `.devboard/.test-tmp`,
+`.devboard/target/debug` beyond its 20 GiB cap, and a build root's directory for a checkout that no
+longer exists; a live worktree target is skipped and named, and a build root inside the checkout is
+never swept. The
 Goal lifecycle runs an aggressive pass at each run's start, after every lane ends, and when the run
 finishes: a merged worktree leaves, a clean unmerged worktree idle for a day is written as a patch
 and removed with its branch, and a worktree or build directory touched in the last hour is left

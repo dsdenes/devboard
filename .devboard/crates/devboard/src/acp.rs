@@ -516,6 +516,13 @@ impl AcpConnection {
                 command.env(key, value);
             }
         }
+        // The build root belongs to the harness, not to the surface that
+        // opened this peer: it overrides any value the caller passed.
+        if let Some(directory) =
+            crate::resources::build_target_dir(std::path::Path::new(&options.cwd))
+        {
+            command.env(crate::resources::BUILD_DIR_ENV, directory);
+        }
         #[cfg(unix)]
         {
             // One process group per peer, so a signal reaches its tools too.

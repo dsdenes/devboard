@@ -278,6 +278,49 @@ test("a_command_runs_as_a_mutation_and_refetches_only_its_resources", async () =
   expect(reads.filter((p) => p === "/goal").length).toBe(before.goal);
 });
 
+/**
+ * A browser opens six connections to one origin and queues every request past
+ * them in dispatch order. The plan mounts one read per resource a surface
+ * shows, so a page open or one tick can hold all six in front of the command
+ * the operator waits on. The gate keeps three connections for the page's own
+ * reads, so the command always finds one of the other three.
+ */
+test("a_page_read_never_holds_every_origin_connection", async () => {
+  const started: string[] = [];
+  const held: Array<() => void> = [];
+  installHttpTransport((input) => {
+    started.push(String(input));
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    held.push(() => resolve(jsonFrames([])));
+    return promise;
+  });
+
+  render(QueryHarness);
+  connection.connect();
+  await settle();
+
+  // Three page reads hold a connection; every other resource waits for a slot.
+  expect(started.length).toBe(3);
+  expect(held.length).toBe(started.length);
+  expect(started).not.toContain("/project");
+
+  // An operator command takes one of the three connections the page keeps
+  // free, even while every page read holds its own.
+  expect(connection.send({ type: "refreshAgent", id: "release-train" }, "operator")).toBe(true);
+  await settle();
+  expect(started).toContain("/agents/release-train/refreshes");
+
+  // Release the held reads one at a time: each slot passes to the next queued
+  // read, and the one-shot document the page opened is served before the
+  // remaining refreshes.
+  while (held.length > 0) {
+    held.shift()?.();
+    await settle();
+  }
+  expect(started).toContain("/project");
+  expect(started.length).toBeGreaterThan(4);
+});
+
 /** The slow-action sink: it records the breach a page would have filed. */
 function breachSink(breaches: string[]): SlowUiActionSink {
   return {

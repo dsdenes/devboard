@@ -336,12 +336,14 @@ before Devboard existed still restores every stored mode and page; Devboard star
 ### Resources page
 
 The `Resources` sidebar entry follows `Complexity` and opens `data-testid="resources-page"`, the
-resource governor's budget. Four `type="number"` inputs — `resource-max-agents`,
+resource governor's settings. Four `type="number"` inputs — `resource-max-agents`,
 `resource-memory-high`, `resource-memory-max`, and `resource-reserve` — edit the effective values,
-and `resource-save` sends one `setResources` command with all four. The page never sends an
-invalid draft: max agents must be 1–64, memory max at least 128 MB, memory high 64 MB through
-memory max, and the reserve 64 MB up to but below memory max; the server also refuses a memory
-max whose sum with the reserve exceeds the host's `MemTotal`, so the reserve stays free. The
+`resource-build-dir` is one `type="text"` path, and `resource-save` sends one `setResources`
+command with all five. The page never sends an invalid draft: max agents must be 1–64, memory max
+at least 128 MB, memory high 64 MB through memory max, and the reserve 64 MB up to but below memory
+max; the server also refuses a memory max whose sum with the reserve exceeds the host's
+`MemTotal`, so the reserve stays free. The build directory is the project directory when empty and
+otherwise an absolute existing directory, and the server is the only validator of the path. The
 refusal renders in a `role="alert"` paragraph beside the form. A save confirms through
 `SaveFeedback` scope `resources.budget` only after the server broadcasts the frame that follows
 it. The save answers after the settings write, not after the slice: the governor leaves the
@@ -358,8 +360,17 @@ while the slice's `resource-live-high`, `resource-live-max`, and `resource-live-
 when the slice exists. `resource-live-agents` counts the peers that hold the global cap, and
 `resource-live-exempt-agents` counts the live Discover peers outside it, so the two together cover
 every live peer. A Discover peer is never a cap holder and never appears in a cap deferral. A frame
-whose effective or live figures are not finite non-negative numbers is dropped, so no label ever
-shows a value the server did not send.
+whose effective or live figures are not finite non-negative numbers or whose `buildDir` is neither
+a string nor `null` is dropped, so no label ever shows a value the server did not send.
+
+The build directory is where cargo output goes: empty keeps each checkout's own `target/`, and a
+path makes every process the dashboard starts export `CARGO_TARGET_DIR=<root>/<checkout>`, with the
+checkout's own directory name (a `.devboard` harness directory answers with the checkout that holds
+it). Agent peers, background workers, detached run owners, and the publish and release-suite cargo
+runs all read it; two checkouts therefore never share a cargo lock or each other's fingerprints.
+The path reaches a running dashboard's next spawn without a restart, and the ordinary build pass
+removes a build root's directory once its checkout is gone. Forge CI jobs are outside the
+dashboard's process tree and keep writing wherever their workflow says.
 
 ### Single-agent activity bar
 
@@ -1049,9 +1060,13 @@ recover key material, which is what the loss path reports.
 The first detection of a missing or unusable primary is one loss event: one `server-error` journal
 record naming the primary path, one app-wide `{"type":"error"}` frame naming it, and, when the
 harness source checkout has `DEVBOARD_GITEA_URL` configured, exactly one issue through the Gitea
-reporting path with no key material. Repeated detections of the same loss add nothing, including
-across a restart that reads the marker; a loss ends when the primary is valid again after repair or
-a successful mutation, and a later loss alarms again. The key-free presence marker
+reporting path with no key material. A dashboard serving a verification fixture — a repository
+under `<anything>/.devboard/.tmp` or `<anything>/.devboard/.test-tmp` — journals and broadcasts the
+loss but files no issue, because the test that started it deletes the state and proves an
+assertion; the watchdog never surveys such a dashboard either. Repeated detections of the same loss
+add nothing, including across a restart that reads the marker; a loss ends when the primary is
+valid again after repair or a successful mutation, and a later loss alarms again. The key-free
+presence marker
 `<stateDir>/state/provider-credentials.json`
 distinguishes a lost store from a fresh one and records the loss identity and whether its alarm was
 emitted. When both files are missing and no in-memory list exists, the marker makes `providersState`

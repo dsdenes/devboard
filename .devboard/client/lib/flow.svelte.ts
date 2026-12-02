@@ -99,6 +99,10 @@ export class FlowStore {
   noticeMessage = $state<string | null>(null);
 
   steeringDraft = $state("");
+  /** The words an operator hands the goal interview before it starts. The
+   *  draft survives until the server confirms the interview began, so a
+   *  refused send never discards them. */
+  goalBrief = $state("");
   conversationDraft = $state("");
   conclusionDraft = $state("");
   answers = $state<Record<AnswerTarget, string>>({
@@ -276,7 +280,10 @@ export class FlowStore {
 
   createGoal(): void {
     if (this.restoring) return;
-    connection.send({ type: "createFlowGoal" });
+    const text = this.goalBrief.trim();
+    connection.send(
+      text.length === 0 ? { type: "createFlowGoal" } : { type: "createFlowGoal", text },
+    );
   }
 
   cancelGoal(): void {
@@ -459,6 +466,7 @@ export class FlowStore {
     if (type === "flowGoalStarted") {
       this.goalCreation = { activity: [], question: null };
       this.goalCreationStartedAt = new Date().toISOString();
+      this.goalBrief = "";
       this.errorMessage = null;
       this.#settleAnswer();
       this.#restoreDraft();

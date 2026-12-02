@@ -1717,6 +1717,19 @@ kbd {
   min-height: 0;
 }
 
+/* An interview streams inline while it runs, like goal elaboration: a bounded
+   log the operator follows here, not only the top bar's last line. */
+.flow-goal-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.flow-goal-activity .issues-activity {
+  max-height: 320px;
+  min-height: 96px;
+}
+
 .flow-document__text {
   background: var(--background);
   flex: 1;
@@ -1727,6 +1740,32 @@ kbd {
   overflow: auto;
   padding: 12px;
   white-space: pre;
+}
+
+/* A raised question is the one decision the page waits on: an emphasized block
+   with a larger prompt so it never reads as muted prose beside the panels. */
+.flow-question {
+  background: var(--warning-surface);
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.flow-question__message {
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.flow-question .choice {
+  background: var(--surface);
 }
 
 .flow-decisions__body {

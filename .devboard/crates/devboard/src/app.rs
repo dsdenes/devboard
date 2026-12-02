@@ -633,12 +633,21 @@ impl App {
             crate::project_kind::ProjectKind::HarnessSource => shared.config.feedback.clone(),
             crate::project_kind::ProjectKind::Host => None,
         };
+        // A verification fixture's failures prove an assertion, so the harness
+        // never reports one on its own: the provider alarm is journaled and
+        // broadcast, and no issue is filed. The operator-run report endpoint
+        // keeps the configured target, because a suite drives it deliberately.
+        let alarm_reporting = reporting.clone().filter(|_| {
+            !crate::workers::watchdog::is_fixture_repository(
+                &config_repo_dir(&shared).to_string_lossy(),
+            )
+        });
         let providers = crate::providers::ProviderService::with_options(
             config_state_dir(&shared),
             config_repo_dir(&shared),
             crate::providers::ProviderOptions {
                 log: Some(Arc::new(|line: &str| eprintln!("{line}"))),
-                audit: Some(provider_audit_sink(&shared, reporting.clone())),
+                audit: Some(provider_audit_sink(&shared, alarm_reporting)),
                 ..crate::providers::ProviderOptions::default()
             },
         );
@@ -683,6 +692,14 @@ impl App {
         {
             let weak = Arc::downgrade(&app);
             app.providers.set_broadcast(Arc::new(move |event| {
+                if let Some(app) = weak.upgrade() {
+                    app.broadcast(event);
+                }
+            }));
+        }
+        {
+            let weak = Arc::downgrade(&app);
+            app.complexity.set_broadcast(Arc::new(move |event| {
                 if let Some(app) = weak.upgrade() {
                     app.broadcast(event);
                 }
@@ -903,10 +920,6 @@ impl App {
         crate::ask_mode::replay(&self.arc_self(), conn);
     }
 
-    pub async fn close(&self, conn: &Conn) {
-        self.complexity.unsubscribe(conn.id());
-    }
-
     /// Applies one client command.
     pub async fn command(&self, conn: &Conn, command: Command) {
         if let Err(error) = self.dispatch(conn, command).await {
@@ -915,9 +928,26 @@ impl App {
     }
 
     /// Applies one command for an HTTP request and returns the frames it
-    /// wrote before the handler returned.
+    /// wrote before the handler returned, or its first frames for a long
+    /// action.
     pub async fn dispatch_captured(&self, command: Command) -> Vec<Value> {
-        let (outbox, mut incoming) = tokio::sync::mpsc::unbounded_channel::<String>();
+        self.dispatch_captured_with(command, FIRST_FRAME_WINDOW)
+            .await
+    }
+
+    /// Applies one creating command for an HTTP request and answers the frames
+    /// the handler itself wrote, however long a starved host takes to run it.
+    ///
+    /// A creation that names the resource it created cannot answer a window:
+    /// a frame that arrives after the window expired would strip the name the
+    /// resource's HTTP answer owes, so this waits for the handler instead.
+    pub async fn dispatch_captured_answer(&self, command: Command) -> Vec<Value> {
+        self.dispatch_captured_with(command, AnswerWindow::Completion)
+            .await
+    }
+
+    async fn dispatch_captured_with(&self, command: Command, window: AnswerWindow) -> Vec<Value> {
+        let (outbox, incoming) = tokio::sync::mpsc::unbounded_channel::<String>();
         let conn = Conn::new_request(outbox);
         let id = conn.id();
         // The request handle joins the clients for the duration of the
@@ -927,59 +957,13 @@ impl App {
         // running in this request's own task can answer it.
         self.register(conn.clone()).await;
         let app = self.arc_self();
-        let mut task = tokio::spawn(REQUEST_ORIGIN.scope(id, async move {
+        let task = tokio::spawn(REQUEST_ORIGIN.scope(id, async move {
             if let Err(error) = app.dispatch(&conn, command).await {
                 conn.send(json!({"type": "error", "message": error}));
             }
         }));
-        // A long action (a Start's preflight, a run's turn) answers its first
-        // frames before it finishes. The request returns those frames and the
-        // page polls the resource for the rest; the handler keeps running. A
-        // handler that has not answered yet gets the full window, so a busy
-        // dashboard cannot truncate its first refusal.
-        let hard = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        let mut quiet: Option<tokio::time::Instant> = None;
-        let mut frames = Vec::new();
-        loop {
-            let limit = quiet.map(|quiet| quiet.min(hard)).unwrap_or(hard);
-            let remaining = limit.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
-                break;
-            }
-            tokio::select! {
-                _ = &mut task => {
-                    while let Ok(text) = incoming.try_recv() {
-                        if let Ok(frame) = serde_json::from_str::<Value>(&text) {
-                            frames.push(frame);
-                        }
-                    }
-                    break;
-                }
-                received = incoming.recv() => {
-                    match received {
-                        Some(text) => {
-                            if let Ok(frame) = serde_json::from_str::<Value>(&text) {
-                                frames.push(frame);
-                            }
-                            quiet = Some(
-                                tokio::time::Instant::now()
-                                    + std::time::Duration::from_millis(250),
-                            );
-                        }
-                        None => break,
-                    }
-                }
-                _ = tokio::time::sleep(remaining) => break,
-            }
-        }
-        while let Ok(text) = incoming.try_recv() {
-            if let Ok(frame) = serde_json::from_str::<Value>(&text) {
-                frames.push(frame);
-            }
-        }
-        drop(incoming);
+        let frames = collect_answer(task, incoming, window).await;
         self.unregister(id).await;
-        self.complexity.unsubscribe(id);
         frames
     }
 
@@ -1086,7 +1070,6 @@ impl App {
                 Ok(())
             }
             Command::GetComplexity => {
-                self.complexity.subscribe(conn);
                 conn.send(self.complexity.state_event());
                 Ok(())
             }
@@ -1099,12 +1082,14 @@ impl App {
                 memory_high_mb,
                 memory_max_mb,
                 memory_reserve_mb,
+                build_dir,
             } => {
                 match self.resources.apply_update(
                     max_agent_peers.as_ref(),
                     memory_high_mb.as_ref(),
                     memory_max_mb.as_ref(),
                     memory_reserve_mb.as_ref(),
+                    build_dir.as_ref(),
                 ) {
                     Ok(_) => self.broadcast(self.resources.state_event()),
                     Err(message) => conn.send(json!({"type": "error", "message": message})),
@@ -1952,6 +1937,89 @@ fn too_large_answer(headers: &HeaderMap) -> axum::response::Response {
     )
 }
 
+/// How long one HTTP request waits for the frames its command writes.
+#[derive(Clone, Copy)]
+enum AnswerWindow {
+    /// A long action (a Start's preflight, a run's turn) answers its first
+    /// frames before it finishes. The request returns those frames and the
+    /// page polls the resource for the rest; the handler keeps running. A
+    /// handler that has not answered yet gets `hard`, so a busy dashboard
+    /// cannot truncate its first refusal, and `quiet` bounds the wait after
+    /// its last frame.
+    FirstFrames {
+        hard: std::time::Duration,
+        quiet: std::time::Duration,
+    },
+    /// The command's own answer: the request waits for the handler, however
+    /// long a starved host takes to run it, and drains every frame it wrote.
+    Completion,
+}
+
+/// A long action's first frames.
+const FIRST_FRAME_WINDOW: AnswerWindow = AnswerWindow::FirstFrames {
+    hard: std::time::Duration::from_secs(10),
+    quiet: std::time::Duration::from_millis(250),
+};
+
+fn push_frame(frames: &mut Vec<Value>, text: &str) {
+    if let Ok(frame) = serde_json::from_str::<Value>(text) {
+        frames.push(frame);
+    }
+}
+
+/// Collects the frames one command wrote.
+///
+/// A `FirstFrames` window returns what the handler had answered by its bounds
+/// and leaves the handler running. `Completion` drains the handler's own
+/// answer, so a creation that names the resource it created still names it
+/// when a starved host runs no task before the first-frame window expires.
+async fn collect_answer(
+    mut task: tokio::task::JoinHandle<()>,
+    mut incoming: tokio::sync::mpsc::UnboundedReceiver<String>,
+    window: AnswerWindow,
+) -> Vec<Value> {
+    let mut frames = Vec::new();
+    match window {
+        AnswerWindow::Completion => loop {
+            tokio::select! {
+                _ = &mut task => break,
+                received = incoming.recv() => match received {
+                    Some(text) => push_frame(&mut frames, &text),
+                    None => break,
+                },
+            }
+        },
+        AnswerWindow::FirstFrames { hard, quiet } => {
+            let hard = tokio::time::Instant::now() + hard;
+            let mut quiet_at: Option<tokio::time::Instant> = None;
+            loop {
+                let limit = quiet_at.map(|quiet_at| quiet_at.min(hard)).unwrap_or(hard);
+                let remaining = limit.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                tokio::select! {
+                    _ = &mut task => break,
+                    received = incoming.recv() => match received {
+                        Some(text) => {
+                            push_frame(&mut frames, &text);
+                            quiet_at = Some(tokio::time::Instant::now() + quiet);
+                        }
+                        None => break,
+                    },
+                    _ = tokio::time::sleep(remaining) => break,
+                }
+            }
+        }
+    }
+    // A handler that finished within the window still answers every frame it
+    // wrote, including one queued as the window closed.
+    while let Ok(text) = incoming.try_recv() {
+        push_frame(&mut frames, &text);
+    }
+    frames
+}
+
 /// The reporting-disabled answer both mutating endpoints share.
 struct Responses;
 
@@ -1976,6 +2044,51 @@ pub async fn graceful_shutdown(app: &Arc<App>) {
     crate::detached_run::terminate_recorded_children(&children, 5_000).await;
     crate::supervision::terminate_harness_descendants(std::process::id(), 5_000).await;
     app.shared.flush_state();
+}
+
+#[cfg(test)]
+mod answer_window_tests {
+    use super::{collect_answer, AnswerWindow};
+    use std::time::Duration;
+
+    fn frame(agent: &str) -> String {
+        format!(r#"{{"type":"agentState","agent":{{"id":"{agent}"}}}}"#)
+    }
+
+    /// A window that expires before the handler writes answers nothing. That
+    /// truncation is what a starved host produces, and it is why a creation
+    /// that names the resource it created never answers a window.
+    #[tokio::test]
+    async fn a_first_frame_window_answers_nothing_before_the_handler_writes() {
+        let (outbox, incoming) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let _ = outbox.send(frame("dead-code"));
+        });
+        let window = AnswerWindow::FirstFrames {
+            hard: Duration::from_millis(20),
+            quiet: Duration::from_millis(5),
+        };
+        assert!(
+            collect_answer(task, incoming, window).await.is_empty(),
+            "a first-frame window answers only the frames already written"
+        );
+    }
+
+    /// A creation answers the command's own frames, however late a starved
+    /// host runs the handler: the run its answer reports is never lost to the
+    /// first-frame window.
+    #[tokio::test]
+    async fn a_completion_answers_the_frame_the_handler_writes_late() {
+        let (outbox, incoming) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let _ = outbox.send(frame("dead-code"));
+        });
+        let frames = collect_answer(task, incoming, AnswerWindow::Completion).await;
+        assert_eq!(frames.len(), 1, "the handler's own answer is drained");
+        assert_eq!(frames[0]["agent"]["id"], "dead-code");
+    }
 }
 
 #[cfg(test)]

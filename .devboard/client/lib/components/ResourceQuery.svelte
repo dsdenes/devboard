@@ -4,13 +4,15 @@
   import { applyFrames } from "../frames";
   import type { PlannedQuery } from "../poll-plan";
   import { queryKeyFor } from "../query-keys";
+  import type { ReadGate } from "../read-gate";
   import { readResource, TransportError } from "../rest-transport";
 
   interface Props {
     resource: PlannedQuery;
+    pageReads: ReadGate;
   }
 
-  let { resource }: Props = $props();
+  let { resource, pageReads }: Props = $props();
 
   /**
    * One mounted resource is one query. The plan states the key, the enabled
@@ -23,7 +25,15 @@
       queryKey: key ?? ["unplanned", resource.command.type],
       queryFn: async () => {
         try {
-          const frames = await readResource(resource.command);
+          // Every read the page issues for itself holds one of three origin
+          // connections while it runs; the other three stay free for an
+          // operator command and the bundle. Without the gate, the whole plan
+          // mounted at once holds all six and an operator command queues behind
+          // the page's own refreshes. A one-shot document a surface shows as it
+          // opens queues ahead of those refreshes.
+          const frames = await pageReads.run(() => readResource(resource.command), {
+            priority: resource.interval === 0,
+          });
           applyFrames(frames);
           connection.noticeTransportAnswer();
           return frames;

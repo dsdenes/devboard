@@ -1014,7 +1014,10 @@ struct StartFacts {
     starting: bool,
     /// The family's operator asked it to stop, so the answer says so.
     stopping: bool,
-    /// The run identity the spawn named, or `None` while nothing spawned.
+    /// The run identity this Start is creating. The preview names the worker
+    /// of the running version before the fork, so a creation's `Location` is
+    /// known from the first frame; a spawn that fails clears it on the settled
+    /// answer.
     run_id: Option<String>,
     /// The refusal or fault this command raised, if any.
     notice: Option<String>,
@@ -5611,7 +5614,7 @@ impl RepoFamily {
                 stopping: mutable.stop_requested,
                 run_id: started_run_id(
                     self.descriptor.id,
-                    mutable.starting,
+                    mutable.starting || mutable.preview_starting,
                     self.running_version.as_deref(),
                 ),
                 notice: mutable.notice.clone(),
@@ -8170,7 +8173,7 @@ impl WatchdogFamily {
                 stopping: mutable.stop_requested,
                 run_id: started_run_id(
                     self.descriptor.id,
-                    mutable.starting,
+                    mutable.starting || mutable.preview_starting,
                     self.running_version.as_deref(),
                 ),
                 notice: mutable.notice.clone(),
@@ -9514,7 +9517,7 @@ impl McpFamily {
                 stopping: mutable.stop_requested,
                 run_id: started_run_id(
                     self.descriptor.id,
-                    mutable.starting,
+                    mutable.starting || mutable.preview_starting,
                     self.running_version.as_deref(),
                 ),
                 notice: mutable.notice.clone(),
@@ -10648,7 +10651,7 @@ impl ReleaseFamily {
                 stopping: mutable.stop_requested,
                 run_id: started_run_id(
                     self.descriptor.id,
-                    mutable.starting,
+                    mutable.starting || mutable.preview_starting,
                     self.running_version.as_deref(),
                 ),
                 notice: mutable.notice.clone(),
@@ -11495,7 +11498,7 @@ impl DeployFamily {
                 stopping: mutable.stop_requested,
                 run_id: started_run_id(
                     self.descriptor.id,
-                    mutable.starting,
+                    mutable.starting || mutable.preview_starting,
                     self.running_version.as_deref(),
                 ),
                 notice: mutable.notice.clone(),

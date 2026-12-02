@@ -882,7 +882,7 @@ pub fn handles(command: &Command) -> bool {
     matches!(
         command,
         Command::GetFlow
-            | Command::CreateFlowGoal
+            | Command::CreateFlowGoal { .. }
             | Command::CancelFlowGoal
             | Command::RetryFlowGoal
             | Command::StartFlowImplementation
@@ -916,7 +916,7 @@ pub async fn handle(app: &Arc<App>, _conn: &Conn, command: &Command) -> bool {
             replay(app, _conn);
             return true;
         }
-        Command::CreateFlowGoal => mode.create_goal().await,
+        Command::CreateFlowGoal { text } => mode.create_goal(text.clone()).await,
         Command::CancelFlowGoal => mode.cancel_goal(),
         Command::RetryFlowGoal => mode.retry_goal_resume(),
         Command::StartFlowImplementation => mode.start_implementation().await,
@@ -1944,7 +1944,7 @@ impl FlowMode {
 
     // ----------------------------------------------------------- commands
 
-    async fn create_goal(self: &Arc<Self>) {
+    async fn create_goal(self: &Arc<Self>, brief: Option<Value>) {
         if self.refuse_checkout_blocked("start") {
             return;
         }
@@ -1988,6 +1988,31 @@ impl FlowMode {
             self.new_session();
             if self.lock().session.is_none() {
                 return;
+            }
+        }
+
+        // The operator's own words seed the interview: the peer reads this
+        // file before it asks anything. A start with no brief removes the
+        // previous one, so a later session never inherits stale context.
+        let brief = brief
+            .as_ref()
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty());
+        if let Some(directory) = self.session_dir() {
+            let path = directory.join("brief.md");
+            match brief {
+                Some(text) => {
+                    if let Err(error) = write_text(&path, text) {
+                        self.error(&format!(
+                            "The Flow goal brief could not be written: {error}"
+                        ));
+                        return;
+                    }
+                }
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                }
             }
         }
 
