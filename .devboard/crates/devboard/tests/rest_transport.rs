@@ -1733,6 +1733,28 @@ async fn one_idempotency_key_starts_one_agent() {
     let first_body: Value = first.json().await.expect("a JSON body");
     let second_body: Value = second.json().await.expect("a JSON body");
     assert_eq!(first_body, second_body, "a replay answers the same body");
+    // A Start publishes its preview before it forks, and the transport returns
+    // that first frame when the command outlives its capture window. The
+    // preview must name the run the creation reports, or a slow host drops the
+    // Location exactly when the settled frame never reaches the answer.
+    let preview_run = first_body["frames"]
+        .as_array()
+        .and_then(|frames| {
+            frames
+                .iter()
+                .find(|frame| frame.get("type").and_then(Value::as_str) == Some("agentState"))
+        })
+        .and_then(|frame| frame["agent"]["runId"].as_str())
+        .map(str::to_string);
+    assert!(
+        preview_run.is_some(),
+        "a Start's first frame names the run it creates: {first_body}"
+    );
+    assert_eq!(
+        first_location,
+        preview_run.map(|run| format!("{}/agent-runs/{run}", instance.base)),
+        "a creation names the run its answer reports"
+    );
     // The Start answers its first frame before it spawns, so wait for the one
     // spawn it owns and give a second dispatch the same window to appear.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
