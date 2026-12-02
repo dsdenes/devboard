@@ -23,12 +23,15 @@ narrow it.
   Commit version for exactly that target.
 - The target is pinned. Commits that land on `main` after the gate are not part of this release:
   they wait for the next tick, which re-gates at then-current `main`.
-- Release through the harness publish path only. From the repository root run `devboard publish
-  --repo . --target <target> --wait-timeout 1800`; in a source checkout where the binary is not on
-  `PATH`, run `cargo run --manifest-path .devboard/Cargo.toml -p devboard -- publish --repo .
-  --target <target> --wait-timeout 1800`. The `--repo .` names the checkout root, not the harness
-  directory. Take `<target>` from `request.json`; publish also reads that request, so a target or
-  version that disagrees with it fails before anything is tagged.
+- Release through the harness publish path only. From the repository root run `cargo run
+  --manifest-path .devboard/Cargo.toml -p devboard -- publish --repo . --target <target>
+  --wait-timeout 1800`, which builds the checkout's current source. Never execute a prebuilt
+  harness: not `.devboard/target/release/devboard`, not `.devboard/target/debug/devboard`, and not
+  a `devboard` on `PATH`. A binary an older revision built drives the suite with stale rules and
+  its own target directory, which hands the pinned tree a test binary another checkout compiled.
+  The `--repo .` names the checkout root, not the harness directory. Take `<target>` from
+  `request.json`; publish also reads that request, so a target or version that disagrees with it
+  fails before anything is tagged.
 - Never fetch `main` by hand and never re-derive it. `devboard publish` fetches the canonical
   `main` and its tags once, checks out the pinned target in its own worktree, and derives the
   version from that target's range. Do not run `git fetch`, do not fast-forward the checkout, and
