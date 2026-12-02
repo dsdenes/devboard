@@ -1802,8 +1802,12 @@ kbd {
   min-height: 0;
 }
 
+/* The saved goal is the page's primary document: it gets a tall reading
+   viewport that fills most of the page height but stops at a comfortable
+   bound, so a long goal scrolls inside the panel instead of stretching the
+   page. The onboarding and live-interview states keep their compact height. */
 .flow-goal-page .flow-goal-editor {
-  min-height: 160px;
+  height: clamp(320px, 62dvh, 720px);
 }
 
 .flow-goal-panel {

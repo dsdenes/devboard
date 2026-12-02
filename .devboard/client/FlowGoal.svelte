@@ -29,7 +29,7 @@
   >
     <div class="panel__header flow-goal__header">
       <div class="flow-goal__identity">
-        <h2 class="panel__title flow-goal__title">Flow goal</h2>
+        <h2 class="panel__title flow-goal__title">Goal</h2>
         <span
           class="badge flow-goal__state"
           data-state={goalHeaderState.state}

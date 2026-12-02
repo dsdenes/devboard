@@ -897,7 +897,7 @@ test("Flow mode lists the Decision board with its decisions beside the goal and 
     "Implementation",
     "Decision board",
     "The decision concept",
-    "Flow goal",
+    "Goal",
     "History",
   ]);
 
@@ -939,7 +939,7 @@ test("Flow keeps the pull request off the sidebar", async () => {
   const labels = [
     ...document.querySelectorAll('.sidebar-group[aria-label="Flow surfaces"] .sidebar-item__label'),
   ].map((entry) => entry.textContent?.trim());
-  expect(labels).toEqual(["Implementation", "Decision board", "Flow goal", "History"]);
+  expect(labels).toEqual(["Implementation", "Decision board", "Goal", "History"]);
 });
 
 test("each background-agent entry follows its own lifecycle and no Discover run", async () => {

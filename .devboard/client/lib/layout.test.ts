@@ -312,7 +312,7 @@ test("a saved flow-goal tab restores the separate goal page", () => {
   const store = new LayoutStore();
 
   expect(store.tabs.flow).toEqual([
-    { id: "flow-goal", kind: "flow-goal", resourceId: "flow-goal", title: "Flow goal" },
+    { id: "flow-goal", kind: "flow-goal", resourceId: "flow-goal", title: "Goal" },
   ]);
   expect(store.activeTab.flow).toBe("flow-goal");
 });

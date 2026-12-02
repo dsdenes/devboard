@@ -39,7 +39,7 @@ export const FLOW_GOAL_TAB: WorkspaceTab = {
   id: "flow-goal",
   kind: "flow-goal",
   resourceId: "flow-goal",
-  title: "Flow goal",
+  title: "Goal",
 };
 
 export const THEME_KEY = "devboard.theme";

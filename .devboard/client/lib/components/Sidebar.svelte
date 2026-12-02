@@ -538,9 +538,9 @@
           class="sidebar-item"
           aria-current={isActive("flow-goal")}
           data-command="open.flow.flow-goal"
-          onclick={() => open("flow", "flow-goal", "flow-goal", "flow-goal", "Flow goal")}
+          onclick={() => open("flow", "flow-goal", "flow-goal", "flow-goal", "Goal")}
         >
-          <span class="sidebar-item__label">Flow goal</span>
+          <span class="sidebar-item__label">Goal</span>
         </Button>
         <Button
           bare
