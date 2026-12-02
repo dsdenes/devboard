@@ -2076,10 +2076,18 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     );
     // Each `--help` mention rejects the bash forms as arguments; the prompt
     // never renders a shell flag or a `--help` probe for those names.
-    assert_eq!(served.matches("--help").count(), 4, "{served}");
+    assert_eq!(served.matches("--help").count(), 5, "{served}");
     assert!(
         served.contains(
             "`--help`, `--state`,\n  `--limit`, `2>&1`, `| head`, and `| jq` are never valid on it"
+        ),
+        "{served}"
+    );
+    // The generic rule names every rejected shell form for every Devboard MCP
+    // tool and fixes a cancelled permission request through the binding.
+    assert!(
+        served.contains(
+            "`--help`, `--state`, `--limit`, `2>&1`, `| head`, and `| jq` are never valid on any\n  Devboard MCP tool. A cancelled permission request is an invocation-path error, not a\n  tool failure: fix the path by calling that tool's binding and issue the call once."
         ),
         "{served}"
     );
