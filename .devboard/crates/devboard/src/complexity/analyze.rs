@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 use super::measure::{
     halstead_volume, maintainability_index, measure_source, round, FunctionMeasure, Language,
 };
+use crate::agent_sessions::iso_instant;
 
 /// The snapshot schema this build writes and reads.
 pub const COMPLEXITY_VERSION: u32 = 1;
@@ -292,7 +293,7 @@ pub fn build_complexity_snapshot(root: &Path, now: OffsetDateTime) -> Complexity
     ComplexitySnapshot {
         version: COMPLEXITY_VERSION,
         date: utc_date(now),
-        recorded_at: super::snapshots::iso_instant(now),
+        recorded_at: iso_instant(now),
         project: analysis.project,
         files: analysis.files,
         functions: analysis.functions,

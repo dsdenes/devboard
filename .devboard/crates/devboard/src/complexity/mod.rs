@@ -21,8 +21,8 @@ pub use measure::{
     FunctionMeasure, HalsteadCounts, Language, Token, TokenKind,
 };
 pub use snapshots::{
-    complexity_clock, complexity_clock_from_env, harness_root, iso_instant, Analyze, Clock,
-    ComplexityOptions, ComplexitySnapshots, ReportError, COMPLEXITY_CHECK_INTERVAL_MS,
+    complexity_clock, complexity_clock_from_env, harness_root, Analyze, Clock, ComplexityOptions,
+    ComplexitySnapshots, ReportError, COMPLEXITY_CHECK_INTERVAL_MS,
 };
 pub use store::{
     complexity_directory, complexity_root, parse_snapshot, read_snapshots, snapshot_file,

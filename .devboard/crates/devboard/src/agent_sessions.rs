@@ -52,6 +52,11 @@ pub fn iso_from_millis(millis: i64) -> String {
     }
 }
 
+/// The ISO 8601 text one instant carries, with milliseconds.
+pub fn iso_instant(instant: OffsetDateTime) -> String {
+    iso_from_millis(to_millis(instant))
+}
+
 /// The parsed instant in epoch milliseconds, or `None` when unusable.
 pub fn parse_session_instant(value: &Value) -> Option<i64> {
     let text = value.as_str()?;

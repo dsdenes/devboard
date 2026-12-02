@@ -1151,7 +1151,7 @@ fn the_pinned_clock_fixes_the_day_and_an_unusable_value_falls_back() {
     );
     let pinned = complexity_clock_from_env(&env)();
     assert_eq!(
-        devboard::complexity::iso_instant(pinned),
+        devboard::agent_sessions::iso_instant(pinned),
         "2026-11-01T06:00:00.000Z"
     );
 

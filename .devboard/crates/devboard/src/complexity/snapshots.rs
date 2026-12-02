@@ -13,8 +13,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use time::format_description::FormatItem;
-use time::macros::format_description;
 use time::OffsetDateTime;
 
 use super::analyze::{build_complexity_snapshot, utc_date, ComplexitySnapshot};
@@ -39,16 +37,6 @@ pub type Analyze = Arc<dyn Fn(OffsetDateTime) -> Result<ComplexitySnapshot, Stri
 /// Where a failed measurement or write is reported.
 pub type ReportError = Arc<dyn Fn(String) + Send + Sync>;
 
-const ISO_FORMAT: &[FormatItem<'static>] =
-    format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
-
-/// The ISO 8601 text one instant carries, with milliseconds.
-pub fn iso_instant(instant: OffsetDateTime) -> String {
-    instant
-        .format(ISO_FORMAT)
-        .unwrap_or_else(|_| "1970-01-01T00:00:00.000Z".to_string())
-}
-
 /// The working files the analyzer measures: the harness source tree of the
 /// served repository when it ships one, otherwise the running harness package.
 pub fn harness_root(repo_dir: &std::path::Path) -> PathBuf {
@@ -65,64 +53,6 @@ pub fn harness_root(repo_dir: &std::path::Path) -> PathBuf {
     crate::version::running_harness_dir()
 }
 
-/// Parses one ISO 8601 instant (`2026-11-01T09:00:00.000Z`), or `None`.
-fn parse_instant(text: &str) -> Option<OffsetDateTime> {
-    let bytes = text.as_bytes();
-    if bytes.len() < 20
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || bytes[10] != b'T'
-        || bytes[13] != b':'
-        || bytes[16] != b':'
-    {
-        return None;
-    }
-    let number = |range: std::ops::Range<usize>| -> Option<i64> {
-        std::str::from_utf8(&bytes[range]).ok()?.parse().ok()
-    };
-    let year = number(0..4)? as i32;
-    let month = number(5..7)?;
-    let day = number(8..10)?;
-    let hour = number(11..13)?;
-    let minute = number(14..16)?;
-    let second = number(17..19)?;
-    let (millis, rest) = if bytes.get(19) == Some(&b'.') {
-        let mut digits = String::new();
-        let mut index = 20;
-        while index < bytes.len() && bytes[index].is_ascii_digit() {
-            digits.push(bytes[index] as char);
-            index += 1;
-        }
-        if digits.is_empty() {
-            return None;
-        }
-        while digits.len() < 3 {
-            digits.push('0');
-        }
-        (digits[..3].parse::<i64>().ok()?, index)
-    } else {
-        (0, 19)
-    };
-    if rest + 1 != bytes.len() || bytes.get(rest) != Some(&b'Z') {
-        return None;
-    }
-    let days = days_from_civil(year, month, day);
-    let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
-    OffsetDateTime::from_unix_timestamp(seconds)
-        .ok()
-        .map(|instant| instant + time::Duration::milliseconds(millis))
-}
-
-/// Days since 1970-01-01 for a proleptic Gregorian date.
-fn days_from_civil(year: i32, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year } as i64;
-    let era = if year >= 0 { year } else { year - 399 } / 400;
-    let year_of_era = year - era * 400;
-    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
 /// The clock a pinned instant produces; an unset or unparseable value leaves
 /// the real clock in place, so a bad variable never stops a dashboard.
 fn clock_from_value(raw: Option<String>) -> Clock {
@@ -130,7 +60,10 @@ fn clock_from_value(raw: Option<String>) -> Clock {
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .and_then(parse_instant);
+        .and_then(crate::agent_sessions::parse_instant_text)
+        .and_then(|millis| {
+            OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000).ok()
+        });
     match fixed {
         Some(instant) => Arc::new(move || instant),
         None => Arc::new(OffsetDateTime::now_utc),
@@ -312,7 +245,7 @@ impl ComplexitySnapshots {
             }
         };
         snapshot.date = date.clone();
-        snapshot.recorded_at = iso_instant(now);
+        snapshot.recorded_at = crate::agent_sessions::iso_instant(now);
         if let Err(error) = write_snapshot(&self.directory, &snapshot).await {
             (self.report_error)(format!(
                 "complexity: writing {date}/snapshot failed: {error}"
