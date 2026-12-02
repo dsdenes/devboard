@@ -1,11 +1,16 @@
 //! The push-triggered Deploy on main family.
 //!
-//! No cadence and no timer: the served checkout's `main` is the trigger. One
-//! worker owns the root's deploy lock, watches the branch, and starts at most
-//! one run at a time. Two advances while a run is live coalesce into one
-//! pending run at the newest tip. A run fast-forwards `.worktree/deploy-main`
-//! to the triggering commit and hands one `omp acp` peer the host project's
-//! `AGENTS.md` deploy instructions, executed from that worktree.
+//! No cadence and no timer: the served checkout's `main`, or the durable
+//! integrated tip a landing recorded, is the trigger. A dirty integration
+//! checkout that keeps uncommitted work never moves `main` when a landing
+//! publishes, so the record is the only evidence of that advance; it survives
+//! a worker and dashboard restart, and the recorded commit is deployed like a
+//! ref advance. One worker owns the root's deploy lock, watches both, and
+//! starts at most one run at a time. Two advances while a run is live coalesce
+//! into one pending run at the newest tip. A run fast-forwards
+//! `.worktree/deploy-main` to the triggering commit and hands one `omp acp`
+//! peer the host project's `AGENTS.md` deploy instructions, executed from that
+//! worktree.
 //!
 //! The served checkout is never edited: the worker only adds `/.worktree/` to
 //! its `.git/info/exclude`, moves no ref, and never touches the dashboard.
@@ -16,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -34,8 +39,8 @@ pub const RUN_VERSION: i64 = 1;
 pub const WORKER_VERSION: i64 = 1;
 pub const RUN_HISTORY_LIMIT: usize = 20;
 pub const ACTIVITY_MAX_ENTRIES: usize = 200;
-/// How often the worker reads its control directory while it waits for a ref
-/// change. This starts nothing: the ref event is the only trigger.
+/// How often the worker reads its control directory while it waits for a
+/// change. This starts nothing: a ref or record change is the only trigger.
 pub const CONTROL_POLL_MS: u64 = 250;
 const RUNS_DIRECTORY: &str = "runs";
 const WORKERS_DIRECTORY: &str = "workers";
@@ -212,6 +217,53 @@ fn is_ancestor(worktree: &Path, ancestor: &str, descendant: &str) -> bool {
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
+}
+
+/// The commit the served checkout should deploy.
+///
+/// The candidates are the local `refs/heads/main`, the durable integrated tip a
+/// landing recorded, and `last` — the newest commit a run was started for, or an
+/// earlier start's baseline. The one that contains every other candidate wins,
+/// so a dirty landing whose `main` never moved still names the advance, and a
+/// late write of an older tip never moves the deploy backwards. When the
+/// candidates diverge, the recorded tip is the replacement and wins.
+pub fn tip_commit(repo_dir: &Path, state_dir: &Path, last: Option<&str>) -> Option<String> {
+    let valid = |commit: &str| {
+        git(
+            repo_dir,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{commit}^{{commit}}"),
+            ],
+        )
+        .is_ok()
+    };
+    let main = main_commit(repo_dir);
+    let recorded = crate::integrated_tip::read(state_dir, repo_dir)
+        .map(|tip| tip.commit)
+        .filter(|commit| valid(commit));
+    let last = last.filter(|commit| valid(commit)).map(str::to_string);
+    let mut candidates: Vec<String> = Vec::new();
+    for candidate in [main.clone(), recorded.clone(), last].into_iter().flatten() {
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    let newest = candidates
+        .iter()
+        .find(|candidate| {
+            candidates.iter().all(|other| {
+                other.as_str() == candidate.as_str()
+                    || is_ancestor(repo_dir, other.as_str(), candidate.as_str())
+            })
+        })
+        .cloned();
+    newest.or(recorded).or(main)
 }
 
 /// Fast-forwards the deploy worktree to `commit`, creating it when absent.
@@ -1010,8 +1062,8 @@ fn default_issue_runner(repo_dir: PathBuf, environment: HashMap<String, String>)
 /* The ref watcher                                                           */
 /* ------------------------------------------------------------------------ */
 
-/// Waits for the served checkout's `main` to move. The event is what starts a
-/// run; there is no timer and no fetch.
+/// Waits for the served checkout's `main`, or the durable integrated tip, to
+/// move. The event is what starts a run; there is no timer and no fetch.
 #[cfg(target_os = "linux")]
 struct RefWatcher {
     fd: tokio::io::unix::AsyncFd<std::os::fd::OwnedFd>,
@@ -1019,7 +1071,7 @@ struct RefWatcher {
 
 #[cfg(target_os = "linux")]
 impl RefWatcher {
-    fn new(repo_dir: &Path) -> Option<Self> {
+    fn new(repo_dir: &Path, state_dir: &Path) -> Option<Self> {
         use std::os::fd::FromRawFd as _;
         let directory = git_dir(repo_dir)?;
         let common = common_git_dir(repo_dir).unwrap_or_else(|| directory.clone());
@@ -1036,11 +1088,16 @@ impl RefWatcher {
             | libc::IN_CLOSE_WRITE
             | libc::IN_DELETE_SELF
             | libc::IN_MOVE_SELF;
+        // The landing record is renamed into place, so the directory itself is
+        // the watched path: the rename replaces the file's inode.
+        let record_directory = crate::integrated_tip::record_dir(state_dir);
+        let _ = std::fs::create_dir_all(&record_directory);
         let mut watched = vec![directory.clone(), common.clone()];
         watched.push(common.join("refs/heads"));
         watched.push(common.join("logs/refs/heads"));
         watched.push(common.join("packed-refs"));
         watched.push(common.join("HEAD"));
+        watched.push(record_directory);
         for path in watched {
             if !path.exists() {
                 continue;
@@ -1097,7 +1154,7 @@ struct RefWatcher;
 
 #[cfg(not(target_os = "linux"))]
 impl RefWatcher {
-    fn new(_repo_dir: &Path) -> Option<Self> {
+    fn new(_repo_dir: &Path, _state_dir: &Path) -> Option<Self> {
         Some(Self)
     }
 
@@ -1161,6 +1218,9 @@ struct Inner {
     pending_force: bool,
     /// The newest tip a run was started for, or the start baseline.
     last_commit: Option<String>,
+    /// The durable record's `(modified, len)` when it was last read, so a
+    /// control tick reads nothing that did not change.
+    tip_stamp: Option<(SystemTime, u64)>,
     notice: Option<String>,
 }
 
@@ -1177,6 +1237,7 @@ impl Inner {
             pending_commit: None,
             pending_force: false,
             last_commit: None,
+            tip_stamp: None,
             notice: None,
         }
     }
@@ -1320,8 +1381,9 @@ impl DeployWorker {
     }
 
     /// Takes this version's worker lock; false means another live worker owns
-    /// it. The tip that exists now is the baseline: starting the family never
-    /// deploys a commit that was already there.
+    /// it. The tip that exists now is the baseline — unless a landing recorded
+    /// an integrated tip no run has handled, which is the advance this start
+    /// must deploy even when a dirty checkout never moved `main`.
     pub fn begin(&self) -> bool {
         let mut inner = lock_unpoisoned(&self.inner);
         let now = (self.clock)();
@@ -1333,7 +1395,12 @@ impl DeployWorker {
         // A run a previous worker left `running` is settled here and its commit
         // queued below, so an abnormal exit cancels no advance of `main`.
         let interrupted = settle_interrupted_runs(&mut inner.shared, now);
-        inner.last_commit = main_commit(&self.repo_dir);
+        let last = inner.shared.last_commit.clone();
+        let tip = tip_commit(&self.repo_dir, &self.state_dir, last.as_deref());
+        inner.last_commit = tip.clone();
+        // The stamp starts empty so the first control tick re-reads a record
+        // that landed between this read and the watcher arming.
+        inner.tip_stamp = None;
         let acquisition = acquire_lock(
             &versioned_lock_path(&self.directory, self.harness_version.as_deref()),
             &self.lock_details(),
@@ -1350,9 +1417,32 @@ impl DeployWorker {
             }
         };
         inner.lock = Some(lock);
-        if let Some(commit) =
+        // A recorded landing no run has handled is this start's advance: the
+        // dirty integration checkout moved no ref, so the record is the only
+        // evidence of it. It wins over an interrupted older commit, because
+        // deploying the newest tip fast-forwards over that one.
+        let recorded = crate::integrated_tip::read(&self.state_dir, &self.repo_dir)
+            .filter(|record| tip.as_deref() == Some(record.commit.as_str()))
+            .filter(|record| {
+                !inner
+                    .shared
+                    .runs
+                    .iter()
+                    .any(|run| run.commit == record.commit)
+            });
+        let queued = if let Some(record) = recorded {
+            append_activity(
+                &mut inner.shared.activity,
+                &format!(
+                    "deploy pending: recorded integrated tip {} waits for a run",
+                    short_commit(&record.commit)
+                ),
+            );
+            Some(record.commit)
+        } else {
             interrupted.and_then(|commit| retry_after_interruption(&self.repo_dir, &commit))
-        {
+        };
+        if let Some(commit) = queued {
             inner.pending_commit = Some(commit);
             inner.pending_force = true;
         }
@@ -1390,7 +1480,7 @@ impl DeployWorker {
             return 0;
         }
         self.consume();
-        let watcher = RefWatcher::new(&self.repo_dir);
+        let watcher = RefWatcher::new(&self.repo_dir, &self.state_dir);
         let mut control = tokio::time::interval(Duration::from_millis(self.control_poll_ms));
         control.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         control.tick().await;
@@ -1413,6 +1503,7 @@ impl DeployWorker {
                             _ = &mut change => break,
                             _ = control.tick() => {
                                 self.consume();
+                                self.observe_recorded_tip();
                                 if lock_unpoisoned(&self.inner).pending_commit.is_some() {
                                     break;
                                 }
@@ -1449,7 +1540,8 @@ impl DeployWorker {
     /// its last run failed or was stopped. The baseline tip that a Start
     /// observed is never queued by an untouched family.
     pub fn check_now(&self) {
-        let Some(tip) = main_commit(&self.repo_dir) else {
+        let last = lock_unpoisoned(&self.inner).last_commit.clone();
+        let Some(tip) = tip_commit(&self.repo_dir, &self.state_dir, last.as_deref()) else {
             return;
         };
         let mut inner = lock_unpoisoned(&self.inner);
@@ -1479,9 +1571,11 @@ impl DeployWorker {
         inner.draining && inner.active_run.is_none()
     }
 
-    /// Records an advance of `main` that a run has not handled yet.
+    /// Records an advance of the served checkout — `main` or a landing's
+    /// recorded integrated tip — that a run has not handled yet.
     fn observe_tip(&self) {
-        let Some(tip) = main_commit(&self.repo_dir) else {
+        let last = lock_unpoisoned(&self.inner).last_commit.clone();
+        let Some(tip) = tip_commit(&self.repo_dir, &self.state_dir, last.as_deref()) else {
             return;
         };
         let mut inner = lock_unpoisoned(&self.inner);
@@ -1494,6 +1588,27 @@ impl DeployWorker {
         inner.pending_commit = Some(tip);
         inner.pending_force = false;
         self.publish_worker(&mut inner);
+    }
+
+    /// Samples the durable record on a control tick.
+    ///
+    /// The record lives in the state directory, not in a git ref, so writing it
+    /// wakes the directory watcher rather than the ref one. This is the
+    /// fallback for a watcher that could not arm: an unchanged file costs one
+    /// `stat`, and a changed one is evaluated like any other advance.
+    fn observe_recorded_tip(&self) {
+        let stamp = crate::sampling::stamp(&crate::integrated_tip::record_path(
+            &self.state_dir,
+            &self.repo_dir,
+        ));
+        {
+            let mut inner = lock_unpoisoned(&self.inner);
+            if inner.tip_stamp == stamp {
+                return;
+            }
+            inner.tip_stamp = stamp;
+        }
+        self.observe_tip();
     }
 
     /// Starts the one pending run, if any. True when a run was started.

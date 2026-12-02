@@ -226,21 +226,20 @@ async fn resolve_checkout(start: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
-/// The path a `git status --porcelain` line names.
-fn porcelain_path(line: &str) -> Option<String> {
-    let path = line.get(3..)?.trim();
-    let path = path.rsplit(" -> ").next().unwrap_or(path);
-    Some(path.trim_matches('"').to_string())
+/// The paths a `git status --porcelain` line names. A rename names both.
+fn porcelain_paths(line: &str) -> Vec<String> {
+    let Some(paths) = line.get(3..) else {
+        return Vec::new();
+    };
+    paths
+        .split(" -> ")
+        .map(|path| path.trim().trim_matches('"').to_string())
+        .filter(|path| !path.is_empty())
+        .collect()
 }
 
-/// Refuses a checkout with an unfinished operation, or local work the landing
-/// would overwrite.
-///
-/// Untracked paths are left alone: the harness writes its own scratch files
-/// under `.devboard/`, and a landing never eats another worker's work. An
-/// uncommitted path the branch does not touch is preserved by the
-/// fast-forward, so only an overlapping path is a refusal.
-async fn guard_clean(checkout: &Checkout, branch_ref: &str) -> Result<()> {
+/// Refuses a checkout with an unfinished operation, before anything moves.
+async fn guard_operations(checkout: &Checkout) -> Result<()> {
     for (name, label) in [
         ("MERGE_HEAD", "merge"),
         ("CHERRY_PICK_HEAD", "cherry-pick"),
@@ -255,11 +254,39 @@ async fn guard_clean(checkout: &Checkout, branch_ref: &str) -> Result<()> {
             );
         }
     }
-    let status = local(
-        &checkout.root,
-        &["status", "--porcelain", "--untracked-files=no"],
+    Ok(())
+}
+
+/// One `git diff --name-only` list of paths, normalized like a status path.
+async fn touched_paths(directory: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+    let listing = must(
+        directory,
+        &["diff", "--name-only", from, to],
+        "could not read the paths the landing touches",
     )
-    .await;
+    .await?;
+    Ok(listing
+        .lines()
+        .map(str::trim)
+        .map(|path| path.trim_matches('"'))
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// Decides whether the landing fast-forwards the checkout, or publishes from
+/// the branch and leaves the checkout untouched.
+///
+/// Uncommitted work in a path the landing would rewrite — staged, unstaged, or
+/// untracked, and changed by the branch or by the upstream it lands onto — is
+/// not a refusal: the fast-forward is deferred, the branch is published on its
+/// own, and every byte of the checkout stays where it is. An uncommitted path
+/// neither side touches is preserved by the ordinary fast-forward.
+///
+/// `true` means the checkout keeps its worktree, index, and `HEAD` exactly as
+/// they are. The caller fetches first, so the upstream paths are current.
+async fn checkout_plan(checkout: &Checkout, branch_ref: &str) -> Result<bool> {
+    let status = local(&checkout.root, &["status", "--porcelain"]).await;
     if status.code != 0 {
         bail!(
             "could not read the status of {}: {}",
@@ -267,35 +294,15 @@ async fn guard_clean(checkout: &Checkout, branch_ref: &str) -> Result<()> {
             failure_line(&status, "git status failed")
         );
     }
-    let changed: Vec<String> = status.stdout.lines().filter_map(porcelain_path).collect();
+    let changed: Vec<String> = status.stdout.lines().flat_map(porcelain_paths).collect();
     if changed.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
-    let landing = must(
-        &checkout.root,
-        &["diff", "--name-only", "HEAD", branch_ref],
-        "could not read the paths the landing touches",
-    )
-    .await?;
-    let touched: Vec<String> = landing
-        .lines()
-        .map(str::trim)
-        .filter(|path| !path.is_empty())
-        .map(str::to_string)
-        .collect();
-    let overlap: Vec<&String> = changed
+    let mut touched = touched_paths(&checkout.root, "HEAD", branch_ref).await?;
+    touched.extend(touched_paths(&checkout.root, "HEAD", &checkout.upstream()).await?);
+    Ok(changed
         .iter()
-        .filter(|path| touched.iter().any(|landed| landed == *path))
-        .collect();
-    if let Some(first) = overlap.first() {
-        bail!(
-            "refusing to land: {} carries uncommitted work in {} that the landing would overwrite, \
-             starting with {first}; commit or remove it first",
-            checkout.root.display(),
-            overlap.len()
-        );
-    }
-    Ok(())
+        .any(|path| touched.iter().any(|landed| landed == path)))
 }
 
 /// Reads the integration checkout's branch and its configured upstream.
@@ -496,8 +503,329 @@ async fn sync_integration(checkout: &Checkout, lock_retries: &mut u32) -> Result
     Ok(true)
 }
 
+/// A private worktree under the checkout's git directory.
+///
+/// A branch with no worktree of its own is rebased here when the integration
+/// checkout must keep its uncommitted work. The path sits inside the git
+/// directory, so no working tree ever lists it and the checkout's
+/// `git status --porcelain` stays what it was. Removal runs on every exit,
+/// including an error.
+struct PrivateWorktree {
+    root: PathBuf,
+    path: Option<PathBuf>,
+}
+
+impl PrivateWorktree {
+    fn new(root: PathBuf) -> Self {
+        Self { root, path: None }
+    }
+
+    async fn create(&mut self, revision: &str) -> Result<PathBuf> {
+        static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        self.remove();
+        let common = PathBuf::from(
+            must(
+                &self.root,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                "could not read the git directory",
+            )
+            .await?,
+        );
+        let serial = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = common.join(format!("devboard-land-{}-{serial}", std::process::id()));
+        let location = path.to_string_lossy().into_owned();
+        let result = local(
+            &self.root,
+            &["worktree", "add", "--detach", &location, revision],
+        )
+        .await;
+        if result.code != 0 {
+            bail!(
+                "could not create a landing worktree at {location}: {}",
+                failure_line(&result, "git worktree add failed")
+            );
+        }
+        self.path = Some(path.clone());
+        Ok(path)
+    }
+
+    fn remove(&mut self) {
+        let Some(path) = self.path.take() else {
+            return;
+        };
+        let _ = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&self.root)
+            .args(["worktree", "remove", "--force"])
+            .arg(&path)
+            .output();
+        if path.exists() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+        let _ = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&self.root)
+            .args(["worktree", "prune"])
+            .output();
+    }
+}
+
+impl Drop for PrivateWorktree {
+    fn drop(&mut self) {
+        self.remove();
+    }
+}
+
+/// The commit a preserved landing publishes, and whether a rebase made it.
+///
+/// The landing is based on the checkout's own commit when that already
+/// contains the upstream, so unpublished local commits still publish; a
+/// checkout that is behind or diverged is based on the fetched upstream,
+/// because rebasing a dirty worktree would touch the work the landing must
+/// preserve. A branch that contains the base publishes its own tip; a branch
+/// the base already contains publishes the base; a diverged branch is rebased
+/// onto the base in its own worktree, or in a private one when it has none.
+async fn preserved_target(
+    checkout: &Checkout,
+    branch: &str,
+    branch_ref: &str,
+    private: &mut PrivateWorktree,
+) -> Result<(String, bool)> {
+    let upstream = checkout.upstream();
+    let base = if is(
+        &checkout.root,
+        &["merge-base", "--is-ancestor", &upstream, "HEAD"],
+    )
+    .await
+    {
+        must(
+            &checkout.root,
+            &["rev-parse", "HEAD"],
+            "could not read the checkout's commit",
+        )
+        .await?
+    } else {
+        must(
+            &checkout.root,
+            &["rev-parse", &upstream],
+            "could not read the integration upstream",
+        )
+        .await?
+    };
+    if is(
+        &checkout.root,
+        &["merge-base", "--is-ancestor", &base, branch_ref],
+    )
+    .await
+    {
+        let commit = must(
+            &checkout.root,
+            &["rev-parse", branch_ref],
+            "could not read the branch's commit",
+        )
+        .await?;
+        return Ok((commit, false));
+    }
+    if is(
+        &checkout.root,
+        &["merge-base", "--is-ancestor", branch_ref, &base],
+    )
+    .await
+    {
+        return Ok((base, false));
+    }
+    if let Some(worktree) = branch_worktree(&checkout.root, branch).await? {
+        let status = local(
+            &worktree,
+            &["status", "--porcelain", "--untracked-files=no"],
+        )
+        .await;
+        if status.code != 0 {
+            bail!(
+                "could not read the status of {}: {}",
+                worktree.display(),
+                failure_line(&status, "git status failed")
+            );
+        }
+        if !status.stdout.trim().is_empty() {
+            bail!(
+                "the branch {branch} has uncommitted changes in {}; commit them before landing",
+                worktree.display()
+            );
+        }
+        rebase_onto(&worktree, &base, &format!("the branch {branch}")).await?;
+        let commit = must(
+            &worktree,
+            &["rev-parse", "HEAD"],
+            "could not read the rebased branch",
+        )
+        .await?;
+        return Ok((commit, true));
+    }
+    let worktree = private.create(branch_ref).await?;
+    rebase_onto(&worktree, &base, &format!("the branch {branch}")).await?;
+    let commit = must(
+        &worktree,
+        &["rev-parse", "HEAD"],
+        "could not read the rebased branch",
+    )
+    .await?;
+    Ok((commit, true))
+}
+
+/// Publishes `branch` from itself and proves the remote tip, leaving the
+/// integration checkout's worktree, index, and `HEAD` exactly as they were.
+async fn land_preserved(
+    checkout: &Checkout,
+    branch: &str,
+    branch_ref: &str,
+) -> Result<(String, bool)> {
+    let mut private = PrivateWorktree::new(checkout.root.clone());
+    let mut rebased = false;
+    let (mut commit, made) = preserved_target(checkout, branch, branch_ref, &mut private).await?;
+    rebased |= made;
+    let mut pushed = false;
+    for attempt in 0..MAX_PUSH_ATTEMPTS {
+        let result = network(
+            &checkout.root,
+            &[
+                "push",
+                &checkout.remote,
+                &format!("{commit}:refs/heads/{}", checkout.remote_branch),
+            ],
+        )
+        .await;
+        if result.code == 0 {
+            pushed = true;
+            break;
+        }
+        let text = format!("{}\n{}", result.stdout, result.stderr);
+        let rejected = text.contains("[rejected]")
+            || text.contains("non-fast-forward")
+            || text.contains("fetch first");
+        if rejected && attempt + 1 < MAX_PUSH_ATTEMPTS {
+            fetch_remote(checkout).await?;
+            let (next, made) = preserved_target(checkout, branch, branch_ref, &mut private).await?;
+            rebased |= made;
+            commit = next;
+            continue;
+        }
+        bail!(
+            "the push to {} was refused: {}",
+            checkout.upstream(),
+            failure_line(&result, "git push failed")
+        );
+    }
+    if !pushed {
+        bail!(
+            "the push to {} was refused through every attempt",
+            checkout.upstream()
+        );
+    }
+    // A branch rebased in a private worktree has not moved yet; name the
+    // published commit on it once the push proved that commit is the line.
+    if rebased && branch_worktree(&checkout.root, branch).await?.is_none() {
+        let _ = local(&checkout.root, &["update-ref", branch_ref, &commit]).await;
+    }
+    Ok((commit, rebased))
+}
+
+/// Reads the remote's tip for the integration branch and proves it is `merged`.
+async fn prove_remote(checkout: &Checkout, merged: &str) -> Result<String> {
+    let remote_tip = network(
+        &checkout.root,
+        &[
+            "ls-remote",
+            &checkout.remote,
+            &format!("refs/heads/{}", checkout.remote_branch),
+        ],
+    )
+    .await;
+    if remote_tip.code != 0 {
+        bail!(
+            "could not read the remote tip of {}: {}",
+            checkout.upstream(),
+            failure_line(&remote_tip, "git ls-remote failed")
+        );
+    }
+    let Some(remote_tip) = remote_tip
+        .stdout
+        .split_whitespace()
+        .next()
+        .map(str::to_string)
+    else {
+        bail!(
+            "the remote {} answered no tip for refs/heads/{}",
+            checkout.remote,
+            checkout.remote_branch
+        );
+    };
+    if remote_tip != merged {
+        bail!(
+            "the remote {} names {remote_tip}, not the merged commit {merged}",
+            checkout.upstream()
+        );
+    }
+    Ok(remote_tip)
+}
+
+/// The divergence of `commit` from the integration branch's upstream.
+async fn divergence(directory: &Path, upstream: &str, commit: &str) -> Result<(u64, u64)> {
+    let counts = must(
+        directory,
+        &[
+            "rev-list",
+            "--left-right",
+            "--count",
+            &format!("{upstream}...{commit}"),
+        ],
+        "could not read the checkout's divergence",
+    )
+    .await?;
+    let mut parts = counts.split_whitespace();
+    let behind = parts
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let ahead = parts
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    Ok((ahead, behind))
+}
+
+/// The state directory the record goes in: the caller's, `STATE_DIR`, or the
+/// harness scratch directory under this repository.
+fn default_state_dir(root: &Path) -> PathBuf {
+    std::env::var("STATE_DIR")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join(".devboard").join(".tmp"))
+}
+
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 /// Lands `branch` into the integration checkout and proves the remote tip.
 pub async fn land(start: Option<&Path>, branch: &str) -> Result<Landing> {
+    land_in(start, branch, None).await
+}
+
+/// Lands `branch`, recording the integrated tip under `state_dir`.
+///
+/// `state_dir` is the harness state directory the Deploy on main family reads;
+/// `None` resolves `STATE_DIR` or `<repository>/.devboard/.tmp`.
+pub async fn land_in(
+    start: Option<&Path>,
+    branch: &str,
+    state_dir: Option<&Path>,
+) -> Result<Landing> {
     let branch = branch.trim();
     if branch.is_empty() {
         bail!("land needs a branch name");
@@ -536,138 +864,108 @@ pub async fn land(start: Option<&Path>, branch: &str) -> Result<Landing> {
             checkout.root.display()
         );
     }
-    guard_clean(&checkout, &branch_ref).await?;
+    guard_operations(&checkout).await?;
     fetch_remote(&checkout).await?;
+    let preserve = checkout_plan(&checkout, &branch_ref).await?;
 
     let mut lock_retries = 0;
-    let mut recovered = sync_integration(&checkout, &mut lock_retries).await?;
-
+    let mut recovered = false;
     let mut rebased = false;
-    let mut landed = false;
-    for attempt in 0..MAX_LAND_ATTEMPTS {
-        if !is(
-            &checkout.root,
-            &["merge-base", "--is-ancestor", "HEAD", &branch_ref],
-        )
-        .await
-        {
-            rebase_branch(&checkout, branch).await?;
-            rebased = true;
+    let merged = if preserve {
+        let (commit, made) = land_preserved(&checkout, branch, &branch_ref).await?;
+        rebased = made;
+        commit
+    } else {
+        recovered = sync_integration(&checkout, &mut lock_retries).await?;
+
+        let mut landed = false;
+        for attempt in 0..MAX_LAND_ATTEMPTS {
+            if !is(
+                &checkout.root,
+                &["merge-base", "--is-ancestor", "HEAD", &branch_ref],
+            )
+            .await
+            {
+                rebase_branch(&checkout, branch).await?;
+                rebased = true;
+            }
+            match fast_forward(&checkout.root, &branch_ref).await {
+                Ok(retries) => {
+                    lock_retries += retries;
+                    landed = true;
+                    break;
+                }
+                Err(MergeFailure::NotFastForward) if attempt + 1 < MAX_LAND_ATTEMPTS => continue,
+                Err(MergeFailure::NotFastForward) => break,
+                Err(MergeFailure::Other(line)) => bail!("could not land {branch}: {line}"),
+            }
         }
-        match fast_forward(&checkout.root, &branch_ref).await {
-            Ok(retries) => {
-                lock_retries += retries;
-                landed = true;
+        if !landed {
+            bail!("could not land {branch}: the integration tip moved through every attempt");
+        }
+
+        let mut pushed = false;
+        for attempt in 0..MAX_PUSH_ATTEMPTS {
+            let result = network(
+                &checkout.root,
+                &[
+                    "push",
+                    &checkout.remote,
+                    &format!("HEAD:refs/heads/{}", checkout.remote_branch),
+                ],
+            )
+            .await;
+            if result.code == 0 {
+                pushed = true;
                 break;
             }
-            Err(MergeFailure::NotFastForward) if attempt + 1 < MAX_LAND_ATTEMPTS => continue,
-            Err(MergeFailure::NotFastForward) => break,
-            Err(MergeFailure::Other(line)) => bail!("could not land {branch}: {line}"),
+            let text = format!("{}\n{}", result.stdout, result.stderr);
+            let rejected = text.contains("[rejected]")
+                || text.contains("non-fast-forward")
+                || text.contains("fetch first");
+            if rejected && attempt + 1 < MAX_PUSH_ATTEMPTS {
+                fetch_remote(&checkout).await?;
+                recovered = sync_integration(&checkout, &mut lock_retries).await? || recovered;
+                continue;
+            }
+            bail!(
+                "the push to {} was refused: {}",
+                checkout.upstream(),
+                failure_line(&result, "git push failed")
+            );
         }
-    }
-    if !landed {
-        bail!("could not land {branch}: the integration tip moved through every attempt");
-    }
+        if !pushed {
+            bail!(
+                "the push to {} was refused through every attempt",
+                checkout.upstream()
+            );
+        }
 
-    let mut pushed = false;
-    for attempt in 0..MAX_PUSH_ATTEMPTS {
-        let result = network(
+        must(
             &checkout.root,
-            &[
-                "push",
-                &checkout.remote,
-                &format!("HEAD:refs/heads/{}", checkout.remote_branch),
-            ],
+            &["rev-parse", "HEAD"],
+            "could not read the merged commit",
         )
-        .await;
-        if result.code == 0 {
-            pushed = true;
-            break;
-        }
-        let text = format!("{}\n{}", result.stdout, result.stderr);
-        let rejected = text.contains("[rejected]")
-            || text.contains("non-fast-forward")
-            || text.contains("fetch first");
-        if rejected && attempt + 1 < MAX_PUSH_ATTEMPTS {
-            fetch_remote(&checkout).await?;
-            recovered = sync_integration(&checkout, &mut lock_retries).await? || recovered;
-            continue;
-        }
-        bail!(
-            "the push to {} was refused: {}",
-            checkout.upstream(),
-            failure_line(&result, "git push failed")
-        );
-    }
-    if !pushed {
-        bail!(
-            "the push to {} was refused through every attempt",
-            checkout.upstream()
-        );
-    }
-
-    let merged = must(
-        &checkout.root,
-        &["rev-parse", "HEAD"],
-        "could not read the merged commit",
-    )
-    .await?;
-    let remote_tip = network(
-        &checkout.root,
-        &[
-            "ls-remote",
-            &checkout.remote,
-            &format!("refs/heads/{}", checkout.remote_branch),
-        ],
-    )
-    .await;
-    if remote_tip.code != 0 {
-        bail!(
-            "could not read the remote tip of {}: {}",
-            checkout.upstream(),
-            failure_line(&remote_tip, "git ls-remote failed")
-        );
-    }
-    let Some(remote_tip) = remote_tip
-        .stdout
-        .split_whitespace()
-        .next()
-        .map(str::to_string)
-    else {
-        bail!(
-            "the remote {} answered no tip for refs/heads/{}",
-            checkout.remote,
-            checkout.remote_branch
-        );
+        .await?
     };
-    if remote_tip != merged {
-        bail!(
-            "the remote {} names {remote_tip}, not the merged commit {merged}",
-            checkout.upstream()
-        );
-    }
 
+    let remote_tip = prove_remote(&checkout, &merged).await?;
     let upstream = checkout.upstream();
-    let counts = must(
-        &checkout.root,
-        &[
-            "rev-list",
-            "--left-right",
-            "--count",
-            &format!("{upstream}...HEAD"),
-        ],
-        "could not read the checkout's divergence",
-    )
-    .await?;
-    let mut parts = counts.split_whitespace();
-    let behind = parts
-        .next()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0);
-    let ahead = parts
-        .next()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0);
+
+    let state_dir = state_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| default_state_dir(&checkout.root));
+    crate::integrated_tip::record(&state_dir, &checkout.root, &merged, now_millis()).map_err(
+        |error| {
+            anyhow!(
+                "the landing pushed {merged} to {upstream}, but the integrated tip could not be \
+                 recorded in {}: {error}",
+                state_dir.display()
+            )
+        },
+    )?;
+
+    let (ahead, behind) = divergence(&checkout.root, &upstream, &merged).await?;
 
     Ok(Landing {
         checkout: checkout.root,
@@ -684,10 +982,12 @@ pub async fn land(start: Option<&Path>, branch: &str) -> Result<Landing> {
     })
 }
 
-/// Parses `devboard land <branch> [--repo-dir <dir>] [--json]`.
+/// Parses `devboard land <branch> [--repo-dir <dir>] [--state-dir <dir>]
+/// [--json]`.
 pub async fn command(args: &[String]) -> Result<()> {
     let mut branch: Option<String> = None;
     let mut repo_dir: Option<PathBuf> = None;
+    let mut state_dir: Option<PathBuf> = None;
     let mut json = false;
     let mut index = 0;
     while index < args.len() {
@@ -699,12 +999,21 @@ pub async fn command(args: &[String]) -> Result<()> {
                 repo_dir = Some(PathBuf::from(value));
                 index += 2;
             }
+            "--state-dir" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| anyhow!("--state-dir needs a directory"))?;
+                state_dir = Some(PathBuf::from(value));
+                index += 2;
+            }
             "--json" => {
                 json = true;
                 index += 1;
             }
             "--help" | "-h" => {
-                println!("usage: devboard land <branch> [--repo-dir <dir>] [--json]");
+                println!(
+                    "usage: devboard land <branch> [--repo-dir <dir>] [--state-dir <dir>] [--json]"
+                );
                 return Ok(());
             }
             other if other.starts_with('-') => bail!("unknown land option {other}"),
@@ -719,7 +1028,7 @@ pub async fn command(args: &[String]) -> Result<()> {
     }
     let branch = branch.ok_or_else(|| anyhow!("land needs a branch name"))?;
     let start = repo_dir.or_else(|| std::env::current_dir().ok());
-    let landing = land(start.as_deref(), &branch).await?;
+    let landing = land_in(start.as_deref(), &branch, state_dir.as_deref()).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&landing.to_json())?);
     } else {

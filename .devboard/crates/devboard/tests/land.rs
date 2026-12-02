@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use devboard::git::GitResult;
-use devboard::land::{land, retry_head_lock, MAX_LOCK_ATTEMPTS};
+use devboard::land::{land, land_in, retry_head_lock, MAX_LOCK_ATTEMPTS};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -240,27 +240,197 @@ async fn an_integration_branch_behind_its_upstream_catches_up_first() {
 }
 
 #[tokio::test]
-async fn uncommitted_work_the_landing_would_overwrite_is_refused_untouched() {
+async fn uncommitted_work_the_landing_would_overwrite_is_preserved_and_the_tip_recorded() {
     let fixture = Fixture::new("dirty");
     let worktree = fixture.task_branch("issue-4");
     std::fs::write(worktree.join("README.md"), "branch edit\n").expect("a branch edit");
     git(&worktree, &["add", "README.md"]);
-    let subject = String::from("feat: branch edit");
-    git(&worktree, &["commit", "--quiet", "-m", &subject]);
+    git(&worktree, &["commit", "--quiet", "-m", "feat: branch edit"]);
+    let branch_tip = git(&fixture.checkout, &["rev-parse", "issue-4"]);
     let before = fixture.head();
-    let remote_before = fixture.remote_main();
     std::fs::write(fixture.checkout.join("README.md"), "edited\n").expect("a tracked edit");
+    let status_before = git(&fixture.checkout, &["status", "--porcelain"]);
+    let state = fixture.scratch.path().join("state");
 
-    let error = land(Some(&fixture.checkout), "issue-4")
+    let landing = land_in(Some(&fixture.checkout), "issue-4", Some(&state))
         .await
-        .expect_err("an overlapping checkout edit is refused");
-    let text = format!("{error:#}");
+        .expect("an overlapping checkout edit never blocks a landing");
 
-    assert!(text.contains("refusing to land"), "{text}");
-    assert!(text.contains("would overwrite"), "{text}");
-    assert!(text.contains("README.md"), "{text}");
-    assert_eq!(fixture.head(), before);
-    assert_eq!(fixture.remote_main(), remote_before);
+    assert_eq!(landing.merged, branch_tip, "the branch's own commit landed");
+    assert_eq!(landing.remote_tip, branch_tip);
+    assert_eq!(fixture.remote_main(), branch_tip);
+    assert_eq!(
+        fixture.head(),
+        before,
+        "the dirty checkout keeps its own commit"
+    );
+    assert_eq!(
+        git(&fixture.checkout, &["rev-parse", "refs/heads/main"]),
+        before,
+        "the integration ref did not move"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.checkout.join("README.md")).expect("the edit"),
+        "edited\n"
+    );
+    assert_eq!(
+        git(&fixture.checkout, &["status", "--porcelain"]),
+        status_before,
+        "the checkout is byte-identical"
+    );
+    let record = devboard::integrated_tip::read(&state, &fixture.checkout)
+        .expect("the landed commit is recorded");
+    assert_eq!(record.commit, branch_tip);
+    assert!(landing.lines().contains(&format!("merged {branch_tip}")));
+    assert!(landing
+        .lines()
+        .contains(&format!("remote origin/main {branch_tip} verified")));
+    assert_eq!((landing.ahead, landing.behind), (0, 0));
+}
+
+#[tokio::test]
+async fn successive_landings_from_a_dirty_checkout_converge_on_the_newest_tip() {
+    let fixture = Fixture::new("converge");
+    let state = fixture.scratch.path().join("state");
+    let before = fixture.head();
+    std::fs::write(fixture.checkout.join("README.md"), "integration edit\n")
+        .expect("a tracked edit");
+    let status_before = git(&fixture.checkout, &["status", "--porcelain"]);
+
+    let mut tips: Vec<String> = Vec::new();
+    for name in ["issue-a", "issue-b", "issue-c"] {
+        // Each branch starts at the integration tip the previous landing
+        // published, exactly as a lane cut after that landing would.
+        git(&fixture.checkout, &["fetch", "--quiet", "origin"]);
+        let worktree = fixture.scratch.path().join(format!("{name}-wt"));
+        git(
+            &fixture.checkout,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                name,
+                worktree.to_str().expect("a fixture path"),
+                "origin/main",
+            ],
+        );
+        std::fs::write(worktree.join("README.md"), format!("{name}\n")).expect("a branch edit");
+        git(&worktree, &["add", "README.md"]);
+        git(
+            &worktree,
+            &["commit", "--quiet", "-m", &format!("feat: {name}")],
+        );
+        let landing = land_in(Some(&fixture.checkout), name, Some(&state))
+            .await
+            .unwrap_or_else(|error| panic!("{name}: {error:#}"));
+        assert_eq!(landing.remote_tip, landing.merged);
+        tips.push(landing.merged);
+    }
+
+    assert_eq!(fixture.remote_main(), *tips.last().expect("the newest tip"),);
+    assert_eq!(
+        fixture.head(),
+        before,
+        "no landing moved the dirty checkout"
+    );
+    assert_eq!(
+        git(&fixture.checkout, &["status", "--porcelain"]),
+        status_before,
+        "every landing left the uncommitted work byte-identical"
+    );
+    let record = devboard::integrated_tip::read(&state, &fixture.checkout)
+        .expect("the newest landed commit is recorded");
+    assert_eq!(record.commit, *tips.last().expect("the newest tip"));
+}
+
+#[tokio::test]
+async fn a_later_branch_lands_over_a_dirty_path_only_the_upstream_changed() {
+    let fixture = Fixture::new("dirty-upstream");
+    let state = fixture.scratch.path().join("state");
+    let before = fixture.head();
+    std::fs::write(fixture.checkout.join("README.md"), "integration edit\n")
+        .expect("a tracked edit");
+    let status_before = git(&fixture.checkout, &["status", "--porcelain"]);
+
+    // The first landing touches the dirty path.
+    let first = fixture.task_branch("issue-first");
+    std::fs::write(first.join("README.md"), "first landing\n").expect("a branch edit");
+    git(&first, &["add", "README.md"]);
+    git(&first, &["commit", "--quiet", "-m", "feat: first"]);
+    let landed_first = land_in(Some(&fixture.checkout), "issue-first", Some(&state))
+        .await
+        .expect("the first landing");
+
+    // The second branch does not touch that path, but landing it must still
+    // not fast-forward the checkout over the unchanged uncommitted edit.
+    fixture.task_branch("issue-second");
+    let landed_second = land_in(Some(&fixture.checkout), "issue-second", Some(&state))
+        .await
+        .expect("a later branch lands past the dirty path the upstream changed");
+
+    assert!(landed_second.rebased, "the later branch was rebased");
+    assert_eq!(fixture.remote_main(), landed_second.merged);
+    assert_eq!(fixture.head(), before, "the dirty checkout did not move");
+    assert_eq!(
+        std::fs::read_to_string(fixture.checkout.join("README.md")).expect("the edit"),
+        "integration edit\n"
+    );
+    assert_eq!(
+        git(&fixture.checkout, &["status", "--porcelain"]),
+        status_before
+    );
+    let contained = Command::new("git")
+        .arg("-C")
+        .arg(&fixture.checkout)
+        .args([
+            "merge-base",
+            "--is-ancestor",
+            &landed_first.merged,
+            &landed_second.merged,
+        ])
+        .status()
+        .expect("git merge-base");
+    assert!(contained.success(), "the first landing is contained");
+    assert_eq!(
+        devboard::integrated_tip::read(&state, &fixture.checkout)
+            .expect("the recorded tip")
+            .commit,
+        landed_second.merged
+    );
+}
+
+#[tokio::test]
+async fn a_diverged_branch_lands_from_a_dirty_checkout_without_touching_it() {
+    let fixture = Fixture::new("dirty-diverged");
+    let worktree = fixture.task_branch("issue-7");
+    std::fs::write(worktree.join("README.md"), "branch edit\n").expect("a branch edit");
+    git(&worktree, &["add", "README.md"]);
+    git(&worktree, &["commit", "--quiet", "-m", "feat: branch edit"]);
+    let published = fixture.publish_elsewhere("elsewhere");
+    let before = fixture.head();
+    std::fs::write(fixture.checkout.join("README.md"), "edited\n").expect("a tracked edit");
+    let status_before = git(&fixture.checkout, &["status", "--porcelain"]);
+    let state = fixture.scratch.path().join("state");
+
+    let landing = land_in(Some(&fixture.checkout), "issue-7", Some(&state))
+        .await
+        .expect("a diverged branch lands onto the fetched upstream");
+
+    assert!(landing.rebased, "the branch was rebased onto the upstream");
+    assert_eq!(fixture.remote_main(), landing.merged);
+    assert_eq!(fixture.head(), before, "the dirty checkout did not move");
+    assert_eq!(
+        git(&fixture.checkout, &["status", "--porcelain"]),
+        status_before
+    );
+    let contained = Command::new("git")
+        .arg("-C")
+        .arg(&fixture.checkout)
+        .args(["merge-base", "--is-ancestor", &published, &landing.merged])
+        .status()
+        .expect("git merge-base");
+    assert!(contained.success(), "the published commit is contained");
 }
 
 #[tokio::test]

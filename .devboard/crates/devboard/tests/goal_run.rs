@@ -1769,3 +1769,151 @@ async fn saving_the_maximum_refuses_invalid_values_and_restores() {
     let restored = frame_matching(&mut second_inbox, |frame| frame["type"] == "goal", 5_000).await;
     assert_eq!(restored["maxLanes"], 6, "the saved maximum restores");
 }
+
+/* ------------------------------------------------------------------------ */
+/* The goal surface's deploy status                                          */
+/* ------------------------------------------------------------------------ */
+
+/// The newest Deploy on main snapshot the app broadcast.
+fn latest_deploy(inbox: &mut UnboundedReceiver<String>) -> Value {
+    let mut latest = None;
+    while let Ok(text) = inbox.try_recv() {
+        let frame: Value = parse(&text);
+        if frame.get("type").and_then(Value::as_str) != Some("agentsState") {
+            continue;
+        }
+        if let Some(deploy) = frame
+            .get("agents")
+            .and_then(Value::as_array)
+            .and_then(|agents| {
+                agents
+                    .iter()
+                    .find(|agent| agent.get("id").and_then(Value::as_str) == Some("deploy-on-main"))
+            })
+            .cloned()
+        {
+            latest = Some(deploy);
+        }
+    }
+    latest.expect("a Deploy on main snapshot")
+}
+
+#[tokio::test]
+async fn the_goal_surface_reports_a_pending_deploy_and_its_blocking_cause() {
+    let scratch = Scratch::new("deploy-surface");
+    let command = stub_command(&scratch, &[]);
+    prepare_repository(&scratch, None);
+    let root = scratch.path().to_path_buf();
+    let git = |args: &[&str]| -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["-c", "user.name=Goal Fixture"])
+            .args(["-c", "user.email=fixture@example.test"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    };
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    std::fs::write(root.join("README.md"), "seed\n").expect("a seed file");
+    git(&["add", "--all"]);
+    git(&["commit", "--quiet", "-m", "seed"]);
+    let main = git(&["rev-parse", "refs/heads/main"]);
+    git(&["checkout", "--quiet", "-b", "landed-tip"]);
+    std::fs::write(root.join("landed.md"), "landed\n").expect("a landed file");
+    git(&["add", "--all"]);
+    git(&["commit", "--quiet", "-m", "feat: landed"]);
+    let tip = git(&["rev-parse", "refs/heads/landed-tip"]);
+    git(&["checkout", "--quiet", "main"]);
+    assert_eq!(git(&["rev-parse", "refs/heads/main"]), main);
+
+    let state = root.join("state");
+    devboard::integrated_tip::record(&state, &root, &tip, 1_700_000_000_000)
+        .expect("the integrated tip record");
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+    devboard::agents_mode::replay(&app, &conn);
+    let pending = latest_deploy(&mut inbox);
+    assert_eq!(pending["pending"], json!(1), "{pending}");
+    assert_eq!(pending["error"], Value::Null);
+
+    // A failed run for the same tip is a blocked deploy: the surface names the
+    // cause, reports nothing pending, and lists no live run.
+    let directory = devboard::workers::deploy_on_main::deploy_directory(&state);
+    std::fs::create_dir_all(directory.join("workers/unknown")).expect("a worker directory");
+    let worktree = devboard::workers::deploy_on_main::deploy_worktree_path(&root);
+    let deploy_state = json!({
+        "version": 1,
+        "repo": root.to_string_lossy(),
+        "root": root.to_string_lossy(),
+        "updatedAt": "2026-12-01T00:00:01.000Z",
+        "activity": ["deploy run run-1 failed"],
+        "runs": [{
+            "version": 1,
+            "id": "run-1",
+            "startedAt": "2026-12-01T00:00:00.000Z",
+            "endedAt": "2026-12-01T00:00:01.000Z",
+            "state": "failed",
+            "commit": tip,
+            "worktree": worktree.to_string_lossy(),
+            "detail": "the host deploy failed: exit 1",
+            "peer": null,
+            "commits": 1,
+        }],
+        "issues": [],
+        "issuedCommits": [tip],
+        "lastCommit": tip,
+    });
+    std::fs::write(directory.join("state.json"), format!("{deploy_state}\n"))
+        .expect("a blocked deploy state");
+    let worker = json!({
+        "version": 1,
+        "pid": 424242,
+        "startTicks": null,
+        "startedAt": "2026-12-01T00:00:00.000Z",
+        "root": root.to_string_lossy(),
+        "stateDir": state.to_string_lossy(),
+        "lifecycle": "failed",
+        "enabled": false,
+        "paused": false,
+        "harnessVersion": null,
+        "argv": ["devboard", "worker", "deploy-on-main"],
+        "lastRunAt": "2026-12-01T00:00:01.000Z",
+        "lastError": "the host deploy failed: exit 1",
+        "notice": null,
+        "activeRun": null,
+        "baseline": main,
+        "updatedAt": "2026-12-01T00:00:01.000Z",
+    });
+    std::fs::write(
+        directory.join("workers/unknown/worker.json"),
+        format!("{worker}\n"),
+    )
+    .expect("a blocked worker record");
+
+    // A fresh dashboard process computes the projection from the new state
+    // instead of serving this process's cached one.
+    let blocked_app = app_with(&scratch, stub_command(&scratch, &[])).await;
+    let (blocked_conn, mut blocked_inbox) = connected(&blocked_app).await;
+    devboard::agents_mode::replay(&blocked_app, &blocked_conn);
+    let blocked = latest_deploy(&mut blocked_inbox);
+    let error = blocked["error"].as_str().unwrap_or_default();
+    assert!(error.contains("the host deploy failed"), "{blocked}");
+    assert_eq!(blocked["pending"], json!(0), "{blocked}");
+    assert!(
+        blocked["deploys"]
+            .as_array()
+            .expect("a deploys array")
+            .iter()
+            .all(|row| row["state"] != "running"),
+        "no active run: {blocked}"
+    );
+}

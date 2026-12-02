@@ -848,11 +848,11 @@ release.
 
 ### Landing a branch
 
-`devboard land <branch> [--repo-dir <dir>] [--json]` is the one command that lands a worktree branch
-into the integration checkout and proves it. It resolves that checkout from any directory inside
-the repository — a linked worktree included — so a run names only its branch, and it needs no `cd`
-prefix and no host path. Its output names the merged commit, the verified remote tip, and the
-checkout's divergence:
+`devboard land <branch> [--repo-dir <dir>] [--state-dir <dir>] [--json]` is the one command that
+lands a worktree branch into the integration checkout and proves it. It resolves that checkout from
+any directory inside the repository — a linked worktree included — so a run names only its branch,
+and it needs no `cd` prefix and no host path. Its output names the merged commit, the verified
+remote tip, and the checkout's divergence:
 
 ```
 landed issue-1944 into main
@@ -867,19 +867,25 @@ carries unpublished commits, rebases the named branch onto the integration tip i
 own worktree when its base advanced — reported as `rebased <branch> onto <integration>` — and merges
 the branch with `--ff-only`, never writing a merge commit. It then pushes the integration branch,
 reads the remote tip back with `git ls-remote`, and exits nonzero when that tip does not name the
-merged commit. `ahead` and `behind` are the checkout's own divergence after the push.
+merged commit. `ahead` and `behind` are the checkout's own divergence after the push. It records
+the landed commit as the integrated tip under `--state-dir <dir>`, `STATE_DIR`, or
+`<repository>/.devboard/.tmp`, so a later Deploy on main run can follow it; a record that cannot be
+written fails the command and names that directory, because the advance would otherwise be silent.
 
 A concurrent landing in the same shared checkout makes the ref update fail with `cannot lock ref
 'HEAD'`; the command retries it with doubling, capped backoff, six attempts at most, and reports the
 commit that won, so no operator reruns the merge by hand. A rejected push re-fetches the new tip,
 integrates it, and retries, three attempts at most. A checkout with an unfinished merge, rebase,
-cherry-pick, or revert is refused before anything moves, and so is uncommitted work in a path the
-branch itself changes, because the fast-forward would overwrite it; an uncommitted path the branch
-does not touch is preserved untouched, so another worker's scratch edit never blocks a landing and
-untracked paths never do either. A rebase that does not apply cleanly is aborted and its conflict
-paths are named, so the caller finishes that rebase in the branch's worktree and calls the command
-again. `--json` prints the same record as one object, and `--repo-dir` names the directory the
-checkout is resolved from when the caller is not standing inside the repository.
+cherry-pick, or revert is refused before anything moves. Uncommitted work in a path the branch
+itself changes is published without touching it: the branch is rebased in its own worktree, or in a
+private worktree inside the checkout's git directory when it has none, pushed from there, and the
+checkout's worktree, index, and `HEAD` stay byte-identical, so a shared dirty checkout never blocks
+a landing and no uncommitted work is discarded. An uncommitted path the branch does not touch is
+preserved by the ordinary fast-forward, so another worker's scratch edit never blocks a landing.
+A rebase that does not apply cleanly is aborted and its conflict paths are named, so the caller
+finishes that rebase in the branch's worktree and calls the command again. `--json` prints the same
+record as one object, and `--repo-dir` names the directory the checkout is resolved from when the
+caller is not standing inside the repository.
 
 The `devboard_land` session tool is the same landing through the MCP server: it takes only
 `{ branch }`, resolves the checkout from the server's own `REPO_DIR`, and returns
@@ -2668,10 +2674,20 @@ Background agents.
 - The operator's Start is durable: a dashboard that starts with the family enabled and confirmed
   starts its worker again when the recorded worker is dead, and a live worker of an older version
   is drained and replaced. Only an explicit Stop clears it.
-- One coalesced run per advance: the worker watches the served checkout's `main`, and every
-  advance it observes becomes at most one run at the newest commit. An advance that arrives
-  before the live run ends is folded into the next run after it; the family never queues one run
-  per commit and never runs two peers for one repository.
+- One coalesced run per advance: the worker watches the served checkout's `main` and the durable
+  integrated tip a landing recorded under `<STATE_DIR>/landing/`. A dirty integration checkout
+  that keeps uncommitted work moves no ref when a landing publishes, so `devboard land` records
+  the landed commit there; the worker deploys that commit instead of the stale local branch. Every
+  advance it observes becomes at most one run at the newest commit, and the record is read
+  without the checkout's branch ref. An advance that arrives before the live run ends is folded
+  into the next run after it; the family never queues one run per commit and never runs two peers
+  for one repository.
+- A recorded tip survives a worker and dashboard restart: a start deploys a recorded commit no run
+  has handled, a recorded tip with a successful run is not repeated, and an interrupted run is
+  settled as failed and retried once. A recorded tip the deploy worktree cannot fast-forward to
+  (a replacement that is not a descendant) settles one run as failed with the concrete cause and
+  repeats nothing. The snapshot reports a recorded tip with no run as `pending` and a failed run's
+  detail as `error`.
 - The worker refreshes a fast-forward-only worktree at `<served checkout>/.worktree/deploy-main`
   to the triggering commit before the peer starts. It never edits the served checkout, moves
   `main`, force-updates a ref, or rewrites history.

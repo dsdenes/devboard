@@ -1639,7 +1639,7 @@ async fn live_version(dashboard: &LiveDashboard) -> Option<Value> {
 /// server's own repository, so the caller names only the branch.
 async fn land_branch(context: &McpContext, args: &Map<String, Value>) -> Result<Value, String> {
     let branch = string_argument(args, "branch")?;
-    let landing = crate::land::land(Some(&context.repo_dir), &branch)
+    let landing = crate::land::land_in(Some(&context.repo_dir), &branch, Some(&context.state_dir))
         .await
         .map_err(|error| {
             error

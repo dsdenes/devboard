@@ -133,6 +133,15 @@ impl Fixture {
         self.git(&["rev-parse", "HEAD"])
     }
 
+    /// One commit on a new branch cut from `base`, then back on `main`, which
+    /// stays exactly where it was.
+    fn commit_on_branch(&self, branch: &str, message: &str, base: &str) -> String {
+        self.git(&["checkout", "--quiet", "-b", branch, base]);
+        let commit = self.commit(message);
+        self.git(&["checkout", "--quiet", "main"]);
+        commit
+    }
+
     fn main_tip(&self) -> String {
         self.git(&["rev-parse", "refs/heads/main"])
     }
@@ -760,6 +769,25 @@ fn drain(inbox: &mut UnboundedReceiver<String>) -> Vec<Value> {
     result
 }
 
+/// The Deploy on main snapshot the dashboard renders.
+async fn deploy_snapshot(fixture: &Fixture) -> Value {
+    let app = fixture_app(fixture);
+    let (conn, mut inbox) = fixture_connection(&app).await;
+    devboard::agents_mode::replay(&app, &conn);
+    drain(&mut inbox)
+        .iter()
+        .filter(|frame| frame.get("type").and_then(Value::as_str) == Some("agentsState"))
+        .flat_map(|frame| {
+            frame
+                .get("agents")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        })
+        .find(|agent| agent.get("id").and_then(Value::as_str) == Some("deploy-on-main"))
+        .expect("a deploy-on-main snapshot")
+}
+
 #[tokio::test]
 async fn old_records_are_backfilled_and_the_deploy_snapshot_lists_the_history() {
     let fixture = Fixture::new("history-backfill", true);
@@ -1108,5 +1136,252 @@ async fn an_interrupted_advance_the_worktree_stands_on_is_retried() {
     gate.release_all();
     wait_settled(&worker, 2).await;
     worker.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+}
+
+/* ------------------------------------------------------------------------ */
+/* The recorded integrated tip                                               */
+/* ------------------------------------------------------------------------ */
+
+/// Records a landed commit without moving the checkout's `main`.
+fn record_tip(fixture: &Fixture, commit: &str) {
+    devboard::integrated_tip::record(&fixture.state, &fixture.repo, commit, 1_700_000_000_000)
+        .expect("the integrated tip record");
+}
+
+fn worktree_head(fixture: &Fixture) -> String {
+    fixture.git(&[
+        "-C",
+        fixture.worktree().to_str().expect("a worktree path"),
+        "rev-parse",
+        "HEAD",
+    ])
+}
+
+#[tokio::test]
+async fn a_recorded_integrated_tip_ahead_of_main_starts_one_run_and_completes() {
+    let fixture = Fixture::new("recorded-tip", true);
+    let main = fixture.main_tip();
+    let tip = fixture.commit_on_branch("landed-tip", "landed while stopped", "main");
+    assert_eq!(fixture.main_tip(), main, "the checkout's main did not move");
+    record_tip(&fixture, &tip);
+
+    let pending = deploy_snapshot(&fixture).await;
+    assert_eq!(pending["pending"], json!(1), "{pending}");
+    assert_eq!(pending["error"], Value::Null);
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let deploying = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&deploying);
+    gate.wait_started(1).await;
+    assert_eq!(gate.commits(), vec![tip.clone()]);
+    assert_eq!(worktree_head(&fixture), tip);
+    gate.release_all();
+    wait_settled(&deploying, 1).await;
+    {
+        let state = deploying.current_state();
+        assert_eq!(state.runs.len(), 1);
+        assert_eq!(state.runs[0].commit, tip);
+        assert_eq!(state.runs[0].state.as_str(), "succeeded");
+    }
+    assert_eq!(
+        fixture.main_tip(),
+        main,
+        "the checkout's main still did not move"
+    );
+    deploying.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+
+    // A restart against the same state repeats nothing: the recorded tip has
+    // its successful run.
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let restarted = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&restarted);
+    wait_worker_started(&restarted).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        restarted.current_state().runs.len(),
+        1,
+        "no repeat on restart"
+    );
+    assert!(gate.commits().is_empty(), "{:?}", gate.commits());
+    restarted.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+
+    // A tip recorded while the worker was stopped is pending work that
+    // survives the stop; exactly one run deploys it.
+    let second = fixture.commit_on_branch("landed-tip-2", "a later landing", "landed-tip");
+    record_tip(&fixture, &second);
+    assert_eq!(deploy_snapshot(&fixture).await["pending"], json!(1));
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let resumed = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&resumed);
+    gate.wait_started(1).await;
+    assert_eq!(gate.commits(), vec![second.clone()]);
+    gate.release_all();
+    wait_settled(&resumed, 2).await;
+    let state = resumed.current_state();
+    assert_eq!(state.runs.len(), 2);
+    assert_eq!(state.runs[0].commit, second);
+    assert_eq!(state.runs[0].state.as_str(), "succeeded");
+    resumed.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+}
+
+#[tokio::test]
+async fn recorded_advances_while_stopped_coalesce_to_one_run_at_the_newest() {
+    let fixture = Fixture::new("recorded-coalesce", true);
+    let main = fixture.main_tip();
+    let first = fixture.commit_on_branch("coalesce-a", "first recorded", "main");
+    let second = fixture.commit_on_branch("coalesce-b", "second recorded", "coalesce-a");
+    let third = fixture.commit_on_branch("coalesce-c", "third recorded", "coalesce-b");
+    record_tip(&fixture, &first);
+    record_tip(&fixture, &second);
+    record_tip(&fixture, &third);
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let deploying = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&deploying);
+    gate.wait_started(1).await;
+    assert_eq!(
+        gate.commits(),
+        vec![third.clone()],
+        "one run for the newest recorded tip"
+    );
+    gate.release_all();
+    wait_settled(&deploying, 1).await;
+    let state = deploying.current_state();
+    assert_eq!(state.runs.len(), 1, "no run for an older tip: {state:?}");
+    assert_eq!(state.runs[0].commit, third);
+    assert_eq!(state.runs[0].state.as_str(), "succeeded");
+    assert_eq!(worktree_head(&fixture), third);
+    assert_eq!(fixture.main_tip(), main);
+    deploying.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+}
+
+#[tokio::test]
+async fn a_run_interrupted_for_a_recorded_tip_is_retried_once() {
+    let fixture = Fixture::new("recorded-interrupted", true);
+    let tip = fixture.commit_on_branch("interrupted-tip", "interrupted landing", "main");
+    record_tip(&fixture, &tip);
+    seed_history(
+        &fixture,
+        vec![seeded_run(
+            "run-dead",
+            "running",
+            &tip,
+            "2026-11-10T00:00:00.000Z",
+            None,
+        )],
+    );
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let deploying = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&deploying);
+    gate.wait_started(1).await;
+    assert_eq!(
+        gate.commits(),
+        vec![tip.clone()],
+        "exactly one retry starts for the interrupted recorded tip"
+    );
+    let interrupted = deploying
+        .current_state()
+        .runs
+        .iter()
+        .find(|run| run.id == "run-dead")
+        .cloned()
+        .expect("the interrupted row");
+    assert_eq!(interrupted.state.as_str(), "failed");
+    assert!(interrupted
+        .detail
+        .as_deref()
+        .unwrap_or_default()
+        .contains("interrupted"));
+
+    gate.release_all();
+    wait_settled(&deploying, 2).await;
+    deploying.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let restarted = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&restarted);
+    wait_worker_started(&restarted).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(restarted.current_state().runs.len(), 2, "no second retry");
+    assert!(gate.commits().is_empty(), "{:?}", gate.commits());
+    restarted.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+}
+
+#[tokio::test]
+async fn a_replaced_recorded_tip_runs_once_and_the_surface_names_the_cause() {
+    let fixture = Fixture::new("recorded-replaced", true);
+    let first = fixture.commit_on_branch("replace-a", "the first landing", "main");
+    record_tip(&fixture, &first);
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let deploying = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&deploying);
+    gate.wait_started(1).await;
+    gate.release_all();
+    wait_settled(&deploying, 1).await;
+    assert_eq!(
+        deploying.current_state().runs[0].state.as_str(),
+        "succeeded"
+    );
+
+    // A replacement that is not a descendant of the deployed tree cannot move
+    // the fast-forward-only worktree: one run records the concrete cause and
+    // no later event repeats it.
+    let replacement = fixture.commit_on_branch("replace-b", "the replacement tip", "main");
+    record_tip(&fixture, &replacement);
+    wait_settled(&deploying, 2).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let state = deploying.current_state();
+    assert_eq!(state.runs.len(), 2, "exactly one run for the replacement");
+    assert_eq!(state.runs[0].commit, replacement);
+    assert_eq!(state.runs[0].state.as_str(), "failed");
+    let detail = state.runs[0].detail.clone().unwrap_or_default();
+    assert!(detail.contains("not a descendant"), "{detail}");
+    assert_eq!(state.runs[1].state.as_str(), "succeeded");
+
+    let snapshot = deploy_snapshot(&fixture).await;
+    let error = snapshot["error"].as_str().unwrap_or_default();
+    assert!(error.contains("not a descendant"), "{snapshot}");
+    assert_eq!(snapshot["pending"], json!(0), "{snapshot}");
+    assert!(
+        snapshot["deploys"]
+            .as_array()
+            .expect("a deploys array")
+            .iter()
+            .all(|row| row["state"] != "running"),
+        "no active run: {snapshot}"
+    );
+    deploying.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+
+    let gate = Gate::new();
+    let (issue, _issues) = no_issues();
+    let restarted = worker(&fixture, gate.runner(), issue);
+    let task = spawn_worker(&restarted);
+    wait_worker_started(&restarted).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        restarted.current_state().runs.len(),
+        2,
+        "a failed replacement is not retried by a restart"
+    );
+    assert!(gate.commits().is_empty(), "{:?}", gate.commits());
+    restarted.stop().await;
     let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
 }

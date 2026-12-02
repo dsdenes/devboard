@@ -11699,6 +11699,28 @@ impl DeployFamily {
                     .collect()
             })
             .unwrap_or_default();
+        // A recorded integrated tip no run has handled is a pending deploy:
+        // the landing published it while the dirty checkout moved no ref, so
+        // the history alone would not say that work is waiting.
+        let pending = match (
+            crate::integrated_tip::read(&self.state_dir, &self.repo_dir),
+            crate::workers::deploy_on_main::tip_commit(
+                &self.repo_dir,
+                &self.state_dir,
+                state
+                    .as_ref()
+                    .and_then(|state| state.last_commit.as_deref()),
+            ),
+        ) {
+            (Some(record), Some(tip)) if record.commit == tip => {
+                let handled = state
+                    .as_ref()
+                    .map(|state| state.runs.iter().any(|run| run.commit == record.commit))
+                    .unwrap_or(false);
+                u64::from(!handled)
+            }
+            _ => 0,
+        };
         project_snapshot(
             self.descriptor,
             SnapshotInput {
@@ -11735,7 +11757,7 @@ impl DeployFamily {
                 documentation: Vec::new(),
                 releases: Vec::new(),
                 deploys,
-                pending: 0,
+                pending,
                 sync: AgentSync::stale(),
                 detail: Detail::Activity {
                     scan_id: None,
