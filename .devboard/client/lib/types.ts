@@ -346,6 +346,15 @@ export interface FlowCheckpoint {
   files: number;
   commit: string;
   verification: "passed" | "failed" | "not-run";
+  /** The local check the implementation agent ran for this commit. */
+  command?: string;
+  output?: string;
+  /** The commit page on the forge, once the branch is pushed. */
+  commitUrl?: string;
+  /** The commit's checks or pipelines page. */
+  checksUrl?: string;
+  /** The CI run the forge reported for this commit, when it reported one. */
+  ciUrl?: string;
 }
 
 export interface FlowVerification {

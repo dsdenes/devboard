@@ -276,6 +276,18 @@ impl Stub {
             }
             let _ = fs::create_dir_all(&goal_dir);
             if !self.arguments.contains("flow-silent-checkpoints") {
+                let (command, output) = if self.arguments.contains("flow-no-verification") {
+                    (String::new(), String::new())
+                } else {
+                    (
+                        "bun test".to_string(),
+                        if verification == "failed" {
+                            "1 failing test: fixture verification failed\n".to_string()
+                        } else {
+                            "0 failing tests: fixture verification passed\n".to_string()
+                        },
+                    )
+                };
                 let line = json!({
                     "id": format!("cp-{index}"),
                     "timestamp": verified_at,
@@ -283,6 +295,8 @@ impl Stub {
                     "files": if index > 1 { 3 } else { 2 },
                     "commit": commit,
                     "verification": verification,
+                    "command": command,
+                    "output": output,
                 });
                 append_json_line(&goal_dir.join("checkpoints.jsonl"), &line);
             }

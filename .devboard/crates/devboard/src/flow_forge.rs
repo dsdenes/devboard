@@ -51,7 +51,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// The pull-request lifecycle Flow drives.
 ///
 /// The host forge is injected: the recorded corpus uses the deterministic
-/// stub, and a production adapter implements the same six operations.
+/// stub, and a production adapter implements the same operations.
 pub trait FlowForge: Send + Sync {
     fn create_draft(&self, input: ForgePrInput) -> BoxFuture<'_, Result<ForgePrState, String>>;
     fn update(&self, input: ForgePrInput, number: u64) -> BoxFuture<'_, Result<(), String>>;
@@ -78,6 +78,14 @@ pub trait FlowForge: Send + Sync {
         cwd: &'a Path,
         branch: &'a str,
     ) -> BoxFuture<'a, Result<(), String>>;
+    /// The forge page of the CI run the forge reports for one commit, when it
+    /// reports one. A commit with no run is a successful `None`, not an error.
+    fn ci_run_url<'a>(
+        &'a self,
+        cwd: &'a Path,
+        target: &'a ForgeTarget,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>, String>>;
 }
 
 /// How long one resolved credential is reused before it is resolved again.
@@ -744,6 +752,99 @@ impl FlowForge for CommandFlowForge {
             Ok(())
         })
     }
+
+    fn ci_run_url<'a>(
+        &'a self,
+        cwd: &'a Path,
+        target: &'a ForgeTarget,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            if target.forge == "gitea" {
+                let gitea = self.gitea(target, cwd).await?;
+                let document = crate::forge::gitea_json(
+                    &gitea,
+                    &format!("/repos/{}/commits/{sha}/statuses", target.project),
+                    None,
+                    &self.transport,
+                    &self.call_options(),
+                )
+                .await
+                .map_err(|error| error.message)?;
+                return Ok(gitea_status_url(&document));
+            }
+            if target.forge == "github" {
+                let project = &target.project;
+                for (path, filter) in [
+                    (
+                        format!("repos/{project}/commits/{sha}/check-runs"),
+                        ".check_runs[] | .html_url // empty",
+                    ),
+                    (
+                        format!("repos/{project}/commits/{sha}/status"),
+                        ".statuses[] | .target_url // empty",
+                    ),
+                ] {
+                    let result = self
+                        .run(
+                            cwd,
+                            target,
+                            "gh",
+                            vec![
+                                "api".to_string(),
+                                path,
+                                "--jq".to_string(),
+                                filter.to_string(),
+                            ],
+                        )
+                        .await?;
+                    if result.code == 0 {
+                        if let Some(url) = first_ci_url(&result.stdout) {
+                            return Ok(Some(url));
+                        }
+                    }
+                }
+                return Ok(None);
+            }
+            if target.forge == "gitlab" {
+                // A project path is a nested group path; the API wants it as
+                // one encoded path segment.
+                let project: String =
+                    url::form_urlencoded::byte_serialize(target.project.as_bytes()).collect();
+                for (path, filter) in [
+                    (
+                        format!("projects/{project}/repository/commits/{sha}/pipelines"),
+                        ".[] | .web_url // empty",
+                    ),
+                    (
+                        format!("projects/{project}/repository/commits/{sha}/statuses"),
+                        ".[] | .target_url // empty",
+                    ),
+                ] {
+                    let result = self
+                        .run(
+                            cwd,
+                            target,
+                            "glab",
+                            vec![
+                                "api".to_string(),
+                                path,
+                                "--jq".to_string(),
+                                filter.to_string(),
+                            ],
+                        )
+                        .await?;
+                    if result.code == 0 {
+                        if let Some(url) = first_ci_url(&result.stdout) {
+                            return Ok(Some(url));
+                        }
+                    }
+                }
+                return Ok(None);
+            }
+            Ok(None)
+        })
+    }
 }
 
 /// A deterministic forge for Flow Mode's tests and browser verification.
@@ -920,6 +1021,27 @@ impl FlowForge for StubForge {
             Ok(())
         })
     }
+
+    fn ci_run_url<'a>(
+        &'a self,
+        cwd: &'a Path,
+        target: &'a ForgeTarget,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            self.record(json!({
+                "op": "ciRunUrl",
+                "sha": sha,
+                "input": { "cwd": cwd.to_string_lossy(), "target": Self::target_json(target) },
+            }));
+            let base = format!("https://{}/{}", target.host, target.project);
+            Ok(Some(if target.forge == "gitlab" {
+                format!("{base}/-/pipelines/{sha}")
+            } else {
+                format!("{base}/actions/runs/{sha}")
+            }))
+        })
+    }
 }
 
 /// The target the recorded corpus injects with `DEVBOARD_FLOW_FORGE=stub`.
@@ -970,6 +1092,59 @@ pub fn classify_origin(remote: &str, environment: &HashMap<String, String>) -> O
     })
 }
 
+/// The web page of one commit on the forge.
+pub fn commit_web_url(target: &ForgeTarget, sha: &str) -> Option<String> {
+    let sha = sha.trim();
+    if sha.is_empty() {
+        return None;
+    }
+    let base = match target.forge.as_str() {
+        "github" | "gitlab" => format!("https://{}", target.host),
+        "gitea" => target
+            .base_url
+            .clone()
+            .unwrap_or_else(|| format!("https://{}", target.host)),
+        _ => return None,
+    };
+    let base = base.trim_end_matches('/');
+    if base.is_empty() || target.project.is_empty() {
+        return None;
+    }
+    Some(match target.forge.as_str() {
+        "gitlab" => format!("{base}/{}/-/commit/{sha}", target.project),
+        _ => format!("{base}/{}/commit/{sha}", target.project),
+    })
+}
+
+/// The commit's checks or pipelines page: the link every pushed commit has,
+/// whether or not the forge reports a run for it yet.
+pub fn checks_web_url(target: &ForgeTarget, sha: &str) -> Option<String> {
+    let commit = commit_web_url(target, sha)?;
+    Some(match target.forge.as_str() {
+        "github" => format!("{commit}/checks"),
+        "gitlab" => format!("{commit}/pipelines"),
+        "gitea" => commit,
+        _ => return None,
+    })
+}
+
+/// The first page a forge's status API reported. `gh` and `glab` print one URL
+/// per line through `--jq`; Gitea answers a JSON status array.
+fn first_ci_url(text: &str) -> Option<String> {
+    text.lines()
+        .filter_map(first_url)
+        .find(|url| url.starts_with("http://") || url.starts_with("https://"))
+}
+
+fn gitea_status_url(document: &Value) -> Option<String> {
+    document
+        .as_array()?
+        .iter()
+        .filter_map(|row| row.get("target_url").and_then(Value::as_str))
+        .find(|url| url.starts_with("http://") || url.starts_with("https://"))
+        .map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -992,5 +1167,73 @@ mod tests {
         assert_eq!(gitea.host, "localhost");
         assert_eq!(gitea.project, "owner/name");
         assert!(classify_origin("/home/me/repo", &environment).is_none());
+    }
+
+    #[test]
+    fn commit_and_checks_pages_follow_each_forge() {
+        let github = ForgeTarget {
+            forge: "github".to_string(),
+            host: "github.com".to_string(),
+            project: "acme/fixture".to_string(),
+            base_url: None,
+        };
+        assert_eq!(
+            commit_web_url(&github, "abc123").as_deref(),
+            Some("https://github.com/acme/fixture/commit/abc123")
+        );
+        assert_eq!(
+            checks_web_url(&github, "abc123").as_deref(),
+            Some("https://github.com/acme/fixture/commit/abc123/checks")
+        );
+
+        let gitlab = ForgeTarget {
+            forge: "gitlab".to_string(),
+            host: "gitlab.example".to_string(),
+            project: "group/sub/repo".to_string(),
+            base_url: None,
+        };
+        assert_eq!(
+            commit_web_url(&gitlab, "abc123").as_deref(),
+            Some("https://gitlab.example/group/sub/repo/-/commit/abc123")
+        );
+        assert_eq!(
+            checks_web_url(&gitlab, "abc123").as_deref(),
+            Some("https://gitlab.example/group/sub/repo/-/commit/abc123/pipelines")
+        );
+
+        let gitea = ForgeTarget {
+            forge: "gitea".to_string(),
+            host: "gitea.example".to_string(),
+            project: "owner/name".to_string(),
+            base_url: Some("http://gitea.example:3000/prefix/".to_string()),
+        };
+        assert_eq!(
+            commit_web_url(&gitea, "abc123").as_deref(),
+            Some("http://gitea.example:3000/prefix/owner/name/commit/abc123")
+        );
+        assert_eq!(
+            checks_web_url(&gitea, "abc123").as_deref(),
+            Some("http://gitea.example:3000/prefix/owner/name/commit/abc123")
+        );
+        assert!(commit_web_url(&gitea, "  ").is_none());
+    }
+
+    #[test]
+    fn a_ci_run_is_read_from_the_forge_output() {
+        assert_eq!(
+            first_ci_url("https://github.com/acme/fixture/actions/runs/42\n").as_deref(),
+            Some("https://github.com/acme/fixture/actions/runs/42")
+        );
+        assert!(first_ci_url("\n").is_none());
+
+        let statuses = json!([
+            {"target_url": ""},
+            {"target_url": "https://gitea.example/owner/name/actions/runs/7"},
+        ]);
+        assert_eq!(
+            gitea_status_url(&statuses).as_deref(),
+            Some("https://gitea.example/owner/name/actions/runs/7")
+        );
+        assert!(gitea_status_url(&json!([])).is_none());
     }
 }

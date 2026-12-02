@@ -7,12 +7,12 @@
   import { createCommandBusy } from "./lib/command-busy.svelte";
   import { layout } from "./lib/layout.svelte";
   import type { WorkspaceTab } from "./lib/layout.svelte";
-  import { verificationTone } from "./lib/status-tone";
   import type { FlowCheckpoint, FlowFile, FlowWidget } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import CommandNotice from "./lib/components/CommandNotice.svelte";
   import DetailSplit from "./lib/components/DetailSplit.svelte";
+  import FlowCommitDetail from "./lib/components/FlowCommitDetail.svelte";
   import FlowGoal from "./FlowGoal.svelte";
   import FlowImplementation from "./FlowImplementation.svelte";
   import FlowQuestion from "./lib/components/FlowQuestion.svelte";
@@ -89,7 +89,7 @@
       id: `checkpoint:${entry.id}`,
       kind: "checkpoint",
       resourceId: entry.id,
-      title: entry.summary,
+      title: `${entry.commit} ${entry.summary}`,
     });
   }
 
@@ -375,27 +375,9 @@
     {/if}
   {:else if tab.kind === "checkpoint"}
     {#if checkpoint === null}
-      <p class="empty">This checkpoint is no longer listed.</p>
+      <p class="empty">This commit is no longer listed.</p>
     {:else}
-      <div class="scroll-column">
-        <section class="panel" data-testid="flow-checkpoints">
-          <div class="panel__header">
-            <h2 class="panel__title">Checkpoint</h2>
-            <span class="badge" data-tone={verificationTone(checkpoint.verification)}>
-              {checkpoint.verification}
-            </span>
-          </div>
-          <div class="panel__body" data-testid="flow-checkpoint">
-            <dl class="kv-grid">
-              <dt>Summary</dt><dd>{checkpoint.summary}</dd>
-              <dt>Time</dt><dd class="mono">{checkpoint.timestamp}</dd>
-              <dt>Files</dt><dd>{checkpoint.files}</dd>
-              <dt>Commit</dt><dd><code>{checkpoint.commit}</code></dd>
-              <dt>Verification</dt><dd>{checkpoint.verification}</dd>
-            </dl>
-          </div>
-        </section>
-      </div>
+      <FlowCommitDetail {checkpoint} />
     {/if}
   {:else if tab.kind === "conversation"}
     {#if flow.conversation === null}

@@ -29,8 +29,8 @@ use crate::app::{App, Conn};
 use crate::command::Command;
 use crate::detached_run::{DetachedPeer, DetachedPeerOptions, DetachedRunOutcome};
 use crate::flow_forge::{
-    classify_origin, stub_flow_forge, stub_flow_target, CommandFlowForge, FlowForge, ForgePrInput,
-    ForgeTarget, COMMAND_TIMEOUT_MS,
+    checks_web_url, classify_origin, commit_web_url, stub_flow_forge, stub_flow_target,
+    CommandFlowForge, FlowForge, ForgePrInput, ForgeTarget, COMMAND_TIMEOUT_MS,
 };
 use crate::git::{run_git, GitResult};
 use crate::git_diff::{diff_files, normalize_diff, parse_status_z, untracked_file};
@@ -62,6 +62,12 @@ const DEFAULT_WATCH_MS: u64 = 400;
 const DEFAULT_ANALYST_TIMEOUT_MS: u64 = 60_000;
 const OUTPUT_TAIL_MAX: usize = 4000;
 const STALE_VERIFICATION: &str = "not-run";
+/// How often a commit with no CI link is looked up again.
+const CI_RETRY_MS: i64 = 15_000;
+/// Attempts one commit gets before its checks page is the final link.
+const CI_MAX_ATTEMPTS: u32 = 20;
+/// The bound on one CI lookup, which is never allowed to stall a tick.
+const CI_LOOKUP_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn git_env() -> HashMap<String, String> {
     let mut env = HashMap::new();
@@ -114,7 +120,13 @@ pub struct FlowSteeringNote {
 }
 
 /// One commit the implementation recorded, projected onto the view.
+///
+/// A checkpoint is one commit: the agent committed a coherent unit, ran a
+/// check in its worktree, and recorded the result. The command and output are
+/// the local check that ran; `commit_url`, `checks_url`, and `ci_url` are the
+/// forge pages for that commit, filled once the branch is pushed.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct FlowCheckpoint {
     pub id: String,
     pub timestamp: String,
@@ -122,6 +134,16 @@ pub struct FlowCheckpoint {
     pub files: u64,
     pub commit: String,
     pub verification: String,
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub output: String,
+    #[serde(default)]
+    pub commit_url: String,
+    #[serde(default)]
+    pub checks_url: String,
+    #[serde(default)]
+    pub ci_url: String,
 }
 
 /// The newest recorded verification result.
@@ -308,7 +330,7 @@ fn first_line(text: &str) -> String {
         .to_string()
 }
 
-fn bounded_tail(text: &str) -> String {
+pub(crate) fn bounded_tail(text: &str) -> String {
     let count = text.chars().count();
     if count <= OUTPUT_TAIL_MAX {
         return text.to_string();
@@ -400,6 +422,21 @@ fn checkpoint_from_value(entry: &Value) -> Option<FlowCheckpoint> {
         files: checkpoint_files(entry.get("files")),
         commit: short,
         verification: verification_status(entry.get("verification")),
+        command: entry
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        output: entry
+            .get("output")
+            .and_then(Value::as_str)
+            .map(bounded_tail)
+            .unwrap_or_default(),
+        // A record names only the local check. The forge links are projected
+        // from the pushed branch, never stored in the agent's own log.
+        commit_url: String::new(),
+        checks_url: String::new(),
+        ci_url: String::new(),
     })
 }
 
@@ -644,6 +681,10 @@ struct Inner {
     pr_busy: bool,
     /// The newest checkpoint tip a busy PR sync must pick up when it finishes.
     pr_pending_tip: Option<String>,
+    /// Full commits whose CI run lookup is in flight.
+    ci_resolving: HashSet<String>,
+    /// Last CI lookup and its count for each full commit.
+    ci_attempts: HashMap<String, (i64, u32)>,
     restart_notice: Option<String>,
     started_at: String,
     forge: Arc<dyn FlowForge>,
@@ -976,6 +1017,8 @@ impl FlowMode {
                 quiet: false,
                 pr_busy: false,
                 pr_pending_tip: None,
+                ci_resolving: HashSet::new(),
+                ci_attempts: HashMap::new(),
                 restart_notice: None,
                 started_at: now_iso(),
                 forge,
@@ -1863,6 +1906,8 @@ impl FlowMode {
             let mut inner = self.lock();
             inner.session = Some(session_snapshot.clone());
             inner.persisted_goal = missing_goal;
+            inner.ci_resolving.clear();
+            inner.ci_attempts.clear();
         }
         self.persist();
 
@@ -2084,6 +2129,8 @@ impl FlowMode {
             let mut inner = self.lock();
             inner.session = Some(session);
             inner.persisted_goal = None;
+            inner.ci_resolving.clear();
+            inner.ci_attempts.clear();
         }
         self.persist();
         self.persist_artifacts();
@@ -3598,7 +3645,7 @@ impl FlowMode {
 
     // --------------------------------------------------------- checkpoints
 
-    async fn sync_checkpoints(&self, session: &Session) {
+    async fn sync_checkpoints(self: &Arc<Self>, session: &Session) {
         let Some(base) = session.base_revision.clone() else {
             return;
         };
@@ -3669,107 +3716,230 @@ impl FlowMode {
             file_counts.insert(hash.clone(), count);
         }
 
-        let (changed, checkpoints, push_tip) = {
+        // A commit reaches the forge only when the server pushed the branch,
+        // and the PR is the durable proof that it did.
+        let target = if session.pr.is_some() {
+            self.target().await
+        } else {
+            None
+        };
+        let links: HashMap<String, (String, String)> = match &target {
+            Some(target) => commits
+                .iter()
+                .filter_map(|(hash, _, _)| {
+                    Some((
+                        short_commit(hash),
+                        (commit_web_url(target, hash)?, checks_web_url(target, hash)?),
+                    ))
+                })
+                .collect(),
+            None => HashMap::new(),
+        };
+
+        let mut changed = false;
+        let push_tip: Option<String>;
+        let mut ci_candidates: Vec<(String, String)> = Vec::new();
+        let checkpoints: Vec<FlowCheckpoint>;
+        {
             let mut inner = self.lock();
-            let Some(current) = inner
-                .session
-                .as_mut()
-                .filter(|current| current.id == session.id)
-            else {
-                return;
-            };
-            let mut changed = false;
-            for (hash, subject, timestamp) in commits.iter() {
-                let short = short_commit(hash);
-                let index = current
-                    .checkpoints
-                    .iter()
-                    .position(|entry| short_commit(&entry.commit) == short);
-                let record = recorded.iter().find(|entry| {
-                    entry
-                        .get("commit")
-                        .and_then(Value::as_str)
-                        .is_some_and(|commit| hash.starts_with(commit))
-                });
-                let id = checkpoint_id(
-                    record
-                        .and_then(|record| record.get("id"))
-                        .and_then(Value::as_str),
-                    &short,
-                    |id| {
-                        current
-                            .checkpoints
-                            .iter()
-                            .enumerate()
-                            .any(|(position, entry)| Some(position) != index && entry.id == id)
-                    },
-                );
-                match record {
-                    Some(record) => {
-                        let entry = FlowCheckpoint {
-                            id,
-                            timestamp: record
-                                .get("timestamp")
+            {
+                let Some(current) = inner
+                    .session
+                    .as_mut()
+                    .filter(|current| current.id == session.id)
+                else {
+                    return;
+                };
+                for (hash, subject, timestamp) in commits.iter() {
+                    let short = short_commit(hash);
+                    let index = current
+                        .checkpoints
+                        .iter()
+                        .position(|entry| short_commit(&entry.commit) == short);
+                    let record = recorded.iter().find(|entry| {
+                        entry
+                            .get("commit")
+                            .and_then(Value::as_str)
+                            .is_some_and(|commit| hash.starts_with(commit))
+                    });
+                    let id = checkpoint_id(
+                        record
+                            .and_then(|record| record.get("id"))
+                            .and_then(Value::as_str),
+                        &short,
+                        |id| {
+                            current
+                                .checkpoints
+                                .iter()
+                                .enumerate()
+                                .any(|(position, entry)| Some(position) != index && entry.id == id)
+                        },
+                    );
+                    let (commit_url, checks_url) = links.get(&short).cloned().unwrap_or_default();
+                    match record {
+                        Some(record) => {
+                            let existing = index.and_then(|index| current.checkpoints.get(index));
+                            let command = record
+                                .get("command")
                                 .and_then(Value::as_str)
-                                .map(str::to_string)
-                                .unwrap_or_else(|| timestamp.clone()),
-                            summary: record
-                                .get("summary")
+                                .unwrap_or("")
+                                .to_string();
+                            let output = record
+                                .get("output")
                                 .and_then(Value::as_str)
-                                .map(str::to_string)
-                                .unwrap_or_else(|| subject.clone()),
-                            files: checkpoint_files(record.get("files")),
-                            commit: short.clone(),
-                            verification: verification_status(record.get("verification")),
-                        };
-                        match index {
-                            None => current.checkpoints.push(entry),
-                            Some(index) => {
-                                let existing = &current.checkpoints[index];
-                                if existing.id == entry.id
-                                    && existing.timestamp == entry.timestamp
-                                    && existing.summary == entry.summary
-                                    && existing.files == entry.files
-                                    && existing.commit == entry.commit
-                                    && existing.verification == entry.verification
-                                {
-                                    continue;
+                                .map(bounded_tail)
+                                .unwrap_or_default();
+                            let entry = FlowCheckpoint {
+                                id,
+                                timestamp: record
+                                    .get("timestamp")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string)
+                                    .unwrap_or_else(|| timestamp.clone()),
+                                summary: record
+                                    .get("summary")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string)
+                                    .unwrap_or_else(|| subject.clone()),
+                                files: checkpoint_files(record.get("files")),
+                                commit: short.clone(),
+                                verification: verification_status(record.get("verification")),
+                                command: if command.is_empty() {
+                                    existing
+                                        .map(|entry| entry.command.clone())
+                                        .unwrap_or_default()
+                                } else {
+                                    command
+                                },
+                                output: if output.is_empty() {
+                                    existing
+                                        .map(|entry| entry.output.clone())
+                                        .unwrap_or_default()
+                                } else {
+                                    output
+                                },
+                                commit_url: if commit_url.is_empty() {
+                                    existing
+                                        .map(|entry| entry.commit_url.clone())
+                                        .unwrap_or_default()
+                                } else {
+                                    commit_url
+                                },
+                                checks_url: if checks_url.is_empty() {
+                                    existing
+                                        .map(|entry| entry.checks_url.clone())
+                                        .unwrap_or_default()
+                                } else {
+                                    checks_url
+                                },
+                                ci_url: existing
+                                    .map(|entry| entry.ci_url.clone())
+                                    .unwrap_or_default(),
+                            };
+                            match index {
+                                None => {
+                                    current.checkpoints.push(entry);
+                                    changed = true;
                                 }
-                                current.checkpoints[index] = entry;
+                                Some(index) => {
+                                    if current.checkpoints[index] == entry {
+                                        continue;
+                                    }
+                                    current.checkpoints[index] = entry;
+                                    changed = true;
+                                }
                             }
                         }
-                    }
-                    None => {
-                        if index.is_some() {
-                            continue;
-                        }
-                        let verification = current
-                            .verification
-                            .as_ref()
-                            .map(|verification| verification.status.clone())
-                            .unwrap_or_else(|| STALE_VERIFICATION.to_string());
-                        current.checkpoints.push(FlowCheckpoint {
-                            id,
-                            timestamp: timestamp.clone(),
-                            summary: subject.clone(),
-                            files: file_counts.get(hash).copied().unwrap_or(0),
-                            commit: short.clone(),
-                            verification,
-                        });
+                        None => match index {
+                            None => {
+                                let verification = current
+                                    .verification
+                                    .as_ref()
+                                    .map(|verification| verification.status.clone())
+                                    .unwrap_or_else(|| STALE_VERIFICATION.to_string());
+                                current.checkpoints.push(FlowCheckpoint {
+                                    id,
+                                    timestamp: timestamp.clone(),
+                                    summary: subject.clone(),
+                                    files: file_counts.get(hash).copied().unwrap_or(0),
+                                    commit: short.clone(),
+                                    verification,
+                                    command: String::new(),
+                                    output: String::new(),
+                                    commit_url,
+                                    checks_url,
+                                    ci_url: String::new(),
+                                });
+                                changed = true;
+                            }
+                            Some(index) => {
+                                let existing = &mut current.checkpoints[index];
+                                let mut entry_changed = false;
+                                if existing.commit_url.is_empty() && !commit_url.is_empty() {
+                                    existing.commit_url = commit_url;
+                                    entry_changed = true;
+                                }
+                                if existing.checks_url.is_empty() && !checks_url.is_empty() {
+                                    existing.checks_url = checks_url;
+                                    entry_changed = true;
+                                }
+                                changed |= entry_changed;
+                            }
+                        },
                     }
                 }
-                changed = true;
+                let tip = commits
+                    .last()
+                    .map(|(hash, _, _)| hash.clone())
+                    .unwrap_or_default();
+                let push = !tip.is_empty()
+                    && current.pushed_tip.as_deref() != Some(tip.as_str())
+                    && current.pr_failed_tip.as_deref() != Some(tip.as_str());
+                push_tip = push.then_some(tip);
+                checkpoints = current.checkpoints.clone();
             }
-            let tip = commits
-                .last()
-                .map(|(hash, _, _)| hash.clone())
-                .unwrap_or_default();
-            let push = !tip.is_empty()
-                && current.pushed_tip.as_deref() != Some(tip.as_str())
-                && current.pr_failed_tip.as_deref() != Some(tip.as_str());
-            let checkpoints = current.checkpoints.clone();
-            (changed, checkpoints, push.then_some(tip))
-        };
+
+            if target.is_some() {
+                let Inner {
+                    session: current,
+                    ci_attempts,
+                    ci_resolving,
+                    ..
+                } = &mut *inner;
+                let mut pending = Vec::new();
+                if let Some(current) = current
+                    .as_ref()
+                    .filter(|current| current.id == session.id && current.pr.is_some())
+                {
+                    let now = crate::providers::now_millis();
+                    for (hash, _, _) in commits.iter() {
+                        let short = short_commit(hash);
+                        let Some(checkpoint) = current
+                            .checkpoints
+                            .iter()
+                            .find(|checkpoint| checkpoint.commit == short)
+                        else {
+                            continue;
+                        };
+                        if !checkpoint.ci_url.is_empty() {
+                            continue;
+                        }
+                        if let Some((at, count)) = ci_attempts.get(hash).copied() {
+                            if count >= CI_MAX_ATTEMPTS || now.saturating_sub(at) < CI_RETRY_MS {
+                                continue;
+                            }
+                        }
+                        pending.push((hash.clone(), short));
+                    }
+                }
+                for (full, short) in pending {
+                    if ci_resolving.contains(&full) {
+                        continue;
+                    }
+                    ci_candidates.push((full, short));
+                }
+            }
+        }
         if changed {
             self.persist();
             self.broadcast(json!({"type": "flowCheckpoints", "checkpoints": checkpoints}));
@@ -3777,6 +3947,67 @@ impl FlowMode {
         if let Some(tip) = push_tip {
             self.sync_pull_request(&session.id, &tip).await;
         }
+        if let Some(target) = target {
+            for (full, short) in ci_candidates {
+                self.spawn_ci_lookup(target.clone(), session.id.clone(), full, short);
+            }
+        }
+    }
+
+    /// Resolves one commit's CI run without holding a tick open. A commit with
+    /// no run keeps its checks page and is looked up again on a bounded retry.
+    fn spawn_ci_lookup(
+        self: &Arc<Self>,
+        target: ForgeTarget,
+        session_id: String,
+        full: String,
+        short: String,
+    ) {
+        {
+            let mut inner = self.lock();
+            if !inner.ci_resolving.insert(full.clone()) {
+                return;
+            }
+            let attempt = inner.ci_attempts.entry(full.clone()).or_insert((0, 0));
+            attempt.0 = crate::providers::now_millis();
+            attempt.1 = attempt.1.saturating_add(1);
+        }
+        let mode = Arc::clone(self);
+        tokio::spawn(async move {
+            let cwd = mode.repo_dir();
+            let forge = Arc::clone(&mode.lock().forge);
+            let found =
+                tokio::time::timeout(CI_LOOKUP_TIMEOUT, forge.ci_run_url(&cwd, &target, &full))
+                    .await;
+            let url = match found {
+                Ok(Ok(Some(url))) => Some(url),
+                _ => None,
+            };
+            let mut inner = mode.lock();
+            inner.ci_resolving.remove(&full);
+            let Some(current) = inner
+                .session
+                .as_mut()
+                .filter(|current| current.id == session_id)
+            else {
+                return;
+            };
+            let Some(checkpoint) = current
+                .checkpoints
+                .iter_mut()
+                .find(|checkpoint| checkpoint.commit == short)
+            else {
+                return;
+            };
+            let Some(url) = url.filter(|_| checkpoint.ci_url.is_empty()) else {
+                return;
+            };
+            checkpoint.ci_url = url;
+            let checkpoints = current.checkpoints.clone();
+            drop(inner);
+            mode.persist();
+            mode.broadcast(json!({"type": "flowCheckpoints", "checkpoints": checkpoints}));
+        });
     }
 
     // --------------------------------------------------------------- forge
@@ -3948,7 +4179,13 @@ impl FlowMode {
             return None;
         }
         let environment: HashMap<String, String> = std::env::vars().collect();
-        classify_origin(&remote.stdout, &environment)
+        let target = classify_origin(&remote.stdout, &environment);
+        if let Some(target) = &target {
+            // A session's origin does not change under it; one resolution
+            // keeps every checkpoint tick off a git child process.
+            self.lock().forge_target = Some(target.clone());
+        }
+        target
     }
 
     async fn retry_pr(&self) {
@@ -5686,8 +5923,22 @@ mod tests {
             serde_json::from_str(r#"{"commit":"0123456789abcdef","files":2.0}"#).expect("a line");
         let restored = checkpoint_from_value(&legacy).expect("a restored checkpoint");
         assert_eq!(restored.files, 2);
+        assert_eq!(restored.command, "");
+        assert_eq!(restored.output, "");
         assert_eq!(checkpoint_files(None), 0);
         assert_eq!(checkpoint_files(Some(&json!("2"))), 0);
+
+        // The checkpoint carries the local check that produced its verdict.
+        let checked = checkpoint_from_value(&json!({
+            "commit": "0123456789abcdef",
+            "files": 2,
+            "verification": "passed",
+            "command": "cargo test --workspace",
+            "output": "test result: ok. 1 passed\n",
+        }))
+        .expect("a checked checkpoint");
+        assert_eq!(checked.command, "cargo test --workspace");
+        assert_eq!(checked.output, "test result: ok. 1 passed\n");
     }
 
     #[test]

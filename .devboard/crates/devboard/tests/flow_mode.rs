@@ -716,8 +716,9 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     assert_eq!(second["category"], "data");
     assert_eq!(first["accepted"], false);
 
-    // The checkpoint and verification the stub recorded reach the view.
-    client
+    // The checkpoint and verification the stub recorded reach the view, with
+    // the local check that produced the verdict.
+    let checkpoint_frame = client
         .wait_for("a checkpoint", |frame| {
             frame["type"] == "flowCheckpoints"
                 && frame["checkpoints"]
@@ -725,6 +726,12 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
                     .is_some_and(|checkpoints| !checkpoints.is_empty())
         })
         .await;
+    let checkpoint = &checkpoint_frame["checkpoints"][0];
+    assert_eq!(checkpoint["command"], json!("bun test"));
+    assert_eq!(
+        checkpoint["output"],
+        json!("0 failing tests: fixture verification passed\n")
+    );
     client
         .wait_for("a verification", |frame| {
             frame["type"] == "flowVerification" && frame["verification"]["status"] == "passed"
@@ -737,6 +744,32 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         })
         .await;
     assert_eq!(draft["pr"]["number"], json!(7));
+    // The commit now has its forge pages, and the stub reports a CI run for it.
+    let linked = client
+        .wait_for("a checkpoint with forge links", |frame| {
+            frame["type"] == "flowCheckpoints"
+                && frame["checkpoints"].as_array().is_some_and(|checkpoints| {
+                    checkpoints.first().is_some_and(|checkpoint| {
+                        checkpoint["ciUrl"]
+                            .as_str()
+                            .is_some_and(|url| !url.is_empty())
+                    })
+                })
+        })
+        .await;
+    let checkpoint = &linked["checkpoints"][0];
+    let commit_url = checkpoint["commitUrl"].as_str().expect("the commit URL");
+    let checks_url = checkpoint["checksUrl"].as_str().expect("the checks URL");
+    let ci_url = checkpoint["ciUrl"].as_str().expect("the CI URL");
+    assert!(
+        commit_url.starts_with("https://forge.test/acme/fixture/commit/"),
+        "{commit_url}"
+    );
+    assert_eq!(checks_url, format!("{commit_url}/checks"));
+    assert!(
+        ci_url.starts_with("https://forge.test/acme/fixture/actions/runs/"),
+        "{ci_url}"
+    );
 
     // --- widget acceptance is a required boolean at the REST surface
     assert_eq!(
@@ -1785,6 +1818,18 @@ fn recorded_gitlab() -> (Exec, Arc<Mutex<RecordedGitlab>>) {
                         code: 0,
                         ..ExecResult::default()
                     },
+                    ("api", _)
+                        if args.iter().any(|argument| {
+                            argument.contains("repository/commits/")
+                                && argument.contains("/pipelines")
+                        }) =>
+                    {
+                        ExecResult {
+                            stdout: "https://gitlab.test/acme/fixture/-/pipelines/9\n".to_string(),
+                            code: 0,
+                            ..ExecResult::default()
+                        }
+                    }
                     ("api", _) => ExecResult {
                         stdout: json!({"permissions": {"project_access": {"access_level": 40}}})
                             .to_string(),
@@ -1860,6 +1905,41 @@ fn recorded_updates(state: &Arc<Mutex<RecordedGitlab>>) -> Vec<Vec<String>> {
         })
         .cloned()
         .collect()
+}
+
+/// A GitLab commit's CI link is its pipeline page, read from the commit's
+/// own pipelines through `glab api`.
+#[tokio::test]
+async fn a_gitlab_commit_reads_its_ci_run_from_its_pipelines() {
+    let scratch = Scratch::new("gitlab-ci");
+    let (exec, state) = recorded_gitlab();
+    let forge = CommandFlowForge::with_seams(exec, unreachable_transport(), HashMap::new(), 5_000);
+    let target = ForgeTarget {
+        forge: "gitlab".to_string(),
+        host: "gitlab.test".to_string(),
+        project: "acme/fixture".to_string(),
+        base_url: None,
+    };
+    let url = forge
+        .ci_run_url(scratch.path(), &target, "abc1234deadbeef")
+        .await
+        .expect("the pipeline lookup");
+    assert_eq!(
+        url.as_deref(),
+        Some("https://gitlab.test/acme/fixture/-/pipelines/9")
+    );
+    let calls = state.lock().expect("the recorded glab state").calls.clone();
+    let pipeline = calls
+        .iter()
+        .find(|args| {
+            args.iter()
+                .any(|argument| argument.contains("repository/commits/abc1234deadbeef/pipelines"))
+        })
+        .expect("the commit pipeline call");
+    assert!(
+        pipeline.iter().any(|argument| argument == "--jq"),
+        "{pipeline:?}"
+    );
 }
 
 #[tokio::test]

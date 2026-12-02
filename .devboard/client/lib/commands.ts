@@ -740,14 +740,15 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
   for (const checkpoint of flow.checkpoints) {
     add({
       id: `flow.checkpoint.open.${checkpoint.id}`,
-      title: `Open checkpoint ${checkpoint.summary}`,
-      group: "Flow checkpoints",
+      title: `Open commit ${checkpoint.commit} ${checkpoint.summary}`,
+      group: "Flow commits",
+      keywords: checkpoint.commit,
       run: () =>
         ctx.openTab("flow", {
           id: tabId("checkpoint", checkpoint.id),
           kind: "checkpoint",
           resourceId: checkpoint.id,
-          title: checkpoint.summary,
+          title: `${checkpoint.commit} ${checkpoint.summary}`,
         }),
     });
   }

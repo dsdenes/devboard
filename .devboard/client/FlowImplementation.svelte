@@ -116,13 +116,13 @@
                   : "empty"}
           >
             {#if flow.steeringMerged}
-              Session merged; no checkpoint will read notes
+              Session merged; no commit will read notes
             {:else if pendingSteering > 0}
-              {pendingSteering} note{pendingSteering === 1 ? "" : "s"} waiting for the next checkpoint
+              {pendingSteering} note{pendingSteering === 1 ? "" : "s"} waiting for the next commit
             {:else if flow.steering.length > 0}
               All notes read
             {:else}
-              Read at the next checkpoint
+              Read at the next commit
             {/if}
           </span>
         </div>
@@ -297,7 +297,7 @@
 
       <section class="panel" data-testid="flow-checkpoints-section">
         <div class="panel__header">
-          <h2 class="panel__title">Checkpoints</h2>
+          <h2 class="panel__title">Commits</h2>
           <span class="muted">{flow.checkpoints.length}</span>
         </div>
         <div class="panel__body panel__body--flush">
@@ -310,13 +310,16 @@
               data-command={`flow.checkpoint.open.${entry.id}`}
               onclick={() => openCheckpoint(entry)}
             >
-              <span class="sidebar-item__label">{entry.summary}</span>
+              <span class="sidebar-item__label">
+                <span class="mono muted">{entry.commit}</span>
+                {entry.summary}
+              </span>
               <span class="badge" data-tone={verificationTone(entry.verification)}>
                 {entry.verification}
               </span>
             </Button>
           {:else}
-            <p class="empty">No checkpoints.</p>
+            <p class="empty">No commits.</p>
           {/each}
         </div>
       </section>
@@ -435,6 +438,10 @@
             </span>
           </div>
           <div class="panel__body stack-xs">
+            <p class="muted" style="margin: 0;" data-testid="flow-verification-source">
+              The latest local check the implementation agent ran in the worktree: deterministic
+              command output, not an LLM review and not a CI run.
+            </p>
             <p class="mono" style="margin: 0;">{flow.verification.command}</p>
             <p class="muted" style="margin: 0;">{flow.verification.timestamp}</p>
             <pre class="verification-output">{outputTail(flow.verification.output)}</pre>

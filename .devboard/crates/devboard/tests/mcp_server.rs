@@ -2159,6 +2159,64 @@ async fn a_recorded_checkpoint_writes_its_file_count_as_an_integer() {
     }
 }
 
+/// The checkpoint carries the check that produced its verdict: the command
+/// and bounded output the agent recorded immediately before it. A verdict that
+/// does not match the recorded file belongs to another unit and is not
+/// attached.
+#[tokio::test]
+async fn a_recorded_checkpoint_carries_the_verification_it_names() {
+    let context = fixture("checkpoint-verification");
+    let session_directory = context.state_dir.join("flow").join("session-a");
+    std::fs::create_dir_all(&session_directory).expect("the flow session directory");
+    std::fs::write(
+        session_directory.join("verification.json"),
+        json!({
+            "command": "cargo test --workspace",
+            "status": "passed",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "output": "test result: ok. 1 passed; 0 failed\n",
+        })
+        .to_string(),
+    )
+    .expect("the recorded verification");
+    let requests = vec![
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "flow_checkpoint_record", "arguments": {
+            "sessionDir": "session-a",
+            "commit": "0123456789abcdef",
+            "summary": "a verified unit",
+            "verification": "passed",
+        }}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "flow_checkpoint_record", "arguments": {
+            "sessionDir": "session-a",
+            "commit": "fedcba9876543210",
+            "summary": "another unit's result",
+            "verification": "failed",
+        }}}),
+    ];
+    let frames = drive(&context, &requests).await;
+    for id in [1, 2] {
+        let response = reply(&frames, id);
+        assert!(response.get("error").is_none(), "id {id}: {response}");
+        assert_ne!(
+            response["result"]["isError"],
+            json!(true),
+            "id {id} records: {response}"
+        );
+    }
+    let path = session_directory.join("checkpoints.jsonl");
+    let text = std::fs::read_to_string(&path).expect("the checkpoint log");
+    let lines: Vec<Value> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("a checkpoint line"))
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["command"], "cargo test --workspace");
+    assert_eq!(lines[0]["output"], "test result: ok. 1 passed; 0 failed\n");
+    assert_eq!(lines[1]["command"], "");
+    assert_eq!(lines[1]["output"], "");
+}
+
 /// The PR Style tool stages the analyzer's own body. Forge links in its
 /// authored tables and provenance line are Markdown, not host paths, and the
 /// staging root follows the checkout the run serves.

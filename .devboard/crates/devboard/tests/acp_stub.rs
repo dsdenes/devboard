@@ -1125,6 +1125,11 @@ async fn flow_implementation_commits_checkpoints() {
     assert_eq!(checkpoints[0]["files"], json!(2));
     assert_eq!(checkpoints[1]["files"], json!(3));
     assert_eq!(checkpoints[1]["verification"], json!("passed"));
+    assert_eq!(checkpoints[0]["command"], json!("bun test"));
+    assert_eq!(
+        checkpoints[0]["output"],
+        json!("0 failing tests: fixture verification passed\n")
+    );
     let steering =
         std::fs::read_to_string(scratch.path().join("steering-applied.txt")).unwrap_or_default();
     assert_eq!(steering, "prefer smaller units\n");

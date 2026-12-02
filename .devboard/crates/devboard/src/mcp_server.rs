@@ -1926,6 +1926,32 @@ fn record_flow_checkpoint(
         None => now_iso(),
         Some(value) => non_empty(Some(value), "timestamp")?,
     };
+    // A checkpoint carries the check that produced its verdict, so the view
+    // can say what actually ran. The agent records verification.json
+    // immediately before this call; a status mismatch means that file belongs
+    // to another unit and is not attached.
+    let recorded = std::fs::read_to_string(directory.join("verification.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let (command, output) = recorded
+        .filter(|stored| {
+            stored.get("status").and_then(Value::as_str) == Some(verification.as_str())
+        })
+        .map(|stored| {
+            (
+                stored
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                stored
+                    .get("output")
+                    .and_then(Value::as_str)
+                    .map(crate::flow_mode::bounded_tail)
+                    .unwrap_or_default(),
+            )
+        })
+        .unwrap_or_default();
     let path = directory.join("checkpoints.jsonl");
     append_line(
         &path,
@@ -1936,6 +1962,8 @@ fn record_flow_checkpoint(
             "files": files,
             "commit": commit,
             "verification": verification,
+            "command": command,
+            "output": output,
         }),
     )
     .map_err(|error| error.to_string())?;

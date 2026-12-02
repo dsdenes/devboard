@@ -1404,7 +1404,7 @@ page. Goal Mode is the goal, ADR, epic,
 lifecycle, and skills interface described above. Flow Mode is one implementation session that the
 developer steers while it works: the developer interviews for a goal, starts an implementation
 agent in an isolated worktree, reviews the changes as color-coded widgets, discusses a widget with
-a read-only agent, and writes steering notes the agent consumes between checkpoints; the decision
+a read-only agent, and writes steering notes the agent consumes between commits; the decision
 board is a read-only view of the sections the server and the implementation append.
 
 ### One mode at a time
@@ -1469,13 +1469,15 @@ a new goal.
 
 The implementation commits each coherent unit itself, records the unit's verification through
 `flow_verification_record`, and appends one checkpoint through `flow_checkpoint_record`; it never
-pushes. The server reads its commits, reconciles the recorded checkpoints, follows the diff, and
-runs the change analyst whenever the diff changes. A recorded checkpoint is authoritative for its
-commit: when the watcher projected that commit before the record arrived, the next pass replaces
-the projected summary, file count, and verdict with the recorded values. The developer watches
-activity, answers implementation questions, accepts or refuses widgets, and writes steering notes
-and decisions while it works. A refused widget becomes a steering note telling the agent to
-abandon that change and implement another solution.
+pushes. Each checkpoint is one commit, and the view labels it a commit: the sidebar's Commits
+group shows its short sha and the verification result the agent recorded for it. The server reads
+its commits, reconciles the recorded checkpoints, follows the diff, and runs the change analyst
+whenever the diff changes. A recorded checkpoint is authoritative for its commit: when the watcher
+projected that commit before the record arrived, the next pass replaces the projected summary,
+file count, verdict, and check with the recorded values. The developer watches activity, answers
+implementation questions, accepts or refuses widgets, and writes steering notes and decisions
+while it works. A refused widget becomes a steering note telling the agent to abandon that change
+and implement another solution.
 
 ### Session state
 
@@ -1491,12 +1493,12 @@ never committed and never written into the host.
 |`decisions.md`|The decision board: appended timestamped sections.|
 |`steering.jsonl`|Append-only developer steering notes.|
 |`steering-ack.jsonl`|The ids of steering notes the implementation acknowledged through `flow_steering_ack`.|
-|`checkpoints.jsonl`|One JSON line per commit recorded through `flow_checkpoint_record`: id, time, summary, files, sha, verification.|
+|`checkpoints.jsonl`|One JSON line per commit recorded through `flow_checkpoint_record`: id, time, summary, files, sha, verification, command, output. The command and output are the local check the agent recorded immediately before the checkpoint.|
 |`verification.json`|Latest result recorded through `flow_verification_record`: command, status, timestamp, output.|
 |`changes.json`|The current changed files with status, insertion and deletion counts, and diffs.|
 |`accepted.json`|The widget signatures the developer accepted.|
 |`blockers.jsonl`|One JSON line per distinct `DEVBOARD-BLOCKED:` marker text an implementation printed.|
-|`session.json`|Machine state: ids, status, worktree, branch, base, widgets, checkpoints, PR.|
+|`session.json`|Machine state: ids, status, worktree, branch, base, widgets, checkpoints, PR. A checkpoint also carries the forge's `commitUrl` and `checksUrl` once the branch is pushed, and `ciUrl` when the forge reports a CI run for that commit; with no reported run the checks page is the verification link.|
 |`request.json`|Analyst input: goal, decisions, changed files and diffs, previous widgets.|
 |`widgets.json`|The complete widget list the change analyst registered through `flow_widgets_register`.|
 
@@ -4082,8 +4084,9 @@ from those headers and parses only the matching file, so one read does not cost 
   and returns the recorded path and count. `flow_steering_ack` appends the consumed steering ids
   once each to `steering-ack.jsonl` and returns the written and already-recorded ids.
   `flow_checkpoint_record` appends one checkpoint to `checkpoints.jsonl` and returns its id and
-  commit, and `flow_verification_record` replaces `verification.json` and returns the recorded
-  status. The session directory must sit under `<STATE_DIR>/flow/`.
+  commit; it snapshots the matching `verification.json` command and bounded output into the
+  record, so the view can say what actually ran, and `flow_verification_record` replaces
+  `verification.json` and returns the recorded status. The session directory must sit under `<STATE_DIR>/flow/`.
 - `discover_sheet_stage`, `discover_contribution_stage`, `discover_glossary_stage`,
   `discover_significance_stage`, and `discover_skill_stage` write one Discover agent's staged slice
   under `<REPO_DIR>/.omp/discover/staging/` and return the path and identity. Publication reads
