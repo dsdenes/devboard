@@ -89,7 +89,7 @@ async function prepareRepo(label: string, origin: string | null): Promise<Fixtur
   return { repoDir, stateDir, adrsDir, goalFile: path.join(repoDir, "GOAL.md") };
 }
 
-async function startDashboard(
+async function startThrowawayDashboard(
   repo: { repoDir: string; stateDir: string; adrsDir: string; goalFile: string },
   extra: NodeJS.ProcessEnv = {},
 ): Promise<Dashboard> {
@@ -220,7 +220,7 @@ test("the Issues surface reads the live Gitea origin and starts no forge CLI", a
 test("an origin that names no forge refuses and names the origin", async ({ page }) => {
   const repo = await prepareRepo("no-origin", null);
   const before = forgeRecorderLines();
-  const dashboard = await startDashboard(repo);
+  const dashboard = await startThrowawayDashboard(repo);
   try {
     await openIssues(page, dashboard.baseUrl);
     const error = page.locator('[data-testid="issues-poll-error"]');
@@ -245,7 +245,7 @@ test("a refused Gitea connection names the forge and the cause", async ({ page }
   };
   mkdirSync(repo.stateDir, { recursive: true });
   const before = forgeRecorderLines();
-  const dashboard = await startDashboard(repo, {
+  const dashboard = await startThrowawayDashboard(repo, {
     DEVBOARD_GITEA_URL: "http://127.0.0.1:1",
     GITEA_TOKEN: process.env.GITEA_TOKEN ?? "fixture-token",
   });

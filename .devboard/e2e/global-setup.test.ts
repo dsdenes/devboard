@@ -10,7 +10,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { harnessVersionOf } from "./global-setup.ts";
+import { harnessVersionOf } from "./fixture.ts";
 import { tmpDir } from "./paths.ts";
 
 const scratch = path.join(tmpDir, "version-probe");
