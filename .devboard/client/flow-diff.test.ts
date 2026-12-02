@@ -243,18 +243,51 @@ afterEach(() => {
   HTMLCanvasElement.prototype.getContext = originalGetContext;
 });
 
-test("a conversation detail keeps its right-side diff pane for the decision's files", async () => {
+test("a decision's conversation renders inline below its button row, with no tab", async () => {
   seedFlow();
-  flow.conversation = { decisionId: "decision-1", messages: [], activity: [], question: null };
-  const view = openTab("conversation", "decision-1", "Decision conversation");
+  flow.conversation = {
+    decisionId: "decision-1",
+    messages: [
+      { role: "developer", text: "Why this renderer?" },
+      { role: "agent", text: "One pane per file." },
+    ],
+    activity: ["Reading the diff renderer"],
+    question: { id: 7, message: "Keep the hunk header?", options: [] },
+  };
+  const opened: unknown[] = [];
+  const view = openTab("decision", "decision-1", "Move the diff rendering", (tab) =>
+    opened.push(tab),
+  );
   await tick();
 
-  expect(view.getByText("Decision diff")).not.toBeNull();
-  expect(view.getAllByTestId("flow-diff-header")).toHaveLength(2);
+  // The page is the decision detail, and the conversation opened no tab.
+  expect(opened).toHaveLength(0);
+  expect(view.getByTestId("flow-decision-detail")).not.toBeNull();
+
+  // The panel sits directly below the Accept / Discuss / Refuse row.
+  const panel = view.getByTestId("flow-conversation");
+  const row = view.getByTestId("flow-decision-discuss").parentElement;
+  expect(row?.nextElementSibling).toBe(panel);
+
+  // Every conversation control the separate tab carried is here.
+  expect(view.getByTestId("flow-conversation-messages").textContent).toContain(
+    "Why this renderer?",
+  );
+  expect(view.getByTestId("flow-conversation-question")).not.toBeNull();
+  expect(view.getByTestId("flow-conversation-input")).not.toBeNull();
+  expect(view.getByTestId("send-flow-conversation")).not.toBeNull();
+  expect(view.getByTestId("flow-conclusion")).not.toBeNull();
+  expect(view.getByTestId("send-flow-conclusion")).not.toBeNull();
+  expect(view.getByTestId("close-flow-conversation")).not.toBeNull();
+
+  // The decision's own diff pane stays beside the detail.
+  expect(view.getAllByTestId("flow-diff-header")).toHaveLength(1);
   expect(view.container.querySelector(".unified-diff-view")).not.toBeNull();
-  expect(view.getByTestId("flow-diff-omitted").textContent).toContain("binary");
+  expect(view.getByTestId("flow-decision-diff").textContent).toContain(TEXT_PATH);
 
-  await fireEvent.click(view.getAllByTestId("flow-diff-layout")[0]!);
+  // A stop clears the panel and leaves the decision page open.
+  flow.handleEvent({ type: "flowConversationStopped", decisionId: "decision-1" });
   await tick();
-  expect(view.container.querySelector(".split-diff-view")).not.toBeNull();
+  expect(view.queryByTestId("flow-conversation")).toBeNull();
+  expect(view.getByTestId("flow-decision-detail")).not.toBeNull();
 });

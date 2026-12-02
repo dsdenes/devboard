@@ -233,23 +233,20 @@
     };
   }
 
+  /**
+   * A started conversation renders inline on its decision's tab, so the page
+   * opens that decision and never a conversation tab. A stop only clears
+   * `flow.conversation`: the decision page and its active tab stay.
+   */
   function handleFlowTabEvents(message: Record<string, unknown>): void {
     if (message.type === "flowConversationStarted" && typeof message.decisionId === "string") {
       const decision = flow.decision(message.decisionId);
-      layout.openTab("flow", {
-        id: `conversation:${message.decisionId}`,
-        kind: "conversation",
+      openTab("flow", {
+        id: `decision:${message.decisionId}`,
+        kind: "decision",
         resourceId: message.decisionId,
-        title: decision === null ? "Decision conversation" : `${decision.concept} conversation`,
+        title: decision === null ? "Decision" : decision.concept,
       });
-      return;
-    }
-    if (message.type === "flowConversationStopped" && typeof message.decisionId === "string") {
-      const id = `conversation:${message.decisionId}`;
-      if (layout.tab("flow", id) !== null) {
-        layout.closeTab("flow", id);
-        if (layout.mode === "flow") focusModeAfterTick("flow");
-      }
     }
   }
 
@@ -279,7 +276,6 @@
   const commands = $derived(buildCommands(commandsContext));
 
   let previousMode = layout.mode;
-  let lastFlowConversation: string | null = null;
 
   $effect(() => {
     const mode = layout.mode;
@@ -302,21 +298,6 @@
       void layout.activeTab[mode];
     }
     layout.persist();
-  });
-
-  $effect(() => {
-    const active = flow.conversation === null ? null : `conversation:${flow.conversation.decisionId}`;
-    if (active === lastFlowConversation) return;
-    lastFlowConversation = active;
-    if (active !== null && flow.conversation !== null) {
-      const decision = flow.decision(flow.conversation.decisionId);
-      layout.openTab("flow", {
-        id: active,
-        kind: "conversation",
-        resourceId: flow.conversation.decisionId,
-        title: decision === null ? "Decision conversation" : `${decision.concept} conversation`,
-      });
-    }
   });
 
   onMount(() => {

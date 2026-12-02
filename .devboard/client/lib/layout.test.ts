@@ -294,6 +294,31 @@ test("a saved widget tab restores as its decision", () => {
   expect(store.activeTab.flow).toBe("decision:w1");
 });
 
+test("a saved conversation tab restores as its decision page", () => {
+  const storage = installStorage();
+  storage.setItem(
+    LAYOUT_KEY,
+    JSON.stringify({
+      version: 1,
+      mode: "flow",
+      theme: "dark",
+      tabs: {
+        flow: [
+          { id: "conversation:w1", kind: "conversation", resourceId: "w1", title: "One conversation" },
+        ],
+      },
+      activeTab: { flow: "conversation:w1" },
+    }),
+  );
+
+  const store = new LayoutStore();
+
+  expect(store.tabs.flow).toEqual([
+    { id: "decision:w1", kind: "decision", resourceId: "w1", title: "One" },
+  ]);
+  expect(store.activeTab.flow).toBe("decision:w1");
+});
+
 test("a saved flow-goal tab restores the separate goal page", () => {
   const storage = installStorage();
   storage.setItem(

@@ -784,15 +784,16 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
           "No question is waiting.",
         ),
       run: () => {
+        const conversation = flow.conversation;
         const tab =
           target === "goal"
             ? { ...FLOW_GOAL_TAB }
-            : target === "conversation" && flow.conversation !== null
+            : target === "conversation" && conversation !== null
               ? {
-                  id: `conversation:${flow.conversation.decisionId}`,
-                  kind: "conversation",
-                  resourceId: flow.conversation.decisionId,
-                  title: "Decision conversation",
+                  id: `decision:${conversation.decisionId}`,
+                  kind: "decision",
+                  resourceId: conversation.decisionId,
+                  title: flow.decision(conversation.decisionId)?.concept ?? "Decision",
                 }
               : { ...FLOW_IMPLEMENTATION_TAB };
         ctx.openTab("flow", tab);

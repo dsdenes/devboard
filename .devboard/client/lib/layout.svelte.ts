@@ -104,6 +104,19 @@ function validTab(value: unknown): value is WorkspaceTab {
 /** A tab a previous revision could persist but this one no longer renders. */
 function normalizeTab(mode: Mode, tab: WorkspaceTab): WorkspaceTab {
   if (mode === "flow" && tab.id === "flow-goal") return { ...FLOW_GOAL_TAB };
+  // The decision conversation renders inline on its decision page, so a saved
+  // conversation tab restores as that decision's tab instead of an empty page.
+  if (mode === "flow" && (tab.kind === "conversation" || tab.id.startsWith("conversation:"))) {
+    const decisionId =
+      tab.resourceId.length > 0 ? tab.resourceId : tab.id.replace(/^conversation:/, "");
+    const suffix = " conversation";
+    return {
+      id: `decision:${decisionId}`,
+      kind: "decision",
+      resourceId: decisionId,
+      title: tab.title.endsWith(suffix) ? tab.title.slice(0, -suffix.length) : tab.title,
+    };
+  }
   // The goal surface moved out of the old Overview, and Steering became a
   // section of the one Implementation page. A saved Decision board tab opens
   // the board again, and a saved widget tab becomes its decision.

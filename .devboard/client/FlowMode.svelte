@@ -7,7 +7,7 @@
   import { createCommandBusy } from "./lib/command-busy.svelte";
   import { layout } from "./lib/layout.svelte";
   import type { WorkspaceTab } from "./lib/layout.svelte";
-  import type { FlowCheckpoint, FlowFile, FlowDecision } from "./lib/types";
+  import type { FlowCheckpoint, FlowConversation, FlowFile, FlowDecision } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import CommandNotice from "./lib/components/CommandNotice.svelte";
@@ -37,9 +37,6 @@
   const focusedFile = $derived(tab?.kind === "file" ? flow.file(tab.resourceId) : null);
   const checkpoint = $derived(
     tab?.kind === "checkpoint" ? flow.checkpoint(tab.resourceId) : null,
-  );
-  const conversationDecision = $derived(
-    flow.conversation === null ? null : flow.decision(flow.conversation.decisionId),
   );
   const selectedDetailFile = $derived.by(() => {
     if (activeDecision === null) return null;
@@ -172,6 +169,114 @@
   </div>
 {/snippet}
 
+{#snippet conversationPanel(convo: FlowConversation)}
+  <section class="panel" data-testid="flow-conversation">
+    <div class="panel__header">
+      <h2 class="panel__title">Decision conversation</h2>
+      <CommandButton
+        variant="outline"
+        label="Close"
+        evidence={() => flow.conversation}
+        command={() => flow.closeConversation()}
+        data-command="flow.conversation.close"
+        data-testid="close-flow-conversation"
+      >
+        Close
+      </CommandButton>
+    </div>
+    <AgentActivityBar
+      identity={`${layout.mode}:decision:${convo.decisionId}`}
+      label="Decision conversation"
+      status="idle"
+      activity={convo.activity}
+      waiting={convo.question !== null}
+    />
+    <div class="panel__body stack-sm">
+      {#if flow.conversationStale}
+        <p class="message" data-severity="warning" data-testid="flow-conversation-stale">
+          This change is no longer current. The conversation is read-only, but the
+          conclusion can still be sent.
+        </p>
+      {/if}
+      <div class="stack-xs" data-testid="flow-conversation-messages">
+        {#each convo.messages as entry, index (index)}
+          <div class="message" data-role={entry.role}>
+            <div class="notification__meta">{entry.role}</div>
+            <p style="margin: 0;">{entry.text}</p>
+          </div>
+        {:else}
+          <p class="empty">No messages yet.</p>
+        {/each}
+      </div>
+      {#if convo.question !== null}
+        <FlowQuestion
+          pending={convo.question}
+          target="conversation"
+          testid="flow-conversation-question"
+        />
+      {/if}
+      <form
+        class="answer-form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          conversationSendPending.start();
+          if (!flow.sendConversation()) conversationSendPending.refuse();
+        }}
+      >
+        <input
+          class="textarea"
+          style="min-height: 28px; padding: 4px 6px;"
+          type="text"
+          bind:value={flow.conversationDraft}
+          placeholder="Message the conversation"
+          aria-label="Conversation message"
+          data-testid="flow-conversation-input"
+        />
+        <Button
+          variant="default"
+          type="submit"
+          label="Send"
+          busy={conversationSendPending.busy}
+          data-command="flow.conversation.send"
+          data-testid="send-flow-conversation"
+          disabled={flow.conversationDraft.trim().length === 0}
+        >
+          Send
+        </Button>
+      </form>
+      {#if conversationSendPending.notice !== null}
+        <CommandNotice
+          text={conversationSendPending.notice}
+          ondismiss={() => conversationSendPending.dismiss()}
+        />
+      {/if}
+      <div class="field">
+        <label class="field__label" for="flow-conclusion">Conclusion</label>
+        <textarea
+          id="flow-conclusion"
+          class="textarea"
+          data-testid="flow-conclusion"
+          bind:value={flow.conclusionDraft}
+        ></textarea>
+      </div>
+      <div class="row-sm" style="justify-content: flex-end;">
+        <CommandButton
+          variant="secondary"
+          label="Send conclusion to implementation"
+          evidence={() => flow.decisions}
+          refusal={() => connection.refusalRevision("sendFlowConclusion")}
+          command={() => flow.sendConclusion()}
+          data-command="flow.conclusion.send"
+          data-testid="send-flow-conclusion"
+          disabled={flow.conclusionDraft.trim().length === 0}
+        >
+          Send conclusion to implementation
+        </CommandButton>
+      </div>
+    </div>
+  </section>
+{/snippet}
+
 {#snippet decisionDetail(entry: FlowDecision)}
   <section
     class="panel"
@@ -249,6 +354,9 @@
           Refuse
         </Button>
       </div>
+      {#if flow.conversation !== null && flow.conversation.decisionId === entry.id}
+        {@render conversationPanel(flow.conversation)}
+      {/if}
       {#if flow.refusingId === entry.id}
         <div class="flow-refuse" data-testid="flow-refuse" style="margin-top: 6px;">
           <textarea
@@ -285,15 +393,6 @@
 {/snippet}
 
 <div class="flow-mode mode-body" data-testid="flow-view" data-status={flow.status}>
-  {#if tab?.kind === "conversation" && flow.conversation !== null}
-    <AgentActivityBar
-      identity={`${layout.mode}:${tab.id}`}
-      label="Decision conversation"
-      status="idle"
-      activity={flow.conversation.activity}
-      waiting={flow.conversation.question !== null}
-    />
-  {/if}
   {#if flow.errorMessage !== null}
     <p class="message" data-testid="flow-error" data-severity="error" role="alert">
       {flow.errorMessage}
@@ -386,129 +485,6 @@
       <p class="empty">This commit is no longer listed.</p>
     {:else}
       <FlowCommitDetail {checkpoint} />
-    {/if}
-  {:else if tab.kind === "conversation"}
-    {#if flow.conversation === null}
-      <p class="empty">No decision conversation is open.</p>
-    {:else}
-      {@const convo = flow.conversation}
-      <DetailSplit id="flow-conversation" label="Conversation diff">
-        {#snippet main()}
-          <section class="panel" data-testid="flow-conversation" style="height: 100%;">
-            <div class="panel__header">
-              <h2 class="panel__title">Decision conversation</h2>
-              <div class="row-sm">
-                <span class="muted" data-testid="flow-conversation-decision">
-                  Decision <code>{convo.decisionId}</code>
-                </span>
-                <CommandButton
-                  variant="outline"
-                  label="Close"
-                  evidence={() => flow.conversation}
-                  command={() => flow.closeConversation()}
-                  data-command="flow.conversation.close"
-                  data-testid="close-flow-conversation"
-                >
-                  Close
-                </CommandButton>
-              </div>
-            </div>
-            <div class="panel__body stack-sm">
-              {#if flow.conversationStale}
-                <p class="message" data-severity="warning" data-testid="flow-conversation-stale">
-                  This change is no longer current. The conversation is read-only, but the
-                  conclusion can still be sent.
-                </p>
-              {/if}
-              <div class="stack-xs" data-testid="flow-conversation-messages">
-                {#each convo.messages as entry, index (index)}
-                  <div class="message" data-role={entry.role}>
-                    <div class="notification__meta">{entry.role}</div>
-                    <p style="margin: 0;">{entry.text}</p>
-                  </div>
-                {:else}
-                  <p class="empty">No messages yet.</p>
-                {/each}
-              </div>
-              {#if convo.question !== null}
-                <FlowQuestion
-                  pending={convo.question}
-                  target="conversation"
-                  testid="flow-conversation-question"
-                />
-              {/if}
-              <form
-                class="answer-form"
-                onsubmit={(event) => {
-                  event.preventDefault();
-                  conversationSendPending.start();
-                  if (!flow.sendConversation()) conversationSendPending.refuse();
-                }}
-              >
-                <input
-                  class="textarea"
-                  style="min-height: 28px; padding: 4px 6px;"
-                  type="text"
-                  bind:value={flow.conversationDraft}
-                  placeholder="Message the conversation"
-                  aria-label="Conversation message"
-                  data-testid="flow-conversation-input"
-                />
-                <Button
-                  variant="default"
-                  type="submit"
-                  label="Send"
-                  busy={conversationSendPending.busy}
-                  data-command="flow.conversation.send"
-                  data-testid="send-flow-conversation"
-                  disabled={flow.conversationDraft.trim().length === 0}
-                >
-                  Send
-                </Button>
-              </form>
-              {#if conversationSendPending.notice !== null}
-                <CommandNotice
-                  text={conversationSendPending.notice}
-                  ondismiss={() => conversationSendPending.dismiss()}
-                />
-              {/if}
-              <div class="field">
-                <label class="field__label" for="flow-conclusion">Conclusion</label>
-                <textarea
-                  id="flow-conclusion"
-                  class="textarea"
-                  data-testid="flow-conclusion"
-                  bind:value={flow.conclusionDraft}
-                ></textarea>
-              </div>
-              <div class="row-sm" style="justify-content: flex-end;">
-                <CommandButton
-                  variant="secondary"
-                  label="Send conclusion to implementation"
-                  evidence={() => flow.decisions}
-                  refusal={() => connection.refusalRevision("sendFlowConclusion")}
-                  command={() => flow.sendConclusion()}
-                  data-command="flow.conclusion.send"
-                  data-testid="send-flow-conclusion"
-                  disabled={flow.conclusionDraft.trim().length === 0}
-                >
-                  Send conclusion to implementation
-                </CommandButton>
-              </div>
-            </div>
-          </section>
-        {/snippet}
-        {#snippet detail()}
-          <section class="panel" style="height: 100%;">
-            <div class="panel__header"><h2 class="panel__title">Decision diff</h2></div>
-            {#if conversationDecision === null}
-              <p class="empty">The decision is no longer current.</p>
-            {:else}
-              {@render diffStack(flow.detailFiles(conversationDecision))}
-            {/if}
-          </section>
-        {/snippet}
-      </DetailSplit>
     {/if}
   {/if}
 </div>
