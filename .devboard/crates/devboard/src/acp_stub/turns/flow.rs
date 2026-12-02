@@ -372,6 +372,19 @@ impl Stub {
             })
             .unwrap_or_default();
 
+        if self.arguments.contains("flow-analyst-fail-once") {
+            // The first classification of one session answers with an invalid
+            // list; every later turn classifies normally. The marker belongs to
+            // the session directory, so a test can prove the retry without
+            // failing every attempt the way `flow-analyst-fail` does.
+            let marker = goal_dir.join("analyst-failed-once");
+            if !marker.exists() {
+                let _ = fs::write(&marker, "");
+                let _ = fs::write(goal_dir.join("widgets.json"), "this is not widget json");
+                self.log("flow-widgets-failed-once");
+                return Ok(());
+            }
+        }
         if self.arguments.contains("flow-analyst-fail") {
             let _ = fs::write(goal_dir.join("widgets.json"), "this is not widget json");
             self.log("flow-widgets-failed");

@@ -121,28 +121,34 @@ impl Client {
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                let types: Vec<&str> = self
-                    .seen
-                    .iter()
-                    .filter_map(|frame| frame.get("type").and_then(Value::as_str))
-                    .collect();
-                panic!("timed out waiting for {label}; saw {types:?}");
+                panic!("{}", self.timeout_report(label));
             }
             match tokio::time::timeout(remaining, self.frames.recv()).await {
                 Ok(Some(text)) => self
                     .seen
                     .push(serde_json::from_str(&text).expect("a JSON frame")),
                 Ok(None) => panic!("the client closed while waiting for {label}"),
-                Err(_) => {
-                    let types: Vec<&str> = self
-                        .seen
-                        .iter()
-                        .filter_map(|frame| frame.get("type").and_then(Value::as_str))
-                        .collect();
-                    panic!("timed out waiting for {label}; saw {types:?}");
-                }
+                Err(_) => panic!("{}", self.timeout_report(label)),
             }
         }
+    }
+
+    /// The stall a timeout reports: every frame type seen, and the message of
+    /// each `flowError` — a starved host's failure is one error frame, and its
+    /// text names which stage the budget ran out on.
+    fn timeout_report(&self, label: &str) -> String {
+        let types: Vec<&str> = self
+            .seen
+            .iter()
+            .filter_map(|frame| frame.get("type").and_then(Value::as_str))
+            .collect();
+        let errors: Vec<&str> = self
+            .seen
+            .iter()
+            .filter(|frame| frame.get("type").and_then(Value::as_str) == Some("flowError"))
+            .filter_map(|frame| frame.get("message").and_then(Value::as_str))
+            .collect();
+        format!("timed out waiting for {label}; saw {types:?}; errors {errors:?}")
     }
 }
 
@@ -1338,6 +1344,74 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     assert!(replay_types.contains(&"flowBlockers"));
     assert!(replay_types.contains(&"flowPr"));
     assert_eq!(session_frames(&reconnect.seen, "flowSnapshot").len(), 1);
+}
+
+/// A classification whose turn returns no usable list is retried once on the
+/// same change set. The turn is the only producer of the review list, and the
+/// diff stops changing when the implementation does, so without the retry a
+/// starved host leaves every changed file as a structure change for the rest
+/// of the session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transient_analyst_failure_is_retried_on_the_settled_change_set() {
+    let _env = ENV_LOCK.lock().await;
+    // The failure this test injects is the invalid list, not the product's
+    // timeout: a loaded host slows the turn, but the analyst budget is far
+    // above it so a slow spawn can never be mistaken for the retry's cause.
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
+    let fixture = fixture_with_agent("analyst-retry", "--flow-analyst-fail-once", |_, _| {});
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+
+    send(&app, &client.conn, Command::CreateFlowGoal { text: None }).await;
+    let goal_question = client
+        .wait_for("the goal question", |frame| {
+            frame["type"] == "flowQuestion" && frame["target"] == "goal"
+        })
+        .await;
+    send(
+        &app,
+        &client.conn,
+        Command::FlowAnswer {
+            id: Some(goal_question["id"].clone()),
+            value: Some(json!("Alpha")),
+            target: Some(json!("goal")),
+        },
+    )
+    .await;
+    client
+        .wait_for("flowGoalStopped", |frame| {
+            frame["type"] == "flowGoalStopped"
+        })
+        .await;
+
+    send(&app, &client.conn, Command::StartFlowImplementation).await;
+    client
+        .wait_for("flowStopped", |frame| frame["type"] == "flowStopped")
+        .await;
+
+    // The first turn answers with an invalid list, so the fallback reaches the
+    // page, and one retry then classifies the change set it failed on.
+    client
+        .wait_for("the failed classification", |frame| {
+            frame["type"] == "flowError"
+                && frame["message"].as_str().is_some_and(|message| {
+                    message.starts_with("The Flow analyst returned no valid widget list")
+                })
+        })
+        .await;
+    let classified = client
+        .wait_for("the retried classification", |frame| {
+            frame["type"] == "flowWidgets"
+                && frame["widgets"].as_array().is_some_and(|widgets| {
+                    widgets.len() >= 2
+                        && widgets[0]["category"] == "contract"
+                        && widgets[1]["category"] == "data"
+                })
+        })
+        .await;
+    let widgets = classified["widgets"].as_array().expect("widgets").clone();
+    assert_eq!(widgets[0]["category"], "contract");
+    assert_eq!(widgets[1]["category"], "data");
 }
 
 /// A push the remote refused leaves the remote branch behind the worktree

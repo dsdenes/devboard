@@ -60,6 +60,11 @@ pub const RESTORE_HOLD_FILE: &str = "restore-hold";
 const RESTORE_BOUND: Duration = Duration::from_secs(120);
 const DEFAULT_WATCH_MS: u64 = 400;
 const DEFAULT_ANALYST_TIMEOUT_MS: u64 = 60_000;
+/// How long a failed classification waits before its one retry: the turn is
+/// the only producer of the review list, and a starved host or a transient
+/// spawn failure must not leave every changed file as a structure change for
+/// the rest of the session.
+const ANALYST_RETRY_DELAY_MS: u64 = 2_000;
 const OUTPUT_TAIL_MAX: usize = 4000;
 const STALE_VERIFICATION: &str = "not-run";
 /// How often a commit with no CI link is looked up again.
@@ -648,6 +653,15 @@ struct Analyst {
     agent: Option<Arc<AcpConnection>>,
 }
 
+/// A classification whose turn produced no usable widget list, waiting for its
+/// one retry: the diff it failed on and when the next attempt is due. `due` is
+/// cleared once the retry is consumed, so a second failure on the same diff
+/// settles instead of spinning.
+struct AnalystRetry {
+    hash: String,
+    due: Option<std::time::Instant>,
+}
+
 /// Why the checkout is unavailable: the mode that owns it, the subject it is
 /// working on, and the exact sentence tail each Flow command prints.
 pub struct CheckoutBlocker {
@@ -668,6 +682,7 @@ struct Inner {
     goal_creation: Option<GoalCreation>,
     analyst: Option<Analyst>,
     analyst_pending: bool,
+    analyst_retry: Option<AnalystRetry>,
     conversation: Option<Conversation>,
     timer: Option<tokio::task::AbortHandle>,
     ticking: bool,
@@ -1006,6 +1021,7 @@ impl FlowMode {
                 goal_creation: None,
                 analyst: None,
                 analyst_pending: false,
+                analyst_retry: None,
                 conversation: None,
                 timer: None,
                 ticking: false,
@@ -3236,6 +3252,12 @@ impl FlowMode {
             if changed {
                 current.last_diff_hash = Some(hash.clone());
             }
+            if changed {
+                // A new change set starts its own analysis; an armed retry for
+                // the previous diff would classify files the session no longer
+                // carries.
+                inner.analyst_retry = None;
+            }
             (changed, widgets_cleared)
         };
         if widgets_cleared {
@@ -3289,6 +3311,10 @@ impl FlowMode {
                 // classified once the peer stops, over the completed diff.
                 self.schedule_analysis();
             }
+        } else {
+            // The diff settled and its classification failed: this is the tick
+            // that gives it the one retry.
+            self.retry_analysis_if_due();
         }
         self.sync_steering_acks();
         self.sync_verification();
@@ -3359,6 +3385,50 @@ impl FlowMode {
         }
         drop(inner);
         self.start_analyst();
+    }
+
+    /// Starts the one retry a failed classification is owed. The turn that
+    /// produces the review list runs once per change set, and the diff stops
+    /// changing when the implementation does, so a failed turn that is not
+    /// retried leaves the session showing structure changes forever. A retry is
+    /// due only while that same diff is current and no analyst is live; a
+    /// turn that fails again settles on the structure list.
+    fn retry_analysis_if_due(self: &Arc<Self>) {
+        let ready = {
+            let mut inner = self.lock();
+            if inner.disposed || inner.quiet || inner.analyst.is_some() {
+                return;
+            }
+            let due = {
+                let Some(current) = inner.session.as_ref() else {
+                    return;
+                };
+                if current.status == "running" {
+                    return;
+                }
+                let Some(retry) = inner.analyst_retry.as_ref() else {
+                    return;
+                };
+                if current.last_diff_hash.as_deref() != Some(retry.hash.as_str()) {
+                    return;
+                }
+                retry.due
+            };
+            let Some(due) = due else {
+                return;
+            };
+            if std::time::Instant::now() < due {
+                return;
+            }
+            // The retry is spent here, so a second failed turn arms nothing.
+            if let Some(retry) = inner.analyst_retry.as_mut() {
+                retry.due = None;
+            }
+            true
+        };
+        if ready {
+            self.schedule_analysis();
+        }
     }
 
     fn start_analyst(self: &Arc<Self>) {
@@ -3574,6 +3644,27 @@ impl FlowMode {
                 (None, false) => "The Flow analyst returned no valid widget list; every changed file is shown as a structure change.".to_string(),
             };
             self.error(&message);
+            // The review list comes from this one turn, and the diff stops
+            // changing when the implementation does, so no later tick would
+            // classify it again: arm the one retry this diff is owed. A turn
+            // that failed here already spent its retry when one was due.
+            let mut inner = self.lock();
+            let live = inner
+                .session
+                .as_ref()
+                .is_some_and(|current| current.id == session.id);
+            let armed = inner
+                .analyst_retry
+                .as_ref()
+                .is_some_and(|retry| retry.hash.as_str() == analyzed_hash.as_str());
+            if live && !inner.disposed && !inner.quiet && !armed {
+                inner.analyst_retry = Some(AnalystRetry {
+                    hash: analyzed_hash.clone(),
+                    due: Some(
+                        std::time::Instant::now() + Duration::from_millis(ANALYST_RETRY_DELAY_MS),
+                    ),
+                });
+            }
         }
         let raw_widgets = match &validated {
             Some(validated) => validated.clone(),
@@ -3595,6 +3686,16 @@ impl FlowMode {
                 .retain(|signature| widgets.iter().any(|widget| &widget.id == signature));
             widgets
         };
+        if validated.is_some() {
+            let mut inner = self.lock();
+            if inner
+                .analyst_retry
+                .as_ref()
+                .is_some_and(|retry| retry.hash.as_str() == analyzed_hash.as_str())
+            {
+                inner.analyst_retry = None;
+            }
+        }
         let _ = write_json(&widgets_path, &json!({"widgets": widgets_as_raw(&widgets)}));
         self.persist();
         self.persist_artifacts();
