@@ -2084,10 +2084,22 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
             && served.contains("\"binding\": \"await tool.mcp__devboard_issues_list(args)\""),
         "{served}"
     );
+    // The first mention of the skip tool already carries its one invocation
+    // form, and its dedicated rule rejects every shell form.
     assert!(
         served.contains(
-            "`--help`, `--family`, `--reason`, a `cd … &&` prefix, `2>&1`, and `| head` are never valid\n  on it"
+            "- Everything this call needs is above. Do not read, search, list, or run anything in the\n  repository: the only tool calls this turn makes are the open-issue reads and exactly one\n  `issue_create` or `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ family, reason })`,\n  the session-tool binding that records this family's skip."
         ),
+        "{served}"
+    );
+    assert!(
+        served.contains(
+            "- Call `mcp_optimizer_proposal_skip` only as its session-tool binding,\n  `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ \"family\": <key>, \"reason\": <text> })`,\n  in `eval`, and never as a bash command: `--help`, `--family`, `--reason`, a `cd … &&`\n  prefix, `2>&1`, and `| head` are never valid on it."
+        ),
+        "{served}"
+    );
+    assert!(
+        !served.contains("Call `mcp_optimizer_proposal_skip` only through its mounted route"),
         "{served}"
     );
     assert!(
