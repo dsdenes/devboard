@@ -182,7 +182,8 @@
         "question": null,
         "goalCreation": {
           "activity": [],
-          "question": null
+          "question": null,
+          "error": null
         },
         "conversation": null,
         "activity": [],

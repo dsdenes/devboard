@@ -153,11 +153,11 @@ fn session_frames<'a>(frames: &'a [Value], kind: &str) -> Vec<&'a Value> {
         .collect()
 }
 
-fn stub_agent_command(scratch: &Scratch) -> String {
+fn stub_agent_command_with(scratch: &Scratch, extra: &str) -> String {
     let log = scratch.path().join("agent.log");
     format!(
         "{} acp-stub --flow-goal --flow-implement --flow-change --flow-widget \
-         --conversation-turn-delay-ms=300 --log={}",
+         --conversation-turn-delay-ms=300 --log={} {extra}",
         env!("CARGO_BIN_EXE_devboard"),
         log.display()
     )
@@ -197,6 +197,53 @@ struct Fixture {
     _scratch: Scratch,
 }
 
+/// A dashboard this test stopped without its shutdown path. The repository
+/// and state directory stay exactly as it left them, the way a killed process
+/// or a replacement leaves them for the next one.
+struct StoppedFixture {
+    config: Config,
+    #[allow(dead_code)]
+    repo: PathBuf,
+    #[allow(dead_code)]
+    state: PathBuf,
+    #[allow(dead_code)]
+    forge_log: PathBuf,
+    #[allow(dead_code)]
+    agent_log: PathBuf,
+    _scratch: Scratch,
+}
+
+impl StoppedFixture {
+    /// Starts a new dashboard against the same repository and state directory.
+    fn start(&self) -> Arc<App> {
+        let journal = Journal::open(&self.config.state_dir, &self.config.repo_dir, 0);
+        App::new(self.config.clone(), journal)
+    }
+}
+
+impl Fixture {
+    fn stop(self) -> StoppedFixture {
+        let Fixture {
+            app,
+            repo,
+            state,
+            forge_log,
+            agent_log,
+            _scratch,
+        } = self;
+        let config = app.config().clone();
+        drop(app);
+        StoppedFixture {
+            config,
+            repo,
+            state,
+            forge_log,
+            agent_log,
+            _scratch,
+        }
+    }
+}
+
 fn fixture(label: &str) -> Fixture {
     fixture_with(label, |_, _| {})
 }
@@ -204,6 +251,10 @@ fn fixture(label: &str) -> Fixture {
 /// Builds a fixture after `seed` writes the repository and state roots, so the
 /// restore reads exactly what a stopped dashboard left behind.
 fn fixture_with(label: &str, seed: impl FnOnce(&Path, &Path)) -> Fixture {
+    fixture_with_agent(label, "", seed)
+}
+
+fn fixture_with_agent(label: &str, agent_extra: &str, seed: impl FnOnce(&Path, &Path)) -> Fixture {
     let scratch = Scratch::new(label);
     let repo = scratch.path().join("repo");
     std::fs::create_dir_all(repo.join("src")).expect("a repository");
@@ -246,7 +297,7 @@ fn fixture_with(label: &str, seed: impl FnOnce(&Path, &Path)) -> Fixture {
         repo_dir: repo.clone(),
         goal_file: repo.join("GOAL.md"),
         static_dir: None,
-        agent_command: stub_agent_command(&scratch),
+        agent_command: stub_agent_command_with(&scratch, agent_extra),
         state_dir: state.clone(),
         allowed_hosts: Vec::new(),
         feedback: None,
@@ -272,11 +323,101 @@ async fn send(app: &Arc<App>, conn: &Conn, command: Command) {
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn session_directory(fixture: &Fixture, session_id: &str) -> PathBuf {
-    fixture
-        .state
+    session_directory_at(&fixture.state, &fixture.repo, session_id)
+}
+
+fn session_directory_at(state: &Path, repo: &Path, session_id: &str) -> PathBuf {
+    state
         .join("flow")
-        .join(devboard::journal::repo_key(&fixture.repo))
+        .join(devboard::journal::repo_key(repo))
         .join(session_id)
+}
+
+fn goal_run_directory_at(state: &Path, repo: &Path, session_id: &str) -> PathBuf {
+    devboard::detached_run::detached_run_directory(state, repo, "flow-goal", session_id)
+}
+
+fn log_lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+async fn wait_for_log(path: &Path, needle: &str) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        if log_lines(path).iter().any(|line| line.contains(needle)) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!(
+        "timed out waiting for {needle:?} in {:?}; saw {:?}",
+        path,
+        log_lines(path)
+    );
+}
+
+/// Ends one recorded owner with SIGKILL, the exit that writes no terminal
+/// state, then waits until the kernel no longer names it.
+async fn kill_owner(state: &Path, repo: &Path, session_id: &str) {
+    let directory = goal_run_directory_at(state, repo, session_id);
+    let owner = devboard::detached_run::read_detached_run_state(&directory)
+        .and_then(|state| state.owner)
+        .map(|owner| owner.pid)
+        .expect("the run records its owner");
+    unsafe {
+        libc::kill(owner as libc::pid_t, libc::SIGKILL);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while devboard::process::live_process(owner) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!devboard::process::live_process(owner), "the owner is gone");
+}
+
+/// One started goal interview: the Flow session, its pending question, and
+/// the activity it had published by then.
+async fn start_goal_interview(app: &Arc<App>, client: &mut Client) -> (String, Value, Vec<String>) {
+    send(app, &client.conn, Command::CreateFlowGoal).await;
+    client
+        .wait_for("flowGoalStarted", |frame| {
+            frame["type"] == "flowGoalStarted"
+        })
+        .await;
+    let snapshot = client
+        .wait_for("the goal interview snapshot", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"].is_string()
+                && frame["goalCreation"].is_object()
+        })
+        .await;
+    let session_id = snapshot["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_string();
+    let question = client
+        .wait_for("the goal question", |frame| {
+            frame["type"] == "flowQuestion" && frame["target"] == "goal"
+        })
+        .await;
+    let activity = client
+        .seen
+        .iter()
+        .rev()
+        .find(|frame| frame["type"] == "flowSnapshot" && frame["sessionId"] == session_id.as_str())
+        .and_then(|frame| frame["goalCreation"]["activity"].as_array())
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    (session_id, question, activity)
 }
 
 /// A record whose commit is longer than seven characters — the flow prompt asks
@@ -1794,4 +1935,327 @@ async fn a_gitlab_checkpoint_keeps_the_draft_prefix_until_the_ready_call() {
         Some("Flow goal"),
         "{last:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flow_goal_interview_survives_a_dashboard_restart() {
+    let _env = ENV_LOCK.lock().await;
+    let fixture = fixture("goal-restart");
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    let (session_id, question, _) = start_goal_interview(&app, &mut client).await;
+    let question_id = question["id"].clone();
+    let message = question["message"].clone();
+    let state = fixture.state.clone();
+    let repo = fixture.repo.clone();
+    let log = fixture.agent_log.clone();
+
+    // The dashboard goes away without cleanup; the next one starts on the
+    // same repository and state directory.
+    let stopped = fixture.stop();
+    let second = stopped.start();
+    let mut client = Client::connect(&second).await;
+    send(&second, &client.conn, Command::GetFlow).await;
+    let restored = client
+        .wait_for("the restored goal interview", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"] == session_id.as_str()
+                && frame["goalCreation"]["question"]["id"] == question_id
+        })
+        .await;
+    assert_eq!(
+        restored["goalCreation"]["question"]["message"], message,
+        "the same question"
+    );
+    assert_eq!(restored["status"], "idle", "the session is not stopped");
+    let activity = restored["goalCreation"]["activity"]
+        .as_array()
+        .expect("activity");
+    assert!(
+        activity
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|line| line.contains("Interviewing the developer")),
+        "{activity:?}"
+    );
+    assert!(
+        client
+            .seen
+            .iter()
+            .all(|frame| frame["type"] != "flowGoalStopped"),
+        "a live interview is never stopped"
+    );
+
+    // The restored answer reaches the same interview and finishes it.
+    send(
+        &second,
+        &client.conn,
+        Command::FlowAnswer {
+            id: Some(question_id),
+            value: Some(json!("Alpha")),
+            target: Some(json!("goal")),
+        },
+    )
+    .await;
+    let stopped_frame = client
+        .wait_for("the completed goal", |frame| {
+            frame["type"] == "flowGoalStopped"
+        })
+        .await;
+    assert_eq!(stopped_frame["completed"], true);
+    let goal = stopped_frame["text"].as_str().expect("goal text");
+    assert_eq!(
+        std::fs::read_to_string(session_directory_at(&state, &repo, &session_id).join("goal.md"))
+            .expect("goal.md"),
+        goal
+    );
+    assert_eq!(
+        log_lines(&log)
+            .iter()
+            .filter(|line| line.starts_with("flow-goal "))
+            .count(),
+        1,
+        "one goal-creation interview ran"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flow_goal_interview_resumes_the_same_acp_session() {
+    let _env = ENV_LOCK.lock().await;
+    let fixture = fixture("goal-resume-session");
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    let (session_id, question, _) = start_goal_interview(&app, &mut client).await;
+    let state = fixture.state.clone();
+    let repo = fixture.repo.clone();
+    let log = fixture.agent_log.clone();
+
+    // The detached owner dies without writing a terminal state, so the next
+    // dashboard meets a running record with no live owner.
+    kill_owner(&state, &repo, &session_id).await;
+    let stopped = fixture.stop();
+    let second = stopped.start();
+    let mut client = Client::connect(&second).await;
+    send(&second, &client.conn, Command::GetFlow).await;
+    let restored = client
+        .wait_for("the restored question", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"] == session_id.as_str()
+                && frame["goalCreation"]["question"]["id"] == question["id"]
+        })
+        .await;
+    assert!(
+        restored["goalCreation"]["activity"]
+            .as_array()
+            .is_some_and(|entries| entries
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|line| line.contains("Interviewing the developer"))),
+        "{restored}"
+    );
+    wait_for_log(&log, "session-load stub-session").await;
+
+    send(
+        &second,
+        &client.conn,
+        Command::FlowAnswer {
+            id: Some(question["id"].clone()),
+            value: Some(json!("Alpha")),
+            target: Some(json!("goal")),
+        },
+    )
+    .await;
+    let stopped_frame = client
+        .wait_for("the completed goal", |frame| {
+            frame["type"] == "flowGoalStopped"
+        })
+        .await;
+    assert_eq!(stopped_frame["completed"], true);
+    let lines = log_lines(&log);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.starts_with("session-new"))
+            .count(),
+        1,
+        "no second ACP session was opened: {lines:?}"
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.starts_with("session-load stub-session"))
+            .count(),
+        1,
+        "the recorded session was loaded once: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("flow-goal-resumed") && line.contains("Alpha")),
+        "the answer continued the loaded session: {lines:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_goal_interview_keeps_its_question_when_resume_fails() {
+    let _env = ENV_LOCK.lock().await;
+    let fixture = fixture_with_agent("goal-resume-fail", "--refuse-resume=once", |_, _| {});
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    let (session_id, question, _) = start_goal_interview(&app, &mut client).await;
+    let state = fixture.state.clone();
+    let repo = fixture.repo.clone();
+    let log = fixture.agent_log.clone();
+
+    kill_owner(&state, &repo, &session_id).await;
+    let stopped = fixture.stop();
+    let second = stopped.start();
+    let mut client = Client::connect(&second).await;
+    send(&second, &client.conn, Command::GetFlow).await;
+    let failed = client
+        .wait_for("the failed resume", |frame| {
+            frame["type"] == "flowSnapshot" && frame["goalCreation"]["error"].is_string()
+        })
+        .await;
+    assert_eq!(failed["sessionId"], session_id.as_str());
+    assert_eq!(failed["goalCreation"]["question"]["id"], question["id"]);
+    assert!(
+        failed["goalCreation"]["activity"]
+            .as_array()
+            .is_some_and(|entries| entries
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|line| line.contains("Interviewing the developer"))),
+        "the activity is preserved: {failed}"
+    );
+    let error = failed["goalCreation"]["error"]
+        .as_str()
+        .expect("a concrete error");
+    assert!(
+        error.contains("could not resume OMP session stub-session"),
+        "{error}"
+    );
+    wait_for_log(&log, "session-load-refused stub-session").await;
+    assert!(
+        client
+            .seen
+            .iter()
+            .all(|frame| frame["type"] != "flowGoalStopped"),
+        "a resume failure never stops the interview"
+    );
+
+    // The retry re-attempts the same session id; the question is still there.
+    send(&second, &client.conn, Command::RetryFlowGoal).await;
+    client
+        .wait_for("the retried resume", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["goalCreation"].is_object()
+                && frame["goalCreation"]["error"].is_null()
+        })
+        .await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let loaded = loop {
+        let loaded = log_lines(&log)
+            .iter()
+            .filter(|line| line.starts_with("session-load stub-session"))
+            .count();
+        if loaded >= 2 || Instant::now() >= deadline {
+            break loaded;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
+    if loaded < 2 {
+        let errors: Vec<&Value> = client
+            .seen
+            .iter()
+            .filter(|frame| frame["type"] == "flowError")
+            .collect();
+        panic!(
+            "the retry loaded the session again: {loaded}; errors {errors:?}; log {:?}",
+            log_lines(&log)
+        );
+    }
+
+    send(
+        &second,
+        &client.conn,
+        Command::FlowAnswer {
+            id: Some(question["id"].clone()),
+            value: Some(json!("Alpha")),
+            target: Some(json!("goal")),
+        },
+    )
+    .await;
+    let stopped_frame = client
+        .wait_for("the completed goal", |frame| {
+            frame["type"] == "flowGoalStopped"
+        })
+        .await;
+    assert_eq!(stopped_frame["completed"], true);
+    let lines = log_lines(&log);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.starts_with("session-new"))
+            .count(),
+        1,
+        "no fresh interview started: {lines:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_goal_interview_never_expires_while_idle() {
+    let _env = ENV_LOCK.lock().await;
+    let fixture = fixture("goal-idle");
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "10");
+    std::env::set_var("DEVBOARD_FLOW_WATCH_MS", "10");
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    let (session_id, question, _) = start_goal_interview(&app, &mut client).await;
+
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    client.drain();
+    send(&app, &client.conn, Command::GetFlow).await;
+    let snapshot = client
+        .wait_for("the idle interview", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"] == session_id.as_str()
+                && frame["goalCreation"]["question"].is_object()
+        })
+        .await;
+    assert_eq!(snapshot["status"], "idle");
+    assert_eq!(snapshot["goalCreation"]["question"]["id"], question["id"]);
+    assert!(
+        snapshot["goalCreation"]["activity"]
+            .as_array()
+            .is_some_and(|entries| entries
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|line| line.contains("Interviewing the developer"))),
+        "{snapshot}"
+    );
+    assert!(snapshot["goalCreation"]["error"].is_null());
+    assert!(
+        client
+            .seen
+            .iter()
+            .all(|frame| frame["type"] != "flowError" && frame["type"] != "flowGoalStopped"),
+        "no timeout or stop appears"
+    );
+
+    send(
+        &app,
+        &client.conn,
+        Command::FlowAnswer {
+            id: Some(question["id"].clone()),
+            value: Some(json!("Alpha")),
+            target: Some(json!("goal")),
+        },
+    )
+    .await;
+    client
+        .wait_for("the completed goal", |frame| {
+            frame["type"] == "flowGoalStopped"
+        })
+        .await;
 }

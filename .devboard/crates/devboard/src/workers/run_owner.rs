@@ -56,6 +56,7 @@ pub async fn run(invocation: &WorkerInvocation) -> Result<()> {
         _ => PermissionPolicy::Allow,
     };
     let multi = invocation.rest.iter().any(|argument| argument == "--multi");
+    let resume_session = invocation.option("resume-session").map(str::to_string);
     let harness_version = invocation.option("harness-version").map(str::to_string);
 
     // The dashboard writes the starting state before it spawns this process.
@@ -87,7 +88,13 @@ pub async fn run(invocation: &WorkerInvocation) -> Result<()> {
         return Ok(());
     }
 
-    let prompt = std::fs::read_to_string(detached_run_prompt_path(&directory)).unwrap_or_default();
+    let prompt = if resume_session.is_some() {
+        // A resumed run continues the conversation the session already holds;
+        // it owes no opening prompt.
+        String::new()
+    } else {
+        std::fs::read_to_string(detached_run_prompt_path(&directory)).unwrap_or_default()
+    };
     let _ = std::fs::remove_file(detached_run_prompt_path(&directory));
 
     let mut owner = Owner {
@@ -105,6 +112,7 @@ pub async fn run(invocation: &WorkerInvocation) -> Result<()> {
         paused: false,
         done: false,
         turn: None,
+        resume_session: resume_session.clone(),
     };
     owner.launcher_pid = owner
         .state
@@ -140,13 +148,31 @@ pub async fn run(invocation: &WorkerInvocation) -> Result<()> {
         start_ticks: crate::process::start_ticks(pid),
     });
     owner.peer = Some(Arc::clone(&peer));
-    owner.state.status = DetachedRunStatus::Running;
-    owner.persist();
+    if let Some(session) = &resume_session {
+        // A replacement loads the session the interview already opened. A
+        // fresh `session/new` would be a second interview.
+        if let Err(error) = peer.load_session(session).await {
+            owner
+                .finish(
+                    DetachedRunStatus::Failed,
+                    Some(format!(
+                        "The OMP session {session} could not be resumed: {}",
+                        error.message
+                    )),
+                )
+                .await;
+            return Ok(());
+        }
+        owner.state.session_id = Some(session.clone());
+        owner.state.status = DetachedRunStatus::Running;
+        owner.persist();
+    } else {
+        owner.state.status = DetachedRunStatus::Running;
+        owner.persist();
 
-    // The peer queues every assistant chunk before it answers the prompt, so
-    // draining the event stream as it arrives journals a turn's answer while
-    // it is still streaming.
-    {
+        // The peer queues every assistant chunk before it answers the prompt,
+        // so draining the event stream as it arrives journals a turn's answer
+        // while it is still streaming.
         let runner = Arc::clone(&peer);
         owner.start_turn(async move { runner.run(&prompt).await });
     }
@@ -159,6 +185,7 @@ pub async fn run(invocation: &WorkerInvocation) -> Result<()> {
                 if owner.process_commands().await {
                     return Ok(());
                 }
+                owner.capture_session_id();
                 if !owner.check_supervisor() {
                     owner
                         .finish(
@@ -243,6 +270,8 @@ struct Owner {
     paused: bool,
     done: bool,
     turn: Option<tokio::task::JoinHandle<crate::acp::AcpResult<serde_json::Value>>>,
+    /// The session a resumed run loads instead of opening a new one.
+    resume_session: Option<String>,
 }
 
 impl Owner {
@@ -260,6 +289,18 @@ impl Owner {
         self.state.peer = self.peer_child.clone();
         self.state.updated_at = crate::journal::now_iso8601();
         let _ = write_detached_run_state(&self.directory, &self.state);
+    }
+
+    /// Records the session the peer opened, so the next replacement loads it.
+    fn capture_session_id(&mut self) {
+        if self.state.session_id.is_some() {
+            return;
+        }
+        let Some(session) = self.peer.as_ref().and_then(|peer| peer.session_id()) else {
+            return;
+        };
+        self.state.session_id = Some(session);
+        self.persist();
     }
 
     fn start_turn(
@@ -364,6 +405,7 @@ impl Owner {
                 append_detached_run_text(&self.directory, &text);
             }
             AcpEvent::Question(question) => {
+                self.capture_session_id();
                 self.state.question = Some(question);
                 self.persist();
             }
@@ -410,6 +452,15 @@ impl Owner {
                     if peer.answer(&id, &value).await {
                         self.state.question = None;
                         self.persist();
+                        continue;
+                    }
+                    // A loaded session holds no request for the pending
+                    // question: the answer continues it as the next prompt on
+                    // that same session.
+                    if self.resume_session.is_some() {
+                        self.state.question = None;
+                        self.persist();
+                        self.start_turn(async move { peer.prompt(&value).await });
                     }
                 }
                 DetachedRunCommand::Stop => {
@@ -510,7 +561,12 @@ impl Owner {
         self.state.status = status;
         self.state.finished_at = Some(crate::journal::now_iso8601());
         self.state.error = error;
-        self.state.question = None;
+        // A goal interview that failed to resume keeps its pending question so
+        // the next dashboard can show it with the error and a retry. A run the
+        // operator stopped ends its question with it.
+        if !(status == DetachedRunStatus::Failed && self.state.kind == "flow-goal") {
+            self.state.question = None;
+        }
         close_peer(peer, child).await;
         self.persist_done();
     }

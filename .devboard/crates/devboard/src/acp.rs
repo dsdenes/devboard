@@ -670,6 +670,45 @@ impl AcpConnection {
         self.prompt(prompt).await
     }
 
+    /// Initializes the peer and loads the named session, without opening a
+    /// new one. `session/load` is the ACP method; a peer that does not serve
+    /// it answers method-not-found and `session/resume` is tried instead.
+    pub async fn load_session(&self, session_id: &str) -> AcpResult<()> {
+        self.inner
+            .request("initialize", initialize_params())
+            .await?;
+        let mcp_servers = match &self.inner.mcp_servers {
+            Some(servers) => servers.clone(),
+            None => {
+                let environment = match &self.inner.environment {
+                    Some(environment) => environment.clone(),
+                    None => std::env::vars().collect(),
+                };
+                session_mcp_servers(&environment)
+            }
+        };
+        let params = json!({
+            "sessionId": session_id,
+            "cwd": self.inner.cwd.as_str(),
+            "mcpServers": mcp_servers,
+        });
+        let loaded = match self.inner.request("session/load", params.clone()).await {
+            Ok(result) => Ok(result),
+            Err(error) if error.code == Some(-32601) => {
+                self.inner.request("session/resume", params).await
+            }
+            Err(error) => Err(error),
+        };
+        let result = loaded?;
+        let opened = as_record(&result)
+            .and_then(|session| session.get("sessionId"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| session_id.to_string());
+        *lock(&self.inner.session_id) = Some(opened);
+        Ok(())
+    }
+
     /// Sends another prompt on the session this connection opened.
     pub async fn prompt(&self, prompt: &str) -> AcpResult<Value> {
         let session_id = lock(&self.inner.session_id).clone();

@@ -15,8 +15,74 @@ use super::super::support::{
 use super::super::Stub;
 
 impl Stub {
+    /// The agent-side store a `session/load` reads: the session id and the goal
+    /// directory it was interviewing. It is the stub's stand-in for the
+    /// conversation the real agent persists.
+    fn remember_session(&self, directory: &str) {
+        let Some(path) = self.session_store_path() else {
+            return;
+        };
+        let line = json!({
+            "sessionId": super::super::SESSION_ID,
+            "directory": directory,
+        });
+        append_json_line(&path, &line);
+    }
+
+    pub(crate) fn session_directory(&self, session_id: &str) -> Option<PathBuf> {
+        let path = self.session_store_path()?;
+        for entry in read_json_lines(&path) {
+            if entry.get("sessionId").and_then(Value::as_str) == Some(session_id) {
+                return entry
+                    .get("directory")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from);
+            }
+        }
+        None
+    }
+
+    pub(crate) fn resumed_goal_directory(&self) -> Option<PathBuf> {
+        self.resumed_goal_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// A prompt that continues a loaded interview: the pending question was
+    /// asked by the earlier process, so the answer itself writes the goal.
+    pub(crate) fn run_flow_goal_resumed(
+        &self,
+        directory: &Path,
+        answer: &str,
+    ) -> std::result::Result<(), String> {
+        self.log(&format!(
+            "flow-goal-resumed {} answer={}",
+            directory.display(),
+            answer.lines().next().unwrap_or("")
+        ));
+        self.stream("Resuming the Flow goal interview");
+        let _ = fs::create_dir_all(directory);
+        let mut text = self
+            .arguments
+            .argument("flow-goal-text")
+            .unwrap_or("# Flow goal\n\nMake the fixture behavior observable.")
+            .to_string();
+        if let Some(path) = self.arguments.argument("flow-goal-text-file") {
+            if let Ok(read) = fs::read_to_string(path) {
+                text = read;
+            }
+        }
+        fs::write(directory.join("goal.md"), text).map_err(|error| error.to_string())?;
+        self.log(&format!("flow-goal-written {}", directory.display()));
+        self.sleep_ms(self.number_argument("flow-goal-settle"));
+        self.stream("Wrote the Flow goal");
+        Ok(())
+    }
+
     pub(crate) fn run_flow_goal(&self, directory: &str) -> std::result::Result<(), String> {
         self.log(&format!("flow-goal {directory}"));
+        self.remember_session(directory);
         self.stream("Interviewing the developer about the Flow goal");
         if let Some(path) = self.arguments.argument("flow-goal-hang") {
             if Path::new(path).exists() {

@@ -300,6 +300,12 @@
       "status": 200,
       "creation": false
     },
+    "retryFlowGoal": {
+      "method": "POST",
+      "path": "/flows/goal-resumes",
+      "status": 201,
+      "creation": false
+    },
     "startFlowImplementation": {
       "method": "POST",
       "path": "/flows/implementations",

@@ -193,6 +193,9 @@ pub struct DetachedRunState {
     pub finished_at: Option<String>,
     pub error: Option<String>,
     pub question: Option<AcpQuestion>,
+    /// The ACP session this run opened, so a replacement can load it again
+    /// instead of opening a fresh one.
+    pub session_id: Option<String>,
     pub owner: Option<RecordedChild>,
     pub peer: Option<RecordedChild>,
     pub updated_at: String,
@@ -249,6 +252,13 @@ impl DetachedRunState {
             self.question
                 .as_ref()
                 .and_then(|question| serde_json::to_value(question).ok())
+                .unwrap_or(Value::Null),
+        );
+        record.insert(
+            "sessionId".into(),
+            self.session_id
+                .clone()
+                .map(Value::String)
                 .unwrap_or(Value::Null),
         );
         record.insert(
@@ -326,6 +336,11 @@ impl DetachedRunState {
             None | Some(Value::Null) => None,
             Some(value) => Some(serde_json::from_value::<AcpQuestion>(value.clone()).ok()?),
         };
+        let session_id = match record.get("sessionId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) => Some(text.clone()),
+            Some(_) => return None,
+        };
         Some(Self {
             version: DETACHED_RUN_VERSION,
             kind,
@@ -345,6 +360,7 @@ impl DetachedRunState {
             finished_at,
             error,
             question,
+            session_id,
             owner: RecordedChild::parse(record.get("owner")),
             peer: RecordedChild::parse(record.get("peer")),
             updated_at: text("updatedAt").unwrap_or("").to_string(),
@@ -1526,6 +1542,25 @@ impl DetachedPeer {
         self.wait_outcome().await
     }
 
+    /// Resumes a run whose owner is gone by loading the ACP session it
+    /// recorded, without opening a new one. The run journals, its pending
+    /// question, and every activity entry stay in place.
+    pub async fn resume_loaded(&self, session_id: &str) -> Result<DetachedRunOutcome, String> {
+        if self.closed() {
+            return Ok(DetachedRunOutcome::Cancelled);
+        }
+        if let Some(existing) = read_detached_run_state(&self.inner.directory) {
+            if self.live(&existing) {
+                self.adopt(existing);
+                return self.wait_outcome().await;
+            }
+        }
+        if !self.start_resume(session_id)? {
+            return Ok(DetachedRunOutcome::Cancelled);
+        }
+        self.wait_outcome().await
+    }
+
     /// The sequence a replacement waits on after attaching to a live owner.
     ///
     /// The owner numbers its turns on its own sequence: a fresh owner publishes
@@ -1613,11 +1648,14 @@ impl DetachedPeer {
         let Some(state) = read_detached_run_state(&self.inner.directory) else {
             return false;
         };
-        let Some(question) = state.question else {
-            return false;
-        };
-        if question.id.as_key() != id.as_key() {
-            return false;
+        match &state.question {
+            Some(question) if question.id.as_key() != id.as_key() => return false,
+            Some(_) => {}
+            // A resumed owner loaded its session without the old process's
+            // request, so it holds no question record; its answer continues
+            // that session as the next prompt.
+            None if state.session_id.is_some() => {}
+            None => return false,
         }
         write_detached_run_command(
             &self.inner.control,
@@ -1646,6 +1684,14 @@ impl DetachedPeer {
         self.inner.paused.store(false, Ordering::SeqCst);
         write_detached_run_command(&self.inner.control, &DetachedRunCommand::Resume);
         true
+    }
+
+    /// Stops observing the run without recording a close: a failed resume or
+    /// attachment releases its handle so a retry can start another owner,
+    /// while the run's directory, question, and journals stay untouched.
+    pub fn detach(&self) {
+        self.inner.closed.store(true, Ordering::SeqCst);
+        self.inner.bump();
     }
 
     pub fn close(&self) {
@@ -1749,6 +1795,7 @@ impl DetachedPeer {
             finished_at: None,
             error: None,
             question: None,
+            session_id: None,
             owner: None,
             peer: None,
             updated_at: now,
@@ -1757,7 +1804,7 @@ impl DetachedPeer {
             .map_err(|error| error.to_string())?;
         std::fs::write(detached_run_prompt_path(&self.inner.directory), prompt)
             .map_err(|error| error.to_string())?;
-        let argv = self.owner_argv(&generation)?;
+        let argv = self.owner_argv(&generation, None)?;
         let pid = spawn_owner(&argv, &self.inner.options.repo_dir, &self.environment())
             .ok_or_else(|| format!("The {} run owner could not start.", self.inner.options.kind))?;
         if let Ok(mut owner) = self.inner.owner_pid.lock() {
@@ -1766,7 +1813,77 @@ impl DetachedPeer {
         Ok(true)
     }
 
-    fn owner_argv(&self, generation: &str) -> Result<Vec<String>, String> {
+    /// Starts a new owner on the run's existing directory, loading the ACP
+    /// session named by the durable state instead of opening a fresh one.
+    fn start_resume(&self, session_id: &str) -> Result<bool, String> {
+        let _lifecycle = self
+            .inner
+            .lifecycle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.closed() {
+            return Ok(false);
+        }
+        // A closed marker belongs to the run the operator stopped; a retry on
+        // a record that is still live never reaches here.
+        let _ = std::fs::remove_file(detached_run_closed_path(&self.inner.directory));
+        let now = crate::journal::now_iso8601();
+        let generation = uuid::Uuid::new_v4().to_string();
+        let mut state =
+            read_detached_run_state(&self.inner.directory).unwrap_or_else(|| DetachedRunState {
+                version: DETACHED_RUN_VERSION,
+                kind: self.inner.options.kind.clone(),
+                key: self.inner.options.key.clone(),
+                repo: absolute(&self.inner.options.repo_dir).display().to_string(),
+                state_dir: absolute(&self.inner.options.state_dir)
+                    .display()
+                    .to_string(),
+                harness_version: self.inner.options.harness_version.clone(),
+                instance: self.inner.options.instance.clone(),
+                launcher_pid: Some(std::process::id()),
+                generation: generation.clone(),
+                multi: self.inner.options.multi,
+                turn_seq: None,
+                turn_status: None,
+                turn_error: None,
+                status: DetachedRunStatus::Starting,
+                started_at: now.clone(),
+                finished_at: None,
+                error: None,
+                question: None,
+                session_id: Some(session_id.to_string()),
+                owner: None,
+                peer: None,
+                updated_at: now.clone(),
+            });
+        state.harness_version = self.inner.options.harness_version.clone();
+        state.instance = self.inner.options.instance.clone();
+        state.launcher_pid = Some(std::process::id());
+        state.generation = generation.clone();
+        state.status = DetachedRunStatus::Starting;
+        state.finished_at = None;
+        state.error = None;
+        state.owner = None;
+        state.peer = None;
+        state.session_id = Some(session_id.to_string());
+        state.updated_at = now;
+        write_detached_run_state(&self.inner.directory, &state)
+            .map_err(|error| error.to_string())?;
+        let _ = std::fs::remove_file(detached_run_prompt_path(&self.inner.directory));
+        let argv = self.owner_argv(&generation, Some(session_id))?;
+        let pid = spawn_owner(&argv, &self.inner.options.repo_dir, &self.environment())
+            .ok_or_else(|| format!("The {} run owner could not start.", self.inner.options.kind))?;
+        if let Ok(mut owner) = self.inner.owner_pid.lock() {
+            *owner = Some(pid);
+        }
+        Ok(true)
+    }
+
+    fn owner_argv(
+        &self,
+        generation: &str,
+        resume_session: Option<&str>,
+    ) -> Result<Vec<String>, String> {
         let executable = owner_executable(&self.inner.options.repo_dir)?;
         let permission = match self.inner.options.permission {
             crate::acp::PermissionPolicy::Allow => "allow",
@@ -1798,6 +1915,10 @@ impl DetachedPeer {
         ];
         if self.inner.options.multi {
             argv.push("--multi".to_string());
+        }
+        if let Some(session) = resume_session {
+            argv.push("--resume-session".to_string());
+            argv.push(session.to_string());
         }
         if let Some(version) = &self.inner.options.harness_version {
             argv.push("--harness-version".to_string());
@@ -2294,6 +2415,7 @@ mod adopt_tests {
             finished_at: None,
             error: None,
             question: Some(question.clone()),
+            session_id: None,
             owner: Some(RecordedChild {
                 pid: std::process::id(),
                 argv: Vec::new(),
@@ -2376,6 +2498,7 @@ mod adopt_tests {
             finished_at: None,
             error: None,
             question: None,
+            session_id: None,
             owner: Some(owner),
             peer: None,
             updated_at: "2026-01-01T00:00:00.000Z".to_string(),

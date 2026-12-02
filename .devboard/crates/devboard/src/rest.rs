@@ -406,6 +406,7 @@ pub static ROUTES: &[Route] = &[
     ),
     route!("createFlowGoal", POST, "/flows/goals", [], 201, true),
     route!("cancelFlowGoal", DELETE, "/flows/goals", [], 200, false),
+    route!("retryFlowGoal", POST, "/flows/goal-resumes", [], 201, false),
     route!(
         "startFlowImplementation",
         POST,
