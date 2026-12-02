@@ -1717,6 +1717,19 @@ kbd {
   min-height: 0;
 }
 
+/* An interview streams inline while it runs, like goal elaboration: a bounded
+   log the operator follows here, not only the top bar's last line. */
+.flow-goal-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.flow-goal-activity .issues-activity {
+  max-height: 320px;
+  min-height: 96px;
+}
+
 .flow-document__text {
   background: var(--background);
   flex: 1;

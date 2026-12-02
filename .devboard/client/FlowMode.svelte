@@ -14,6 +14,7 @@
   import CommandNotice from "./lib/components/CommandNotice.svelte";
   import DecisionBoard from "./lib/components/DecisionBoard.svelte";
   import DetailSplit from "./lib/components/DetailSplit.svelte";
+  import IssuesAgentLog from "./lib/components/IssuesAgentLog.svelte";
   import Button from "./lib/components/ui/button.svelte";
 
   interface Props {
@@ -39,27 +40,19 @@
   const conversationWidget = $derived(
     flow.conversation === null ? null : flow.widget(flow.conversation.widgetId),
   );
+  // The overview bar follows the implementation only: an interview streams
+  // inline in its own panel, exactly as goal elaboration does.
   const overviewBarState = $derived(
-    flow.goalCreation !== null
+    flow.status === "running"
       ? ("running" as const)
-      : flow.status === "running"
-        ? ("running" as const)
-        : flow.status === "stopped"
-          ? ("stopped" as const)
-          : ("idle" as const),
+      : flow.status === "stopped"
+        ? ("stopped" as const)
+        : ("idle" as const),
   );
-  const overviewBarActivity = $derived(
-    flow.goalCreation === null ? flow.activity : flow.goalCreation.activity,
-  );
-  const overviewBarQuestion = $derived(
-    flow.goalCreation === null ? flow.question : flow.goalCreation.question,
-  );
+  const overviewBarActivity = $derived(flow.activity);
+  const overviewBarQuestion = $derived(flow.question);
   const overviewBarStartedAt = $derived(
-    overviewBarState !== "running"
-      ? null
-      : flow.goalCreation !== null
-        ? flow.goalCreationStartedAt
-        : flow.implementationStartedAt,
+    overviewBarState === "running" ? flow.implementationStartedAt : null,
   );
 
   function openWidget(entry: FlowWidget): void {
@@ -553,6 +546,14 @@
           {#if creation.question !== null}
             {@render questionPanel(creation.question, "goal", "flow-goal-question")}
           {/if}
+          <div class="flow-goal-activity" data-testid="flow-goal-activity-section">
+            <div class="field__label">Interview activity</div>
+            <IssuesAgentLog
+              lines={creation.activity}
+              testid="flow-goal-activity"
+              identity={flow.goalCreationStartedAt ?? ""}
+            />
+          </div>
         </div>
       </section>
     {/if}
