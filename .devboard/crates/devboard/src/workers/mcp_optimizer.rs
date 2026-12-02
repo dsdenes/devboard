@@ -3213,12 +3213,13 @@ fn prompt_text(sections: &PromptSections) -> String {
         "  repository: the only tool calls this turn makes are the open-issue reads and exactly one".to_string(),
         "  `issue_create` or `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ family, reason })`,".to_string(),
         "  the session-tool binding that records this family's skip.".to_string(),
-        "- Invoke every Devboard MCP tool only through the `route` and `binding` its catalog entry".to_string(),
-        "  renders, with the arguments its schema names. A cancelled permission request is an".to_string(),
-        "  invocation-path error, not a tool failure: fix the path and issue that call once.".to_string(),
+        "- A Devboard MCP tool is a session tool, not a shell command: invoke it only through the".to_string(),
+        "  `route` and `binding` its catalog entry renders, with the argument names its schema names.".to_string(),
+        "  A cancelled permission request is an invocation-path error, not a tool failure: fix the".to_string(),
+        "  path and issue that call once.".to_string(),
         "- When a `read` of a catalog `route` reports `No MCP manager available`, call the same tool".to_string(),
-        "  through its `binding`, `await tool.<mount>(args)` in `eval`, and treat its first answer as".to_string(),
-        "  the full structured result.".to_string(),
+        "  through its `binding`, `await tool.<mount>({ \"key\": ... })` in `eval`, and treat its first".to_string(),
+        "  answer as the full structured result.".to_string(),
         "- Invoke `issues_list` at most once in this turn as a tool call, never a bash command,".to_string(),
         "  through its mounted route `xd://mcp__devboard_issues_list` or its binding".to_string(),
         "  `await tool.mcp__devboard_issues_list({ \"state\": \"open\", \"limit\": 50 })`.".to_string(),
@@ -3278,7 +3279,9 @@ fn prompt_text(sections: &PromptSections) -> String {
 }
 
 /// The catalog JSON every prompt carries: each tool's mounted route and its
-/// session-tool binding, in catalog order.
+/// session-tool binding, in catalog order. The binding names the schema's own
+/// argument keys, so no entry leaves an `args` placeholder a shell flag could
+/// stand in for.
 fn catalog_json() -> String {
     let payload = crate::mcp::tool_list_payload();
     let tools = payload
@@ -3290,9 +3293,21 @@ fn catalog_json() -> String {
         .iter()
         .map(|tool| {
             let mount = tool_mount(tool.get("name").and_then(Value::as_str).unwrap_or_default());
+            let arguments = tool
+                .get("inputSchema")
+                .and_then(|schema| schema.get("properties"))
+                .and_then(Value::as_object)
+                .map(|properties| {
+                    properties
+                        .keys()
+                        .map(|key| format!("{key:?}: ..."))
+                        .collect::<Vec<String>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
             json!({
                 "route": format!("xd://{mount}"),
-                "binding": format!("await tool.{mount}(args)"),
+                "binding": format!("await tool.{mount}({{{arguments}}})"),
                 "title": tool.get("title").cloned().unwrap_or(Value::Null),
             })
         })
@@ -3308,7 +3323,11 @@ fn catalog_json() -> String {
         }
     }
     let covers: Vec<String> = covers.into_iter().collect();
-    pretty_json(&json!({ "tools": names, "covers": covers }))
+    pretty_json(&json!({
+        "invocation": "Every entry is a Devboard session tool, never a bash command: call its `binding` with the schema's argument names as one object. A cancelled permission request is an invocation-path error to fix once; no flag form is ever an argument.",
+        "tools": names,
+        "covers": covers,
+    }))
 }
 
 /// The session mount of one catalog name: the `devboard` server prefix, then

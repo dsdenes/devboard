@@ -2046,20 +2046,32 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     // catalog renders, never through a shell probe.
     assert!(
         served.contains(
-            "- When a `read` of a catalog `route` reports `No MCP manager available`, call the same tool\n  through its `binding`, `await tool.<mount>(args)` in `eval`, and treat its first answer as\n  the full structured result."
+            "- When a `read` of a catalog `route` reports `No MCP manager available`, call the same tool\n  through its `binding`, `await tool.<mount>({ \"key\": ... })` in `eval`, and treat its first\n  answer as the full structured result."
         ),
         "{served}"
     );
-    // Each catalog entry renders its mounted route and binding, with the
-    // `devboard_status` mount carrying one `devboard` segment, and the prompt
-    // offers no shell invocation or `--help` probe for those names.
+    // The catalog states an entry's invocation shape once, before the tools:
+    // a session tool with schema argument names, never a shell command.
+    assert!(
+        served.contains(
+            "\"invocation\": \"Every entry is a Devboard session tool, never a bash command: call its `binding` with the schema's argument names as one object. A cancelled permission request is an invocation-path error to fix once; no flag form is ever an argument.\""
+        ),
+        "{served}"
+    );
+    // Each catalog entry renders its mounted route and a binding naming the
+    // schema's own keys, with the `devboard_status` mount carrying one
+    // `devboard` segment, and the prompt offers no shell invocation or `--help`
+    // probe for those names.
     assert!(
         served.contains("\"route\": \"xd://mcp__devboard_status\"")
-            && served.contains("\"binding\": \"await tool.mcp__devboard_status(args)\""),
+            && served.contains("\"binding\": \"await tool.mcp__devboard_status({})\""),
         "{served}"
     );
     assert!(
-        served.contains("\"route\": \"xd://mcp__devboard_issue_get\""),
+        served.contains("\"route\": \"xd://mcp__devboard_issue_get\"")
+            && served.contains(
+                "\"binding\": \"await tool.mcp__devboard_issue_get({\\\"number\\\": ...})\""
+            ),
         "{served}"
     );
     // Each `--help` mention rejects the bash forms as arguments; the prompt
@@ -2081,7 +2093,9 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     );
     assert!(
         served.contains("\"route\": \"xd://mcp__devboard_issues_list\"")
-            && served.contains("\"binding\": \"await tool.mcp__devboard_issues_list(args)\""),
+            && served.contains(
+                "\"binding\": \"await tool.mcp__devboard_issues_list({\\\"state\\\": ..., \\\"limit\\\": ...})\""
+            ),
         "{served}"
     );
     // The first mention of the skip tool already carries its one invocation
