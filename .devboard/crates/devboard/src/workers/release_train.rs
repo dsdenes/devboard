@@ -2079,8 +2079,8 @@ pub async fn verify_shipped(options: ReleaseVerificationOptions) -> ReleaseVerif
                 .map(|entry| entry.as_str())
         })
         .collect();
-    let version = release_version_at(&options.repo_dir, &options.target)
-        .or_else(|| lowest_version(versions));
+    let version =
+        release_version_at(&options.repo_dir, &options.target).or_else(|| lowest_version(versions));
     let Some(version) = version else {
         return version_failed(
             ReleaseVerificationPhase::Tag,
