@@ -20,8 +20,17 @@
  * fingerprint directory once and never recreates it, and a test binary that
  * is already gone cannot spawn. That attempt ran no test, so the whole suite
  * is retried once, the same rule `devboard release-suite` applies.
+ *
+ * Every child is bounded as well. A child that never finishes used to leave
+ * this runner waiting forever, so the forge's `devboard-ci.yml` run stayed in
+ * progress past every gate bound: the Release Train refused each attempt with
+ * that run named and the release line never moved. A child that outlives
+ * `DEVBOARD_TEST_TIMEOUT_SECS` is killed with its process group (a cargo
+ * build starts rustc children) and reported as a failed binary, so the run
+ * settles into a failure the gate can see and re-run.
  */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 
 const cores = Math.max(1, availableParallelism());
@@ -31,6 +40,19 @@ const concurrency =
     ? Math.min(cores, declared)
     : cores;
 const cargo = process.env.CARGO ?? "cargo";
+
+/// How long one child may run. The whole suite normally settles in minutes,
+/// so a child still running after this bound is wedged. The gate that waits
+/// for the forge's run refuses it after 1800 s; half of that lets a hung
+/// child settle the job inside one gate bound instead of past every one.
+const declared_timeout = Number.parseInt(
+  process.env.DEVBOARD_TEST_TIMEOUT_SECS ?? "",
+  10,
+);
+const TIMEOUT_MS =
+  (Number.isFinite(declared_timeout) && declared_timeout > 0
+    ? declared_timeout
+    : 900) * 1000;
 
 /// What a target tree that left under the suite leaves behind.
 const VANISHED_TREE = [
@@ -45,14 +67,51 @@ function noteRun(text) {
   if (VANISHED_TREE.some((marker) => marker.test(text))) vanished = true;
 }
 
+/// Kills a child and everything it started. The child leads its own process
+/// group, so a cargo build's rustc children die with it instead of holding
+/// the target directory the suite must reuse.
+function killTree(child) {
+  try {
+    if (process.platform === "win32") child.kill("SIGKILL");
+    else process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
 function run(command, args) {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       stdio: ["ignore", "pipe", "pipe"],
       env: process.env,
+      detached: process.platform !== "win32",
     });
     let stdout = "";
     let stderr = "";
+    let settled = false;
+    // The bound resolves the run itself: a child that was removed under the
+    // suite can exit without this process ever being told, and waiting for
+    // that event is what left the forge's run in progress forever.
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      killTree(child);
+      // What the child printed before it wedged still names a vanished tree.
+      noteRun(stdout);
+      noteRun(stderr);
+      const reason =
+        `test-workspace: ${command} ${args.join(" ")} did not finish within ` +
+        `${TIMEOUT_MS / 1000}s; its process group was killed`;
+      finish({
+        code: 1,
+        stdout,
+        stderr: `${stderr}${stderr && !stderr.endsWith("\n") ? "\n" : ""}${reason}\n`,
+      });
+    }, TIMEOUT_MS);
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
     });
@@ -61,12 +120,12 @@ function run(command, args) {
     });
     child.on("error", (error) => {
       noteRun(`${stdout}${stderr}${error.message}`);
-      resolve({ code: 1, stdout, stderr: `${stderr}${error.message}` });
+      finish({ code: 1, stdout, stderr: `${stderr}${error.message}` });
     });
     child.on("close", (code) => {
       noteRun(stdout);
       noteRun(stderr);
-      resolve({ code: code ?? 1, stdout, stderr });
+      finish({ code: code ?? 1, stdout, stderr });
     });
   });
 }
@@ -131,8 +190,8 @@ async function main() {
     while (next < executables.length) {
       const executable = executables[next++];
       const name = executable.split("/").pop();
-      // A binary that never finishes is named here; its own output appears
-      // only when it settles.
+      // A child that never finishes is killed by its bound and named here;
+      // its own output appears only once it settles.
       console.log(`test-workspace: running ${name}`);
       // One test at a time inside each binary: the pool already runs one
       // binary per core, so the host-wide thread count is the core count
@@ -147,7 +206,12 @@ async function main() {
         totals.failed += Number(match[2]);
         totals.ignored += Number(match[3]);
       }
-      if (result.code !== 0) failedBinaries.push(name);
+      if (result.code !== 0) {
+        failedBinaries.push(name);
+        // A binary the build named and the tree no longer holds is the
+        // vanished tree, even when nothing it printed carried a marker.
+        if (!existsSync(executable)) vanished = true;
+      }
     }
   }
 
