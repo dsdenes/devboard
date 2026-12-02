@@ -23,7 +23,24 @@ use serde_json::Value;
 use crate::http_table::{self, Allowlist, Case, Corpus, Observed};
 
 /// The harness root that owns the corpus: the crate sits two levels below it.
+///
+/// The compile-time manifest path names the checkout the binary was built in,
+/// and a build directory shared between checkouts can hand a test binary to a
+/// run whose own checkout is already gone: a whole-suite attempt then panics
+/// resolving the corpus while its isolated retry passes. The running tree is
+/// the one the corpus is read from, so the working directory's ancestors are
+/// probed for the shipped corpus first, and the compile-time path is only the
+/// last resort.
 pub fn harness_root() -> PathBuf {
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors() {
+            if ancestor.join("contract/command-map.json").is_file() {
+                return ancestor
+                    .canonicalize()
+                    .unwrap_or_else(|_| ancestor.to_path_buf());
+            }
+        }
+    }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
