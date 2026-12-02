@@ -442,22 +442,18 @@
     {#if activeDecision === null}
       <p class="empty">This decision is no longer current.</p>
     {:else}
-      <DetailSplit id="flow-decision" label="Decision diff">
-        {#snippet main()}
-          {@render decisionDetail(activeDecision)}
-        {/snippet}
-        {#snippet detail()}
-          <section class="panel" style="height: 100%;" data-testid="flow-decision-diff">
-            <div class="panel__body panel__body--flush">
-              {#if selectedDetailFile === null}
-                <p class="empty">No diff is available for this decision.</p>
-              {:else}
-                {@render diffStack([selectedDetailFile])}
-              {/if}
-            </div>
-          </section>
-        {/snippet}
-      </DetailSplit>
+      <div class="flow-decision-layout" data-testid="flow-decision-layout">
+        {@render decisionDetail(activeDecision)}
+        <section class="panel" data-testid="flow-decision-diff">
+          <div class="panel__body panel__body--flush">
+            {#if selectedDetailFile === null}
+              <p class="empty">No diff is available for this decision.</p>
+            {:else}
+              {@render diffStack([selectedDetailFile])}
+            {/if}
+          </div>
+        </section>
+      </div>
     {/if}
   {:else if tab.kind === "file"}
     {#if focusedFile === null}

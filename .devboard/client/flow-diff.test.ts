@@ -191,7 +191,7 @@ test("an omitted file keeps its message and renders no diff body", async () => {
   expect(view.queryByTestId("flow-diff-layout")).toBeNull();
 });
 
-test("a decision detail shows one short description and swaps its right pane in place", async () => {
+test("a decision detail stacks its description above one full-width diff and swaps it in place", async () => {
   seedFlow();
   const opened: unknown[] = [];
   const view = openTab("decision", "decision-1", "Move the diff rendering", (tab) =>
@@ -200,11 +200,22 @@ test("a decision detail shows one short description and swaps its right pane in 
   await tick();
 
   // The concept is the sidebar's title; the detail repeats neither it nor a
-  // close control, and the right pane has no label of its own.
+  // close control, and the stacked diff has no label of its own.
   expect(view.queryByText("Move the diff rendering")).toBeNull();
   expect(view.queryByTestId("close-flow-decision-detail")).toBeNull();
   expect(view.queryByTestId("close-flow-diff")).toBeNull();
   expect(view.queryByText("Diff")).toBeNull();
+
+  // The description and the diff share one full-width column: no split pane
+  // and no drag handle narrow either surface.
+  expect(view.container.querySelector(".split-fill")).toBeNull();
+  expect(view.queryByTestId("pane-handle")).toBeNull();
+  const layoutColumn = view.getByTestId("flow-decision-layout");
+  const detail = view.getByTestId("flow-decision-detail");
+  const diffPanel = view.getByTestId("flow-decision-diff");
+  expect(layoutColumn.contains(detail)).toBe(true);
+  expect(layoutColumn.contains(diffPanel)).toBe(true);
+  expect(detail.nextElementSibling).toBe(diffPanel);
 
   expect(view.container.textContent).toContain("The diff view changes renderer");
   expect(view.container.textContent).toContain("Details");
@@ -229,13 +240,15 @@ test("a decision detail shows one short description and swaps its right pane in 
   await tick();
   expect(view.container.querySelector(".split-diff-view")).not.toBeNull();
 
-  // Selecting the omitted file swaps the pane and navigates nowhere.
+  // Selecting the omitted file swaps the full-width diff in place and
+  // navigates nowhere.
   await fireEvent.click(files[1]!);
   await tick();
   expect(opened).toHaveLength(0);
   expect(view.getAllByTestId("flow-diff-header")).toHaveLength(1);
   expect(view.getByTestId("flow-diff-omitted").textContent).toContain("binary");
   expect(files[1]?.getAttribute("aria-current")).toBe("true");
+  expect(view.getByTestId("flow-decision-layout").contains(diffPanel)).toBe(true);
 });
 
 // Keep the patch scoped to this file's lifetime.

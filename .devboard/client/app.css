@@ -1441,6 +1441,35 @@ kbd {
   overflow: auto;
 }
 
+/* A decision stacks its description above the selected file's diff: both
+   surfaces use the full content width, and the diff alone scrolls sideways
+   when a line is wider than the viewport. */
+.flow-decision-layout {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+.flow-decision-layout > .panel {
+  flex: 0 0 auto;
+}
+
+.flow-decision-layout .panel__body {
+  flex: 0 0 auto;
+  min-height: auto;
+  min-width: 0;
+  overflow: visible;
+}
+
+.flow-decision-layout .flow-diff {
+  height: auto;
+  max-width: 100%;
+}
+
 .flow-diff-file {
   min-width: 0;
 }
