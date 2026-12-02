@@ -311,18 +311,14 @@ impl Drop for StubForge {
 // CLI
 
 /// One blocking CLI invocation; the test runtime keeps serving the stub.
+///
+/// The binary this build already produced is executed directly. A nested
+/// `cargo run` would take the caller's cargo lock and may rebuild the binary
+/// while the whole suite runs, so one flaky invocation could report a cargo
+/// failure instead of the CLI's.
 fn run_cli(directory: &Path, environment: &[(String, String)]) -> (i32, String) {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let output = Command::new(cargo)
-        .args([
-            "run",
-            "--quiet",
-            "-p",
-            "devboard",
-            "--",
-            "release-suite",
-            "--dir",
-        ])
+    let output = Command::new(env!("CARGO_BIN_EXE_devboard"))
+        .args(["release-suite", "--dir"])
         .arg(directory)
         .current_dir(workspace_root())
         .envs(environment.iter().cloned())
