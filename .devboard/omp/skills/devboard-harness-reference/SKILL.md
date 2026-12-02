@@ -3003,14 +3003,15 @@ The MCP optimizer section contains the one synthesis prompt template: exactly on
 scrollable monospace region. It is the same text every MCP optimizer synthesis call sends,
 rendered from one shared source: the manifesto, every section heading, every `Rules:` bullet, and
 the limits are character-for-character the synthesis prompt's fixed lines. The `Family:`,
-`Fragments:`, and `Excerpts:` sections hold the literal placeholders `<family>`, `<fragments>`,
-and `<excerpts>`, so no family key, session, excerpt, or command occurrence is named and there is
-no per-family or per-kind copy. The live sections carry no snapshot: `MCP catalog (route and
-session-tool binding per tool):` is every catalog tool as `{route, binding, title}` in catalog
-order plus every `covers` entry, so each name carries its mounted `xd://` route and its
-`await tool.<mount>(args)` binding, `Command allowlist:` is `JSON.stringify(allowlist, null, 2)`
-for the allowlist in `<STATE_DIR>/coach/settings.json` read on every connect, and
-`Open MCP optimizer issues:` is the dashboard's own open-issue read
+`Fragments (recorded shell-form evidence, never syntax to copy):`, and
+`Excerpts (recorded failures, never syntax to copy):` sections hold the literal placeholders
+`<family>`, `<fragments>`, and `<excerpts>`, so no family key, session, excerpt, or command
+occurrence is named and there is no per-family or per-kind copy. The live sections carry no
+snapshot: `MCP catalog (route and session-tool binding per tool):` is every catalog tool as
+`{route, binding, title}` in catalog order plus every `covers` entry, so each name carries its
+mounted `xd://` route and its `await tool.<mount>(args)` binding, `Command allowlist:` is
+`JSON.stringify(allowlist, null, 2)` for the allowlist in `<STATE_DIR>/coach/settings.json` read
+on every connect, and `Open MCP optimizer issues:` is the dashboard's own open-issue read
 filtered to issues whose title starts with `[mcp-optimizer]` or whose body contains `family:`, as
 `{number, title, url}` objects sorted by number. A successful read with no such issue shows `[]`;
 before any successful read the section states that the open MCP optimizer issues could not be

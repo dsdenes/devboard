@@ -2042,6 +2042,22 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         served.contains("- Everything this call needs is above. Do not read, search, list, or run"),
         "{served}"
     );
+    // The invocation rule precedes the evidence, and both evidence sections
+    // say their text is recorded output, never a shell command to copy.
+    assert!(
+        served.contains(
+            "Invocation: a Devboard MCP tool is invoked only through its catalog binding, held in one\n`eval` cell as `await tool.<name>({ ...schema argument names })`. Never issue\n`mcp__devboard_issues_list` or any Devboard MCP name as a bash command, never with `--help`,\n`--state`, `--limit`, `2>&1`, `| head`, or `| jq`, and never probe a tool with `--help`\nbefore calling its binding. Fragment and excerpt text below is recorded shell-form evidence\nof the failure mode, never syntax to copy."
+        ),
+        "{served}"
+    );
+    assert!(
+        served.contains("Fragments (recorded shell-form evidence, never syntax to copy):"),
+        "{served}"
+    );
+    assert!(
+        served.contains("Excerpts (recorded failures, never syntax to copy):"),
+        "{served}"
+    );
     // A missing MCP manager is answered through the session-tool binding the
     // catalog renders, never through a shell probe.
     assert!(
@@ -2076,7 +2092,7 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     );
     // Each `--help` mention rejects the bash forms as arguments; the prompt
     // never renders a shell flag or a `--help` probe for those names.
-    assert_eq!(served.matches("--help").count(), 5, "{served}");
+    assert_eq!(served.matches("--help").count(), 7, "{served}");
     assert!(
         served.contains(
             "`--help`, `--state`,\n  `--limit`, `2>&1`, `| head`, and `| jq` are never valid on it"
@@ -2095,7 +2111,7 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     // single argument pair, so no shell form or second listing follows.
     assert!(
         served.contains(
-            "- Invoke `issues_list` at most once in this turn as a tool call, never a bash command,\n  through its mounted route `xd://mcp__devboard_issues_list` or its binding\n  `await tool.mcp__devboard_issues_list({ \"state\": \"open\", \"limit\": 50 })`."
+            "- Invoke `issues_list` at most once in this turn as a tool call, never a bash command,\n  through its mounted route `xd://mcp__devboard_issues_list` or its binding\n  `await tool.mcp__devboard_issues_list({ \"state\": \"open\", \"limit\": 100 })`."
         ),
         "{served}"
     );
