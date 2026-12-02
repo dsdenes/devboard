@@ -14,7 +14,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { workerEnvironment } from "./dashboard-process.ts";
-import { familyRuntimeRoot, type Family } from "./families.ts";
+import { type Family } from "./families.ts";
+import { familyRuntimeRoot } from "./family-runtime.ts";
 import { jsonFiles } from "./files.ts";
 import type { Prepared } from "./fixture.ts";
 import { binary, tmpDir } from "./paths.ts";

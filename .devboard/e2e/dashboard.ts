@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 
 import { expect, type Page } from "@playwright/test";
 
-import { clearFamilyRuntime, FAMILY_LABELS, SUITE_FAMILIES, type Family } from "./families.ts";
+import { FAMILY_LABELS, SUITE_FAMILIES, type Family } from "./families.ts";
+import { clearFamilyRuntime } from "./family-runtime.ts";
 import { readState } from "./suite-state.ts";
 import { sleep } from "./timing.ts";
 

@@ -20,7 +20,8 @@ import { mkdirSync } from "node:fs";
 import { startDashboard, stopDashboard } from "./dashboard-process.ts";
 import { loadDotEnv } from "./env.ts";
 import { seedCadence, warmUp } from "./family-fixture.ts";
-import { clearFamilyRuntime, SUITE_FAMILIES } from "./families.ts";
+import { SUITE_FAMILIES } from "./families.ts";
+import { clearFamilyRuntime } from "./family-runtime.ts";
 import { prepareFixture, seedProvider } from "./fixture.ts";
 import { tmpDir } from "./paths.ts";
 

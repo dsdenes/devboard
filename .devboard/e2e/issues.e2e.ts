@@ -12,7 +12,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openDashboard } from "./dashboard.ts";
-import { clearFamilyRuntime } from "./families.ts";
+import { clearFamilyRuntime } from "./family-runtime.ts";
 import { escapePattern, pidAlive, processesMatching } from "./processes.ts";
 import { readState } from "./suite-state.ts";
 import { sleep } from "./timing.ts";
