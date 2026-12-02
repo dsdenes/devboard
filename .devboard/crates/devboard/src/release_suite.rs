@@ -866,13 +866,23 @@ impl SuiteAttempts for CommandAttempts<'_> {
         index: u32,
         names: Option<&'a [String]>,
     ) -> BoxFuture<'a, AttemptRecord> {
+        let lane = BuildLane::for_checkout(self.dir, self.environment);
+        // An attempt holds one lane slot, so its libtest pool takes one slot's
+        // share of the host instead of one test per core. The processes those
+        // tests start — dashboards, fixture servers, nested cargo builds — ran
+        // one host out of memory inside a single attempt, and the kernel's OOM
+        // killer ended a test's own child: a signal-killed CLI reads as a failed
+        // test, and only its isolated retry showed the host had been starved.
+        // The share is the job count `CARGO_BUILD_JOBS` gives the build in that
+        // slot, so one attempt never claims more cores than one build may.
         let mut args = vec![
             "test".to_string(),
             "--workspace".to_string(),
             "--no-fail-fast".to_string(),
+            "--".to_string(),
+            format!("--test-threads={}", lane.jobs()),
         ];
         if let Some(names) = names {
-            args.push("--".to_string());
             args.push("--exact".to_string());
             args.extend(names.iter().cloned());
         }
@@ -918,7 +928,6 @@ impl SuiteAttempts for CommandAttempts<'_> {
             crate::resources::BUILD_DIR_ENV.to_string(),
             target.to_string_lossy().into_owned(),
         );
-        let lane = BuildLane::for_checkout(self.dir, self.environment);
         let mut invocation = CommandInvocation {
             program: "cargo".to_string(),
             args,

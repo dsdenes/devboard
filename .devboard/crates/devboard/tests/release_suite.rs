@@ -709,12 +709,17 @@ async fn release_suite_takes_the_shared_build_lease_with_the_derived_jobs() {
     assert_eq!(invocations.len(), 1, "{invocations:?}");
     let invocation = &invocations[0];
     assert_eq!(invocation.program, "cargo");
+    let jobs = devboard::build_lane::jobs(devboard::build_lane::cpu_count(), 1).to_string();
     assert_eq!(
         invocation.args,
         vec![
             "test".to_string(),
             "--workspace".to_string(),
-            "--no-fail-fast".to_string()
+            "--no-fail-fast".to_string(),
+            "--".to_string(),
+            // One slot's share of the host bounds the attempt's libtest pool too,
+            // so one attempt never runs more tests at once than one build has jobs.
+            format!("--test-threads={jobs}"),
         ]
     );
     assert_eq!(
@@ -724,7 +729,6 @@ async fn release_suite_takes_the_shared_build_lease_with_the_derived_jobs() {
             .map(String::as_str),
         Some("0")
     );
-    let jobs = devboard::build_lane::jobs(devboard::build_lane::cpu_count(), 1).to_string();
     assert_eq!(
         invocation.env.get("CARGO_BUILD_JOBS").map(String::as_str),
         Some(jobs.as_str())
