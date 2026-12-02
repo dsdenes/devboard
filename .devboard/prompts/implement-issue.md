@@ -28,7 +28,9 @@ comment on, close, or reopen another issue.
   `await tool.mcp__devboard_issues_list({ state: "open", limit: 50 })`. Never append `--help`, a
   shell redirection such as `2>&1` or `>`, or a pipe such as `| head` or `| jq` to one, and never
   wrap one in a shell probe: `--help`, `--state`, `--limit`, a redirect, and a pipe are shell
-  text, never tool arguments, and a help or pipe form burns a turn and teaches nothing.
+  text, never tool arguments, and a help or pipe form burns a turn and teaches nothing. No
+  Devboard MCP tool has a shell form, a `--help`, or a flag: orient with
+  `await tool.mcp__devboard_status({})` and never with a shell command.
 - **MCP routes.** A Devboard MCP tool mounts as `xd://mcp__devboard_` plus its catalog name with
   any leading `devboard_` dropped — `devboard_status` is `xd://mcp__devboard_status` — so never
   write `xd://<name>` and never repeat the prefix as `xd://mcp__devboard_devboard_<name>`. Copy
