@@ -2076,7 +2076,7 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
     );
     // Each `--help` mention rejects the bash forms as arguments; the prompt
     // never renders a shell flag or a `--help` probe for those names.
-    assert_eq!(served.matches("--help").count(), 3, "{served}");
+    assert_eq!(served.matches("--help").count(), 4, "{served}");
     assert!(
         served.contains(
             "`--help`, `--state`,\n  `--limit`, `2>&1`, `| head`, and `| jq` are never valid on it"
@@ -2099,10 +2099,11 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         "{served}"
     );
     // The skip rule states that the runtime's generic MCP command section does
-    // not apply, names its one invocation, and requires the exact family key.
+    // not apply, that the record is written only through the session-tool call
+    // in `eval`, and that a bash line writes nothing.
     assert!(
         served.contains(
-            "- The runtime's generic `MCP Tool Commands` section does not apply to\n  `mcp__devboard_mcp_optimizer_proposal_skip`: it has no shell form and no `--help`.\n  Its only invocation is\n  `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ \"family\": <key>, \"reason\": <text> })`\n  inside `eval`, and `family` is the exact family key, never a route or a command string.\n  `--family`, `--reason`, a `cd … &&` prefix, `2>&1`, and `| head` are never valid on it."
+            "- The runtime's generic `MCP Tool Commands` section does not apply to\n  `mcp__devboard_mcp_optimizer_proposal_skip`: it has no shell form and no `--help`.\n- Record a skip only as the session-tool call\n  `await tool.mcp__devboard_mcp_optimizer_proposal_skip({\"family\": <descriptor key>,\"reason\": <one sentence>})`\n  inside `eval`. A line beginning with `mcp__devboard_mcp_optimizer_proposal_skip` in bash,\n  including any `--help`, `--family`, `--reason`, `cd … &&`, `2>&1`, or `| head` form, is an\n  invocation-path error: no record is written, so the cycle is not finished.\n  The `family` argument is the descriptor's `key` string verbatim; a route, a command prefix\n  with arguments, or a fragment of the evidence is never a family key."
         ),
         "{served}"
     );
