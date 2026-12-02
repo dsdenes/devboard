@@ -1383,38 +1383,72 @@ kbd {
   max-width: 46ch;
 }
 
-.diff-html {
+.flow-diff {
   font-size: 12px;
+  height: 100%;
   overflow: auto;
 }
 
-.diff-html .d2h-wrapper {
-  background: transparent;
-  color: var(--foreground);
+.flow-diff-file {
+  min-width: 0;
 }
 
-.diff-html .d2h-file-wrapper {
-  border-color: var(--border);
-  margin-bottom: 8px;
+.flow-diff-file + .flow-diff-file {
+  border-top: 1px solid var(--border);
 }
 
-.diff-html .d2h-file-header,
-.diff-html .d2h-file-diff .d2h-code-line,
-.diff-html .d2h-code-side-line {
+.flow-diff-file__header {
+  align-items: center;
   background: var(--surface);
-  color: var(--foreground);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
 }
 
-.diff-html .d2h-code-line-ctn {
-  color: var(--foreground);
+.flow-diff-file__path {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.diff-html .d2h-ins {
-  background: var(--success-surface);
+.flow-diff-file__layout {
+  margin-left: auto;
 }
 
-.diff-html .d2h-del {
-  background: var(--error-surface);
+.flow-diff-file__omitted {
+  margin: 6px 8px;
+}
+
+.flow-diff-hunk {
+  background: var(--accent-surface);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  padding: 2px 8px;
+}
+
+/* The renderer's own palette resolves through the dashboard's theme tokens, so
+   a light/dark switch recolors the gutters, hunks, and added/removed lines. */
+.flow-diff .diff-tailwindcss-wrapper .diff-style-root {
+  --diff-border--: var(--border);
+  --diff-add-content--: var(--success-surface);
+  --diff-del-content--: var(--error-surface);
+  --diff-add-lineNumber--: var(--success-surface);
+  --diff-del-lineNumber--: var(--error-surface);
+  --diff-plain-content--: var(--background);
+  --diff-expand-content--: var(--surface);
+  --diff-plain-lineNumber--: var(--surface);
+  --diff-expand-lineNumber--: var(--surface);
+  --diff-plain-lineNumber-color--: var(--muted-foreground);
+  --diff-expand-lineNumber-color--: var(--muted-foreground);
+  --diff-hunk-content--: var(--accent-surface);
+  --diff-hunk-lineNumber--: var(--accent-surface);
+  --diff-hunk-lineNumber-hover--: var(--accent);
+  --diff-add-content-highlight--: var(--success-surface);
+  --diff-del-content-highlight--: var(--error-surface);
+  --diff-empty-content--: var(--surface);
+  --diff-hunk-content-color--: var(--muted-foreground);
 }
 
 .choice-list {
