@@ -2058,6 +2058,15 @@ async fn the_prompt_page_serves_the_workers_synthesis_template() {
         served.contains("Excerpts (recorded failures, never syntax to copy):"),
         "{served}"
     );
+    // A family that only ever probed its own key in shell form is already
+    // addressed by the invocation contract, so its turn skips with a reason
+    // instead of restating a rule the prompt carries.
+    assert!(
+        served.contains(
+            "- A family whose every recorded failure is a shell-form invocation of its own key is already\n  addressed: this prompt's invocation contract was in force before that evidence, so no\n  proposal can change its outcome. Propose no rule this prompt already states; call\n  `mcp_optimizer_proposal_skip` once with the family key and that reason."
+        ),
+        "{served}"
+    );
     // A missing MCP manager is answered through the session-tool binding the
     // catalog renders, never through a shell probe.
     assert!(
