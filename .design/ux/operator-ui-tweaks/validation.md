@@ -15,7 +15,7 @@ new information architecture: each report corrects a specific surface the operat
   destructive before the button is pressed.
 - **Inspect a prepared skill.** Goal → Skills → disclosure → click a skill. Decision: what the
   agent will be told, without leaving the interface.
-- **File a UI issue.** Any page → activity bar → report control. The control must be part of the
+- **File a UI issue.** Any page → mode rail → report control. The control must be part of the
   application menu, not a floating pill over the workspace.
 - **Scan the left menu.** The three modes and the four application actions must share one visual
   grammar; navigation items must not look like dropdowns.
@@ -33,7 +33,7 @@ new information architecture: each report corrects a specific surface the operat
 | #197 danger zone | Use the error pair the design system already owns: error border, error-surface header, error title, `Destructive` error badge. |
 | #198 menu padding | Widen the rail to 72px and the mode tabs to 64×52px with 6px/4px padding so labels stop touching the tab edge. Values stay on the approved scale. |
 | #199/#200 testing detail | Show happy-path share and per-level counts; show the declared invocation for the whole suite and each level (`npm test`, `npm run <script>`); keep the recorded program as the command's tooltip. |
-| #201 report control | Move the trigger into the activity-bar application actions; the overlay keeps its selection mode and panel, and its phase drives the control's pressed state. |
+| #201 report control | Move the trigger into the mode-rail application actions; the overlay keeps its selection mode and panel, and its phase drives the control's pressed state. |
 | #202 project path removal | Superseded by #205 (same element, 38 seconds later): removal and redesign cannot both hold. The element is redesigned, not deleted. |
 | #203/#204 mode status | Remove the active-mode status from the status bar: the sidebar and workspace already state it, and the status bar is 26px of global facts. #204 is the same report as #203. |
 | #205 project path redesign | The status bar names the project (last path segment) with a folder mark and the full path in the tooltip; the empty tail is closed by a spacer so counts, versions, and reload align right. |
@@ -46,7 +46,7 @@ new information architecture: each report corrects a specific surface the operat
 
 No region changed order. The Discover Testing card gained one stat and two table columns; the
 record header lost a badge and the facts list lost a row; the Skills page gained one panel below
-its list; the activity bar gained a fourth action; the rail geometry grew by one step.
+its list; the mode rail gained a fourth action; the rail geometry grew by one step.
 
 ## Validation
 
@@ -64,7 +64,7 @@ bun run verify:interface # headless Chrome, seeded host, 1440×900 and 1024×720
 built bundle in headless Chrome, and asserts, among the existing checks:
 
 - the mode tabs measure 64×52 inside the 72px rail and their labels never leave the tab;
-- the activity-bar report control enters picking mode, sets `aria-pressed`, and cancels itself;
+- the mode-rail report control enters picking mode, sets `aria-pressed`, and cancels itself;
 - the Discover testing table headers are `Level | Tests | Happy path | Command`, the suite line
   reads `npm test`, a level command reads `$ npm run test:unit`, the happy-path stat reads `100%`,
   and the facts rail is at least 260px wide;

@@ -1,13 +1,13 @@
 <script lang="ts">
   import { Tooltip } from "bits-ui";
-  import ActivityBar from "./ActivityBar.svelte";
+  import ModeRail from "./ModeRail.svelte";
 
   // The app root's tooltip provider: the rail's tooltip parts require it, and a
   // test renders the rail the way App.svelte does.
 </script>
 
 <Tooltip.Provider>
-  <ActivityBar
+  <ModeRail
     onopenpalette={() => {}}
     onreportissue={() => {}}
     onremoveelement={() => {}}

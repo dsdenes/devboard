@@ -50,7 +50,7 @@
   --error: #ff7b72;
   --error-surface: #2b1513;
   --row-hover: #1b2129;
-  --activity-bar: #0a0d12;
+  --mode-rail: #0a0d12;
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
@@ -87,7 +87,7 @@
   --error: #cf222e;
   --error-surface: #fdf2f1;
   --row-hover: #eaeef2;
-  --activity-bar: #f6f8fa;
+  --mode-rail: #f6f8fa;
   --selection-background: #b6d7ff;
   --flow-contract: #0969da;
   --flow-contract-surface: #eef4ff;
@@ -192,9 +192,9 @@ kbd {
   width: 100%;
 }
 
-.activity-bar {
+.mode-rail {
   align-items: center;
-  background: var(--activity-bar);
+  background: var(--mode-rail);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -257,7 +257,7 @@ kbd {
   width: 18px;
 }
 
-.activity-bar__modes {
+.mode-rail__modes {
   align-items: center;
   display: flex;
   flex-direction: column;
@@ -265,7 +265,7 @@ kbd {
   width: 100%;
 }
 
-.activity-bar__actions {
+.mode-rail__actions {
   align-items: center;
   border-top: 1px solid var(--border);
   display: flex;
@@ -276,13 +276,13 @@ kbd {
   width: 100%;
 }
 
-.activity-bar__action {
+.mode-rail__action {
   position: relative;
 }
 
 /* The armed issue action reads as selected: the secondary-hover fill and a rail
    bar matching an active mode tab. */
-.activity-bar__action[aria-pressed="true"]::before {
+.mode-rail__action[aria-pressed="true"]::before {
   background: var(--accent);
   border-radius: 0 2px 2px 0;
   content: "";
@@ -294,9 +294,9 @@ kbd {
   width: 2px;
 }
 
-.activity-bar__unread {
+.mode-rail__unread {
   background: var(--error);
-  border: 1px solid var(--activity-bar);
+  border: 1px solid var(--mode-rail);
   border-radius: 999px;
   height: 6px;
   position: absolute;
@@ -306,7 +306,7 @@ kbd {
 }
 
 .activity-tab__state {
-  border: 1px solid var(--activity-bar);
+  border: 1px solid var(--mode-rail);
   border-radius: 999px;
   height: 6px;
   position: absolute;

@@ -3,7 +3,7 @@
   import { QueryClientProvider } from "@tanstack/svelte-query";
   import { Pane, PaneGroup } from "paneforge";
   import { Tooltip } from "bits-ui";
-  import ActivityBar from "./lib/components/ActivityBar.svelte";
+  import ModeRail from "./lib/components/ModeRail.svelte";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import ReloadButton from "./lib/components/ReloadButton.svelte";
   import DevboardWorkspace from "./lib/components/DevboardWorkspace.svelte";
@@ -480,7 +480,7 @@
   <Tooltip.Provider>
     <div class="app-shell" data-testid="app-shell">
       <div class="shell-main">
-        <ActivityBar
+        <ModeRail
           onopenpalette={openPalette}
           onreportissue={() => feedbackOverlay?.toggleReport()}
           onremoveelement={() => feedbackOverlay?.toggleAction("REMOVE")}

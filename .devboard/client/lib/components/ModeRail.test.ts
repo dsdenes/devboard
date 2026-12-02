@@ -28,7 +28,7 @@ afterAll(() => {
 // the stores load after registration.
 const { cleanup, fireEvent, render } = await import("@testing-library/svelte");
 const { tick } = await import("svelte");
-const { default: ActivityBar } = await import("./ActivityBarHarness.svelte");
+const { default: ModeRail } = await import("./ModeRailHarness.svelte");
 const { goal } = await import("../goal.svelte");
 const { issues } = await import("../issues.svelte");
 const { flow } = await import("../flow.svelte");
@@ -104,7 +104,7 @@ test("a lane question marks Goal as needing attention while the lifecycle is pau
       question: { id: "lane-q", message: "Which epic?", options: [] },
     },
   ];
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-goal"]');
   expect(tab?.getAttribute("aria-label")).toBe("Goal (Alt+1), needs attention");
@@ -117,7 +117,7 @@ test("a finished manual run leaves a resumed lifecycle's Goal tab running", asyn
   goal.runState = "stopped";
   goal.lifecycle = { stage: "implementation", pass: 1, work: null, paused: false };
   goal.lifecycleSeen = true;
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-goal"]');
   expect(tab?.getAttribute("aria-label")).toBe("Goal (Alt+1), work running");
@@ -128,7 +128,7 @@ test("a stopped manual run without a lifecycle still needs attention", async () 
   // No lifecycle is live, so the console's run-stopped notice is the surface
   // that reports the run, and the rail agrees with it.
   goal.runState = "stopped";
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-goal"]');
   expect(tab?.getAttribute("aria-label")).toBe("Goal (Alt+1), needs attention");
@@ -147,7 +147,7 @@ test("a waiting Issues agent question marks the tab as needing attention", async
       acp: null,
     },
   ]);
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-issues"]');
   expect(tab?.getAttribute("aria-label")).toBe("Issues (Alt+2), needs attention");
@@ -165,7 +165,7 @@ test("a running Issues family without a question still reads work running", asyn
       acp: null,
     },
   ]);
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-issues"]');
   expect(tab?.getAttribute("aria-label")).toBe("Issues (Alt+2), work running");
@@ -175,7 +175,7 @@ test("a running Issues family without a question still reads work running", asyn
 test("a Flow question marks the tab as needing attention while the session runs", async () => {
   flow.status = "running";
   flow.question = { id: 1, message: "Approve the plan?", options: [] };
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-flow"]');
   expect(tab?.getAttribute("aria-label")).toBe("Flow (Alt+3), needs attention");
@@ -184,7 +184,7 @@ test("a Flow question marks the tab as needing attention while the session runs"
 
 test("a running Flow session without a question reads work running", async () => {
   flow.status = "running";
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-flow"]');
   expect(tab?.getAttribute("aria-label")).toBe("Flow (Alt+3), work running");
@@ -193,7 +193,7 @@ test("a running Flow session without a question reads work running", async () =>
 test("a Discover question marks the tab as needing attention while the run is live", async () => {
   discover.active = true;
   discover.question = { id: 1, message: "Which context?", options: [] };
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-discover"]');
   expect(tab?.getAttribute("aria-label")).toBe("Discover (Alt+4), needs attention");
@@ -205,7 +205,7 @@ test("a single Discover agent's question reaches the rail on a live run", async 
   discover.agentQuestions = {
     "discover-glossary": { id: 2, message: "Which term?", options: [] },
   };
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-discover"]');
   expect(tab?.getAttribute("aria-label")).toBe("Discover (Alt+4), needs attention");
@@ -213,14 +213,14 @@ test("a single Discover agent's question reaches the rail on a live run", async 
 
 test("a failed Discover agent needs attention when no run is live", async () => {
   discover.errorAgent = "discover-pr-style";
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const tab = view.container.querySelector('[data-testid="mode-discover"]');
   expect(tab?.getAttribute("aria-label")).toBe("Discover (Alt+4), needs attention");
   expect(tab?.querySelector("[data-state]")?.getAttribute("data-state")).toBe("attention");
 });
 test("the tablist holds one Tab stop, carried by the selected mode's tab", async () => {
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   const stops = (): (string | null)[] =>
     [...view.container.querySelectorAll('[role="tab"]')].map((tab) => tab.getAttribute("tabindex"));
@@ -232,7 +232,7 @@ test("the tablist holds one Tab stop, carried by the selected mode's tab", async
 });
 
 test("arrow keys move focus and selection, wrapping at both ends", async () => {
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
 
   modeTab(view.container, "goal").focus();
@@ -254,7 +254,7 @@ test("arrow keys move focus and selection, wrapping at both ends", async () => {
 });
 
 test("Home and End move focus and selection to the first and last tabs", async () => {
-  const view = render(ActivityBar);
+  const view = render(ModeRail);
   await tick();
   layout.setMode("flow");
   await tick();

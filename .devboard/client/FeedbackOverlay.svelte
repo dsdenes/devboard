@@ -33,7 +33,7 @@
   } from "./lib/overlay-placement.ts";
 
   /**
-   * Operator issue reporter. The activity bar's three issue actions start a
+   * Operator issue reporter. The mode rail's three issue actions start a
    * selection mode that highlights whatever is under the pointer. The report
    * action opens a free-text panel anchored beside the picked element; the
    * removal and redesign shortcuts file a fixed-instruction issue for the
@@ -177,7 +177,7 @@
 
   /**
    * The surfaces that keep working while an action is armed: the overlay's own
-   * parts, the activity-bar controls that toggle it, and any dialog. Picking an
+   * parts, the mode-rail controls that toggle it, and any dialog. Picking an
    * element never selects them, and a click inside them reaches them.
    */
   function ownOverlay(node: Element | null): boolean {
@@ -530,7 +530,7 @@
     arm("REDESIGN");
   }
 
-  /** The activity-bar controls: the active action cancels, any other arms. */
+  /** The mode-rail controls: the active action cancels, any other arms. */
   export function toggleAction(next: Action): void {
     if (sending) return;
     if (action === next) {

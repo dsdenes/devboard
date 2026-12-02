@@ -128,7 +128,7 @@ profile's shape:
 
 Regions, in order:
 
-1. **Activity bar** — unchanged, shared with every agent page.
+1. **Mode rail** — unchanged, shared with every agent page.
 2. **Notice stack** — error and interrupted notices, unchanged.
 3. **Page header** — `PR Style` title, the sample size and merged window as the subtitle, and the
    freshness label as the header action.

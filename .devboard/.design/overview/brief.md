@@ -6,7 +6,7 @@ commands and boundaries without reading the repository first.
 
 # Surface
 
-Discover mode → Overview tab, inside the IDE-style workspace (activity bar 44px, sidebar 300px, 34px tab
+Discover mode → Overview tab, inside the IDE-style workspace (mode rail 44px, sidebar 300px, 34px tab
 strip, status bar). Desktop-first; the supported viewport floor is 1024×720 and the app shows a guard
 below it. Entry points: the sidebar's Overview item, the command palette `discover.tab.overview`, or the
 default Discover tab.

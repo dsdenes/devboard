@@ -54,7 +54,7 @@ Radius: 3px (tabs, small controls), 4px (panels, buttons, inputs), 6px (chips), 
 Shadow: none anywhere; depth is borders plus surface steps. Motion: 120ms ease for icons, 1207–1235
 lines of `app.css` honor `prefers-reduced-motion`.
 
-Layout: activity bar 44px; sidebar 300px default (Pane, 200–600px, resizable); workspace fills the rest;
+Layout: mode rail 44px; sidebar 300px default (Pane, 200–600px, resizable); workspace fills the rest;
 status bar 26px; content padding 8px; page scroll column gap 8px (Discover overrides 14px).
 
 ## Component inventory

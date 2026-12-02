@@ -2,7 +2,7 @@
  * The one cadence table every recurring read follows.
  *
  * A resource is read only from a surface that shows it, at the cadence that
- * surface earns: the always-mounted chrome (StatusBar, ActivityBar, sidebar)
+ * surface earns: the always-mounted chrome (StatusBar, ModeRail, sidebar)
  * polls at its background cadence, the workspace body the active mode renders
  * polls its own resource at its body cadence, and a run the open page shows
  * polls at its live cadence while it reports itself running or paused. Zero

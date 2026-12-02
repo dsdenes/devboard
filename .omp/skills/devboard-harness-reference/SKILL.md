@@ -8,7 +8,7 @@ metadata:
 # Devboard
 
 Local browser interface for a repository's goal, Flow implementation, and Discover artifacts.
-It renders one full-viewport, dark-first administration workspace with an activity bar, a
+It renders one full-viewport, dark-first administration workspace with a mode rail, a
 contextual sidebar, one workspace page per mode, resizable split panes, read-only document views, xterm
 terminals, a command palette, and a status bar. Every mode is a client-side view over the REST API; the server still owns all work and durable state.
 
@@ -35,7 +35,7 @@ degrades into a clipped mobile layout.
 
 |Region|Test hook|Role|
 |---|---|---|
-|Mode rail|`activity-bar`|Five labeled mode tabs and their Lucide icons|
+|Mode rail|`mode-rail`|Five labeled mode tabs and their Lucide icons|
 |Sidebar|`sidebar`|Contextual navigation for the active mode|
 |Workspace|`workspace`|The open surface; absorbs all remaining space|
 |Status bar|`status-bar`|Connection, project name, lane count, issues state, watchdog, versions, reload|
@@ -569,7 +569,7 @@ the page reads that record again until it settles.
 
 Reads are page-scoped and per-resource: one client scheduler owns every recurring read, and a
 resource is read only from a surface that shows it, at the cadence that surface earns. The
-always-mounted chrome — the status bar, the activity bar, and the sidebar — keeps the slow
+always-mounted chrome — the status bar, the mode rail, and the sidebar — keeps the slow
 background poll; the workspace body the active mode renders polls its own tab's resource at its
 page cadence; a run the open page shows polls at one second while it reports itself running or
 paused; a closed surface issues nothing; a hidden document issues nothing; and opening a surface
@@ -675,7 +675,7 @@ title name both versions, and clicking it retries the same launcher. A successfu
 needs no click and reloads every connected page once.
 A mode states its status in its sidebar and workspace, never a second time in the status bar,
 except the issues worker, which is detached from every dashboard and reports through
-`issues-indicator`. The theme toggle and the notification indicator live in the activity bar's
+`issues-indicator`. The theme toggle and the notification indicator live in the mode rail's
 action group, not the status bar.
 
 ### Verifying the interface
@@ -1375,7 +1375,7 @@ instead of restarting forever; the record is `<STATE_DIR>/stall-watchdog.json`.
 
 ## Flow Mode
 
-The activity bar carries five client-only modes, `Goal`, `Issues`, `Flow`, `Discover`, and
+The mode rail carries five client-only modes, `Goal`, `Issues`, `Flow`, `Discover`, and
 `Devboard` (`data-testid="mode-goal"`, `data-testid="mode-flow"`,
 `data-testid="mode-discover"`, and `data-testid="mode-devboard"`). Switching is a view change
 only: it sends no action request and starts, stops, pauses, or resumes no work in any mode. The
@@ -1594,7 +1594,7 @@ directory, and the decision board is never an ADR record.
 
 ## Discover Mode
 
-The Discover mode is the fourth client-only view, opened from the activity bar. It exists for an
+The Discover mode is the fourth client-only view, opened from the mode rail. It exists for an
 existing host project and is produced by seven independently triggerable discovery agents:
 **Data Sheet**, **Contribution Agent**, **Testing Strategy**, **Naming Conventions**, **Coding
 Conventions**, **Architecture & Boundaries**, and **Glossary Agent**. Each agent is one ACP turn
@@ -1972,7 +1972,7 @@ or an explicit `Not recorded.` empty state when its confidence is `unknown`; the
 evidence chip, no confidence label, and no separate unknowns ledger, matching the Data Sheet page.
 The evidence section itself carries the merged sample size, the merge window, the forge and host,
 the count of closed-unmerged pull requests, and one line per unknown fact with its reason. The
-freshness header renders the publication time, and staleness is reported by the activity bar and
+freshness header renders the publication time, and staleness is reported by the mode rail and
 the status bar exactly as it is for the Data Sheet.
 
 The Contribution Agent card is the second entry in the **Discovery** group, directly after Data
@@ -4837,7 +4837,7 @@ dashboard-wide error notification.
 ## Report, remove, or redesign a UI element
 
 When the dashboard serves the harness source checkout with a Gitea address for harness-owned
-reporting, every page carries three UI issue controls in the activity bar's application actions,
+reporting, every page carries three UI issue controls in the mode rail's application actions,
 beside commands, notifications, and theme: `Report UI issue`, `Remove element`, and `Redesign
 element`. A host project, or the harness checkout without `DEVBOARD_GITEA_URL`, renders none of
 them and disables their palette commands, so no page offers a filing control that cannot work.

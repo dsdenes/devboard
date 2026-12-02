@@ -4,11 +4,11 @@ The page is assembled from the three shipped primitives (`Button`, `IconButton`,
 CSS-defined structural patterns documented in `DESIGN.md` (`.panel`, `.badge`, `.message`,
 `.sidebar-item`, `.discover-*`), and four existing parameterized components (`DataTable`,
 `DetailSplit`, `MonacoEditor`, `Terminal`). No new primitive is required. The one shell change is
-an extension of the existing `ActivityBar` component: the mode rail gains a visible label per tab.
+an extension of the existing `ModeRail` component: the mode rail gains a visible label per tab.
 
 | Need | Decision | OpenUI entry | Storybook story | Data/state requirements | Accessibility | Token needs |
 |---|---|---|---|---|---|---|
-| Mode navigation with visible labels | Modify | n/a (shell chrome, not a catalog primitive) | n/a; covered by `verify:interface` and screenshots | 3 fixed modes; active mode; disabled none | `role="tablist"`, `role="tab"`, `aria-selected`, `aria-controls`, visible label, tooltip with shortcut | `overline`, `muted-foreground`, `accent`, `activity-bar`, `secondary` |
+| Mode navigation with visible labels | Modify | n/a (shell chrome, not a catalog primitive) | n/a; covered by `verify:interface` and screenshots | 3 fixed modes; active mode; disabled none | `role="tablist"`, `role="tab"`, `aria-selected`, `aria-controls`, visible label, tooltip with shortcut | `overline`, `muted-foreground`, `accent`, `mode-rail`, `secondary` |
 | Contextual sidebar item with meta | Reuse + compose | n/a (`.sidebar-item`) | `Shell/SidebarItem` states | label, optional meta, optional badge, active, long label | native button, `aria-current`, title for full text | `body-small`, `mono-small`, `accent-surface` |
 | Project identity header with stale marker | Compose (`Text` + `.badge` + `Button`) | Button | `Button/Primary`, `Button/DisabledWithReason` | project name, full path title, stale boolean, definition, commit/time | heading level 1, `title` on the name, badge carries the word | `page-title`, `body`, `mono-small`, `badge` |
 | Primary run action | Reuse | Button | `Button/Primary`, `Button/DisabledWithReason` | socket state, active run, busy text, hasArtifacts | native disabled + `title` naming the reason | `button-primary` |
@@ -37,7 +37,7 @@ an extension of the existing `ActivityBar` component: the mode rail gains a visi
 
 ## Component details
 
-### Mode rail (ActivityBar)
+### Mode rail (ModeRail)
 
 - Decision: **modify** the existing shell component. The three tabs keep their `data-testid`,
   `aria-controls`, `data-command`, tooltip, and Alt+1/2/3 behavior; each gains a visible label and
@@ -51,7 +51,7 @@ an extension of the existing `ActivityBar` component: the mode rail gains a visi
   collapses to icons.
 - Accessibility: `role="tablist"` + `role="tab"`, `aria-selected`, `aria-controls`, visible text;
   `aria-label` still includes the shortcut.
-- Tokens: `activity-bar`, `secondary`, `border-strong`, `accent`, `muted-foreground`, `overline`.
+- Tokens: `mode-rail`, `secondary`, `border-strong`, `accent`, `muted-foreground`, `overline`.
 - Storybook: none. It is shell chrome with no reusable props; its contract is exercised by
   `bun run verify:interface` (three tabs, labels, commands, keyboard, 1024×720 clipping).
 - OpenUI: none. The catalog describes the reusable primitives.
@@ -104,6 +104,6 @@ The OpenUI catalog documents the three reusable primitives and their props. `.pa
 `.message`, `.sidebar-item`, and the `.discover-*` classes are structural CSS patterns with no
 component API, and `DataTable`, `DetailSplit`, `MonacoEditor`, and `Terminal` are page-level
 components whose props are documented in source. Adding catalog entries for them would describe a
-second prop system that does not exist. The changed shell component (ActivityBar) is covered by
+second prop system that does not exist. The changed shell component (ModeRail) is covered by
 the interface verifier rather than a primitive story. `DESIGN.md` and `design/tokens.json` change only
 where the shell layout prose changes; no color, type, radius, or spacing token is added.

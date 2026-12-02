@@ -30,7 +30,7 @@
     --error-surface: #2b1513;
     --row-hover: #1b2129;
     --terminal-background: #0d1117;
-    --activity-bar: #0a0d12;
+    --mode-rail: #0a0d12;
     --badge-pending: #d29922;
     --success: #3fb950;
     --badge-stale: #d29922;
@@ -57,9 +57,9 @@
   .shell { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
   .shell-main { display: flex; flex: 1; min-height: 0; width: 100%; }
 
-  .activity-bar {
+  .mode-rail {
     align-items: center;
-    background: var(--activity-bar);
+    background: var(--mode-rail);
     border-right: 1px solid var(--border);
     display: flex;
     flex: 0 0 44px;
@@ -509,7 +509,7 @@
 <body>
 <div class="shell">
   <div class="shell-main">
-    <div class="activity-bar" role="tablist" aria-label="Devboard modes">
+    <div class="mode-rail" role="tablist" aria-label="Devboard modes">
       <span class="brand" aria-hidden="true">DB</span>
       <div class="activity-tab" role="tab" aria-selected="false" aria-label="Goal">
         <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.4"/></svg>

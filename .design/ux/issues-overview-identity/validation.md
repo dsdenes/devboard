@@ -105,7 +105,7 @@ project's own type gate (`bun run check`) is green.
 
 Browser evidence: Vite dev (`bunx vite --port 5199`) serving the worktree client with its REST and
 WebSocket proxy pointed at the running dashboard, so the page rendered live Issues state. Tabs:
-OMP managed WebKit, device scale factor 1.25, themes toggled through the activity bar's theme
+OMP managed WebKit, device scale factor 1.25, themes toggled through the mode rail's theme
 control.
 
 | Viewport / theme | Evidence | Measurements | Result |

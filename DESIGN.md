@@ -28,7 +28,7 @@ colors:
   error: "#ff7b72"
   error-surface: "#2b1513"
   row-hover: "#1b2129"
-  activity-bar: "#0a0d12"
+  mode-rail: "#0a0d12"
   selection-background: "#264f78"
   flow-contract: "#58a6ff"
   flow-contract-surface: "#16233a"
@@ -323,7 +323,7 @@ with the dark set.
 | `error` | `#ff7b72` | `#cf222e` | Failure text |
 | `error-surface` | `#2b1513` | `#fdf2f1` | Failure tint |
 | `row-hover` | `#1b2129` | `#eaeef2` | Table row hover |
-| `activity-bar` | `#0a0d12` | `#f6f8fa` | Mode rail background |
+| `mode-rail` | `#0a0d12` | `#f6f8fa` | Mode rail background |
 | `selection-background` | `#264f78` | `#b6d7ff` | Text selection |
 
 The `flow-*` tokens are the Flow diagram categories. Each has a border color and a surface tint:
@@ -713,7 +713,7 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   no series draws its own frame. The body scrolls when the rows outgrow the panel while the axis
   stays visible. With no recorded snapshot the body is one 12px `muted-foreground` line stating
   that the history is loading or that none exists.
-- **Mode rail** (`.activity-bar`) — the shared application menu: 72px vertical rail, `activity-bar`
+- **Mode rail** (`.mode-rail`) — the shared application menu: 72px vertical rail, `mode-rail`
   fill, 1px `border` on its right edge. The five `role="tab"` controls — Goal, Issues, Flow,
   Discover, and Devboard — sit in a `role="tablist"` group, each 64×52px with 6px vertical and
   4px horizontal padding: an 18px icon over a 10px `overline` label, 4px apart. Resting color is

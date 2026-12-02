@@ -184,11 +184,11 @@
   }
 </script>
 
-<div class="activity-bar" data-testid="activity-bar" aria-label="Devboard application menu">
+<div class="mode-rail" data-testid="mode-rail" aria-label="Devboard application menu">
   <!-- The tabs carry the roving tabindex, so the tablist itself is not a focus target. -->
   <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div
-    class="activity-bar__modes"
+    class="mode-rail__modes"
     role="tablist"
     aria-label="Devboard modes"
     aria-orientation="vertical"
@@ -317,7 +317,7 @@
     </Tooltip.Root>
   </div>
 
-  <div class="activity-bar__actions" aria-label="Application actions">
+  <div class="mode-rail__actions" aria-label="Application actions">
     <IconButton
       label="Commands (Ctrl+K)"
       data-testid="activity-commands"
@@ -329,12 +329,12 @@
       label={notificationLabel}
       command="app.notifications.open"
       data-testid="notification-indicator"
-      class="activity-bar__action"
+      class="mode-rail__action"
       onclick={() => notifications.openHistory()}
     >
       <Bell size={15} aria-hidden="true" />
       {#if notifications.unread > 0}
-        <span class="activity-bar__unread" aria-hidden="true"></span>
+        <span class="mode-rail__unread" aria-hidden="true"></span>
       {/if}
     </IconButton>
     <IconButton
@@ -354,7 +354,7 @@
         label={reportLabel}
         command="app.report"
         data-testid="activity-report"
-        class="activity-bar__action"
+        class="mode-rail__action"
         active={reportaction === "REPORT"}
         disabled={reportphase === "sending"}
         onclick={onreportissue}
@@ -365,7 +365,7 @@
         label={removeLabel}
         command="app.remove"
         data-testid="activity-remove"
-        class="activity-bar__action"
+        class="mode-rail__action"
         active={reportaction === "REMOVE"}
         disabled={quickDisabled}
         onclick={onremoveelement}
@@ -376,7 +376,7 @@
         label={redesignLabel}
         command="app.redesign"
         data-testid="activity-redesign"
-        class="activity-bar__action"
+        class="mode-rail__action"
         active={reportaction === "REDESIGN"}
         disabled={quickDisabled}
         onclick={onredesignelement}

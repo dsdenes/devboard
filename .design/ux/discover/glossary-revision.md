@@ -104,7 +104,7 @@ Live dashboard, 2101×1017 viewport, 1.25 device scale, 1702px-wide table:
 
 Regions, in order:
 
-1. **Activity bar** — unchanged, shared with every agent page.
+1. **Mode rail** — unchanged, shared with every agent page.
 2. **Notice stack** — error and interrupted notices, unchanged.
 3. **Page header** — `Glossary` title, identity line, and one action row holding the filter
    toolbar.

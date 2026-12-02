@@ -367,7 +367,7 @@ test("a removal filing that answers after a re-arm keeps the panel opened since"
   const shortcut = JSON.parse(posted[0]?.body ?? "{}") as ShortcutBody;
   expect(shortcut.action).toBe("REMOVE");
 
-  // The activity bar's Report command re-arms while that POST is still out,
+  // The mode rail's Report command re-arms while that POST is still out,
   // and the element picked since opens its own composer.
   underPointer = reported;
   view.component.startPicking();

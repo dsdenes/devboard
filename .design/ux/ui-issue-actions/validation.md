@@ -5,7 +5,7 @@ existing `Button` primitive. No token, color, shadow, or component variant was a
 
 ## Scope and journeys
 
-The three UI issue actions live in the activity bar's application actions, beside commands,
+The three UI issue actions live in the mode rail's application actions, beside commands,
 notifications, and theme; the operator's review batch that moved the report control there is
 `.design/ux/operator-ui-tweaks/validation.md`. Every route carries them; they are shell chrome,
 not a page. The action's result, or its failure, appears as one line at the bottom of the

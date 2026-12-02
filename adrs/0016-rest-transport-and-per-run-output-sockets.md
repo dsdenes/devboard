@@ -63,7 +63,7 @@ Replace the command socket with a resource-oriented REST API at root paths.
   | `GET /complexity` | 0 | 30 s | — |
   | `GET /issues/runs/{run_id}` | 0 | 0 | 1 s |
 
-  "Background" is the always-mounted status bar, activity bar, and sidebar; "open body" is the
+  "Background" is the always-mounted status bar, mode rail, and sidebar; "open body" is the
   workspace tab the active mode renders; "live run" applies only while the open page shows a run
   that reports itself running or paused. A closed surface issues nothing, and a hidden document
   issues no request. Every resource GET supports `ETag`, `If-None-Match`/304, gzip negotiation,

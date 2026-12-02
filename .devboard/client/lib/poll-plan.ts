@@ -37,7 +37,7 @@ const LIVE_AGENT_LIFECYCLES: Readonly<Record<string, true>> = {
   stopping: true,
 };
 
-/** The always-mounted chrome: StatusBar, ActivityBar, and the sidebar. */
+/** The always-mounted chrome: StatusBar, ModeRail, and the sidebar. */
 export function backgroundClaims(): PollClaim[] {
   const claims: PollClaim[] = [
     { command: { type: "getVersion" }, scope: "background" },

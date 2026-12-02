@@ -10,7 +10,7 @@
 - **Sources of truth used instead:** `DESIGN.md`, `design/tokens.json`, `openui.json`, the
   shipped `.devboard/client/app.css`, the shared `.panel`/`.badge`/`.empty` primitives, the
   existing empty states (`.issues-agents-empty`, `.discover-empty`, `.goal-empty-state`), the
-  Lucide icon usage in `ActivityBar.svelte` and `FeedbackOverlay.svelte`, `scripts/verify-scout.ts`,
+  Lucide icon usage in `ModeRail.svelte` and `FeedbackOverlay.svelte`, `scripts/verify-scout.ts`,
   and the rendered interface at 2101×1017 and 1024×720 in both themes.
 - **Observed problem:** the old block was left-aligned and vertically centered in a 1320×590
   region, with a 12px title and one muted line. At 2101×1017 it read as stranded content, and the

@@ -56,7 +56,7 @@
     `the stopped poll line does not say it is not polling` (poll text `Tracker sync starting`,
     from the tracker sync added to `main` after the suite's expectation). Retried with that one
     stale assertion relaxed in a throwaway copy; the remote section passed again and the suite
-    aborted later on two other unrelated pre-existing UI assertions (the activity-bar report
+    aborted later on two other unrelated pre-existing UI assertions (the mode-rail report
     control and the question header size). The script was restored byte-identically
     (`9ef6dd26…`) and is not part of the change.
 - Verdict: pass for the changed surface; repository-wide `verify:interface` is red on `main`
