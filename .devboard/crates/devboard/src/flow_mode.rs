@@ -109,7 +109,6 @@ pub struct FlowDecision {
     pub category: String,
     pub concept: String,
     pub summary: String,
-    pub rationale: String,
     pub files: Vec<String>,
     pub accepted: bool,
 }
@@ -248,7 +247,6 @@ struct RawDecision {
     category: String,
     concept: String,
     summary: String,
-    rationale: String,
     files: Vec<String>,
 }
 
@@ -5000,7 +4998,6 @@ impl FlowMode {
             format!("Decision category: {}", decision.category),
             format!("Decision concept: {}", decision.concept),
             format!("Decision summary: {}", decision.summary),
-            format!("Decision rationale: {}", decision.rationale),
             String::new(),
             "Session goal:".to_string(),
             session.goal.clone(),
@@ -5799,10 +5796,50 @@ fn decisions_as_raw(decisions: &[FlowDecision]) -> Vec<RawDecision> {
             category: decision.category.clone(),
             concept: decision.concept.clone(),
             summary: decision.summary.clone(),
-            rationale: decision.rationale.clone(),
             files: decision.files.clone(),
         })
         .collect()
+}
+
+/// The longest description a decision may carry.
+const DECISION_SUMMARY_MAX_CHARS: usize = 120;
+/// The most words a decision's one-line description may carry.
+const DECISION_SUMMARY_MAX_WORDS: usize = 15;
+/// Connectors that turn the description into elaboration instead of one clause.
+const DECISION_SUMMARY_CONNECTORS: [&str; 6] = [
+    "because",
+    "so that",
+    "in order to",
+    "which",
+    "while",
+    "to avoid",
+];
+
+/// True when `summary` is the one minimal description a decision carries: one
+/// line, one sentence, no elaboration. The line names what happens and the
+/// choice it asks for; anything longer is prose the developer must parse.
+fn decision_summary_is_minimal(summary: &str) -> bool {
+    if summary.contains('\n') || summary.contains('\r') {
+        return false;
+    }
+    let text = summary.trim();
+    if text.is_empty() || text.chars().count() > DECISION_SUMMARY_MAX_CHARS {
+        return false;
+    }
+    if text.split_whitespace().count() > DECISION_SUMMARY_MAX_WORDS {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    !DECISION_SUMMARY_CONNECTORS.iter().any(|connector| {
+        let parts: Vec<&str> = connector.split(' ').collect();
+        words
+            .windows(parts.len())
+            .any(|window| window == parts.as_slice())
+    })
 }
 
 fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<RawDecision>> {
@@ -5812,10 +5849,7 @@ fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<Raw
         if !FLOW_CATEGORIES.contains(&entry.category.as_str()) {
             return None;
         }
-        if entry.concept.trim().is_empty()
-            || entry.summary.trim().is_empty()
-            || entry.rationale.trim().is_empty()
-        {
+        if entry.concept.trim().is_empty() || !decision_summary_is_minimal(&entry.summary) {
             return None;
         }
         if entry.files.is_empty() {
@@ -5834,7 +5868,6 @@ fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<Raw
             category: entry.category.clone(),
             concept: entry.concept.clone(),
             summary: entry.summary.clone(),
-            rationale: entry.rationale.clone(),
             files: seen,
         });
     }
@@ -5879,7 +5912,6 @@ fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<
             category: entry.category.clone(),
             concept: entry.concept.clone(),
             summary: entry.summary.clone(),
-            rationale: entry.rationale.clone(),
             files: sorted,
             accepted: accepted.contains(signature.as_str()),
         });
@@ -5898,9 +5930,7 @@ fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<
             id: signature.clone(),
             category: "structure".to_string(),
             concept: file.path.clone(),
-            summary: format!("Changed file {}", file.path),
-            rationale: "No decision named this file, so it is shown as a structure change."
-                .to_string(),
+            summary: "Show this file as a structure change".to_string(),
             files: paths,
             accepted: accepted.contains(signature.as_str()),
         });
@@ -6038,7 +6068,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_version_one_session_restores_its_board_and_widgets_as_decisions() {
+    fn a_version_one_session_restores_legacy_widgets_as_decisions() {
+        // The stored widget still carries the retired `rationale` field; an
+        // existing session.json must restore and render without it.
         let stored = json!({
             "worktree": "/worktree",
             "branch": "flow/deadbeef",
@@ -6060,8 +6092,75 @@ mod tests {
         assert_eq!(session.decisions.len(), 1);
         assert_eq!(session.decisions[0].concept, "One decision");
         assert_eq!(session.decisions[0].summary, "One short decision sentence.");
-        assert_eq!(session.decisions[0].rationale, "The longer detail.");
         assert!(session.decisions[0].accepted);
+    }
+
+    #[test]
+    fn a_decision_summary_is_one_minimal_parseable_line() {
+        assert!(decision_summary_is_minimal(
+            "Forge client: accept one shared HTTP client"
+        ));
+        assert!(!decision_summary_is_minimal(""));
+        assert!(!decision_summary_is_minimal("   "));
+        assert!(!decision_summary_is_minimal("Accept it\nand move on"));
+        assert!(!decision_summary_is_minimal(&"word ".repeat(16)));
+        assert!(!decision_summary_is_minimal(&"a".repeat(121)));
+        for prose in [
+            "Accept the client because callers share it",
+            "Accept the client so that callers share it",
+            "Accept the client in order to share it",
+            "Accept the client which callers share",
+            "Accept the client while callers share it",
+            "Accept the client to avoid a second pool",
+        ] {
+            assert!(!decision_summary_is_minimal(prose), "{prose}");
+        }
+    }
+
+    #[test]
+    fn registering_a_decision_rejects_a_prose_description() {
+        let files = vec![FlowFile {
+            path: "src/a.ts".to_string(),
+            status: "modified".to_string(),
+            insertions: 1,
+            deletions: 0,
+            diff: String::new(),
+            omitted: None,
+        }];
+        let decision = |summary: &str| RawDecision {
+            category: "structure".to_string(),
+            concept: "One grouping".to_string(),
+            summary: summary.to_string(),
+            files: vec!["src/a.ts".to_string()],
+        };
+        assert!(validate_decisions(&[decision("Show one grouping")], &files).is_some());
+        assert!(
+            validate_decisions(&[decision("Show one grouping because it fits")], &files).is_none()
+        );
+        assert!(validate_decisions(&[decision("")], &files).is_none());
+    }
+
+    #[test]
+    fn an_unnamed_file_falls_back_to_a_minimal_structure_decision() {
+        let files = vec![FlowFile {
+            path: "src/a.ts".to_string(),
+            status: "modified".to_string(),
+            insertions: 1,
+            deletions: 0,
+            diff: String::new(),
+            omitted: None,
+        }];
+        let session = parse_session(
+            &json!({"worktree": "/worktree", "branch": "flow/id", "status": "idle"}),
+            "id",
+            &now_iso(),
+        )
+        .expect("a session");
+        let decisions = reconcile(&[], &files, &session);
+        assert_eq!(decisions.len(), 1);
+        assert_eq!(decisions[0].category, "structure");
+        assert_eq!(decisions[0].summary, "Show this file as a structure change");
+        assert!(decision_summary_is_minimal(&decisions[0].summary));
     }
 
     #[test]

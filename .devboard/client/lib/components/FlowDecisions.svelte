@@ -41,7 +41,6 @@
           <span class="muted" style="max-width: 40%; overflow: hidden; text-overflow: ellipsis;">
             {decision.summary}
           </span>
-          <span class="mono muted">{decision.files.length} files</span>
         </Button>
         <CommandButton
           variant={decision.accepted ? "secondary" : "default"}

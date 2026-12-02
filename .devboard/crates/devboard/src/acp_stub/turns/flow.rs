@@ -410,7 +410,6 @@ impl Stub {
                 "category": "contract",
                 "concept": "Application contract",
                 "summary": "The application's observable contract changed.",
-                "rationale": "Callers observe a different result.",
                 "files": [first],
             }));
         }
@@ -420,7 +419,6 @@ impl Stub {
                 "category": "data",
                 "concept": "Stored configuration",
                 "summary": "The stored configuration changed.",
-                "rationale": "Persisted values have a new shape.",
                 "files": rest,
             }));
         }
@@ -429,7 +427,6 @@ impl Stub {
                 "category": "entity",
                 "concept": "A file outside the diff",
                 "summary": "This decision invents a file.",
-                "rationale": "It must be rejected by the server's validation.",
                 "files": ["src/not-in-the-diff.txt"],
             }));
         }

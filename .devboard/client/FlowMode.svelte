@@ -294,35 +294,28 @@
         {entry.category}
       </span>
       <p class="flow-decision__summary" style="margin: 0;">{entry.summary}</p>
-      <div>
-        <div class="field__label">Details</div>
-        <p class="muted" style="margin: 0;">{entry.rationale}</p>
-      </div>
-      <div>
-        <div class="field__label">Files</div>
-        <ul class="history-list">
-          {#each flow.detailFiles(entry) as file (file.path)}
-            <li>
-              <Button
-                bare
-                type="button"
-                class="sidebar-item"
-                aria-current={selectedDetailFile?.path === file.path}
-                data-testid="flow-decision-file"
-                data-path={file.path}
-                data-command={`flow.decision.file.${file.path}`}
-                onclick={() => selectDecisionFile(entry, file)}
-              >
-                <code class="sidebar-item__label">{file.path}</code>
-                <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
-                  {file.status}
-                </span>
-                <span class="mono muted">+{file.insertions}/-{file.deletions}</span>
-              </Button>
-            </li>
-          {/each}
-        </ul>
-      </div>
+      <ul class="history-list">
+        {#each flow.detailFiles(entry) as file (file.path)}
+          <li>
+            <Button
+              bare
+              type="button"
+              class="sidebar-item"
+              aria-current={selectedDetailFile?.path === file.path}
+              data-testid="flow-decision-file"
+              data-path={file.path}
+              data-command={`flow.decision.file.${file.path}`}
+              onclick={() => selectDecisionFile(entry, file)}
+            >
+              <code class="sidebar-item__label">{file.path}</code>
+              <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
+                {file.status}
+              </span>
+              <span class="mono muted">+{file.insertions}/-{file.deletions}</span>
+            </Button>
+          </li>
+        {/each}
+      </ul>
       <div class="row-sm">
         <CommandButton
           variant="secondary"

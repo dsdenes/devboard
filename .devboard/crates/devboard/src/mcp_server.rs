@@ -1819,7 +1819,6 @@ fn flow_decisions(value: Option<&Value>) -> Result<Vec<Value>, String> {
             "category": category,
             "concept": non_empty(record.get("concept"), &format!("decision {number} concept"))?,
             "summary": non_empty(record.get("summary"), &format!("decision {number} summary"))?,
-            "rationale": non_empty(record.get("rationale"), &format!("decision {number} rationale"))?,
             "files": names,
         }));
     }

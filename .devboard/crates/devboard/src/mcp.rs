@@ -298,7 +298,7 @@ fn catalog() -> Vec<Value> {
         tool(
             "flow_decisions_register",
             "Register Flow decisions",
-            "Replaces one Flow session's decision list with the supplied decisions. Each decision carries a category, concept, a one-sentence summary of the decision, a longer rationale, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
+            "Replaces one Flow session's decision list with the supplied decisions. Each decision carries a category, a concept, one minimal one-sentence description of the decision with no elaboration, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
             object_schema(
                 json!({
                     "sessionDir": string_schema(),
@@ -321,7 +321,6 @@ fn catalog() -> Vec<Value> {
                                 }),
                                 "concept": string_schema(),
                                 "summary": string_schema(),
-                                "rationale": string_schema(),
                                 "files": json!({
                                     "type": "array",
                                     "items": string_schema(),
@@ -329,7 +328,7 @@ fn catalog() -> Vec<Value> {
                                     "maxItems": 200,
                                 }),
                             }),
-                            &["category", "concept", "summary", "rationale", "files"],
+                            &["category", "concept", "summary", "files"],
                         ),
                     }),
                 }),

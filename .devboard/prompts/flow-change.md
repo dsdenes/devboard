@@ -28,10 +28,11 @@ describes. The served checkout does not contain it, so read the change there.
   - `category` — exactly one of `contract`, `entity`, `naming`, `data`, `dependency`,
     `irreversible`, `structure`;
   - `concept` — the decision or behavior at stake, in a short noun phrase;
-  - `summary` — the one decision this grouping asks for, in one short sentence that names what
-    must be accepted or refused, with no implementation detail;
-  - `rationale` — the longer description: what changed, why this grouping and this category fit,
-    grounded in the diff and the decision board;
+  - `summary` — the whole description of the decision: one short sentence on one line naming the
+    object and the choice it asks for, as `<subject> <decision verb> <object>`, for example
+    `Forge client: accept one shared HTTP client`. At most 120 characters and 15 words, with no
+    elaboration: never `because`, `so that`, `in order to`, `which`, `while`, or `to avoid`, and
+    never a file path, a code identifier, or a diff statistic;
   - `files` — a non-empty list of paths taken verbatim from the `files` array in `request.json`.
 - Every changed file in `request.json` MUST be named by at least one decision. Never name a file
   that is not in `request.json`. A file may appear in more than one decision when distinct

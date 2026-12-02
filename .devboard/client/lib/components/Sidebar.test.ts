@@ -876,7 +876,6 @@ test("Flow mode lists the Decision board with its decisions beside the goal and 
       category: "contract",
       concept: "The decision concept",
       summary: "The decision summary",
-      rationale: "",
       files: [],
       accepted: false,
     },

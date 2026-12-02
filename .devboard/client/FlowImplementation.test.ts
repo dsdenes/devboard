@@ -85,7 +85,6 @@ test("the tracker starts with steering and keeps files and commits; blockers sit
       category: "contract",
       concept: "One decision concept",
       summary: "One decision summary",
-      rationale: "Why it exists",
       files: ["src/a.ts"],
       accepted: false,
     },

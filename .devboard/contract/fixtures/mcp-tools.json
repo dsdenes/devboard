@@ -444,7 +444,7 @@
     {
       "name": "flow_decisions_register",
       "title": "Register Flow decisions",
-      "description": "Replaces one Flow session's decision list with the supplied decisions. Each decision carries a category, concept, a one-sentence summary of the decision, a longer rationale, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
+      "description": "Replaces one Flow session's decision list with the supplied decisions. Each decision carries a category, a concept, one minimal one-sentence description of the decision with no elaboration, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -477,9 +477,6 @@
                 "summary": {
                   "type": "string"
                 },
-                "rationale": {
-                  "type": "string"
-                },
                 "files": {
                   "type": "array",
                   "items": {
@@ -493,7 +490,6 @@
                 "category",
                 "concept",
                 "summary",
-                "rationale",
                 "files"
               ]
             }

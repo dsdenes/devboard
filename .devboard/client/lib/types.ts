@@ -326,7 +326,6 @@ export interface FlowDecision {
   category: FlowCategory;
   concept: string;
   summary: string;
-  rationale: string;
   files: string[];
   accepted: boolean;
 }

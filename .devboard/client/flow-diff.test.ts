@@ -75,7 +75,6 @@ function seedFlow(): void {
         category: "structure",
         concept: "Move the diff rendering",
         summary: "The diff view changes renderer",
-        rationale: "One renderer for every pane",
         files: [TEXT_PATH, OMITTED_PATH],
         accepted: false,
       },
@@ -178,6 +177,9 @@ test("the decision board page shows the board and its decision list", async () =
   expect(view.getByTestId("flow-decisions").textContent).toContain("Sessions are stored on disk.");
   expect(view.getAllByTestId("flow-decision")).toHaveLength(1);
   expect(view.container.textContent).toContain("Move the diff rendering");
+  // The row carries the concept and the one description, never a file counter.
+  expect(view.container.textContent).toContain("The diff view changes renderer");
+  expect(view.container.textContent).not.toContain("2 files");
   expect(view.queryByText("Change decisions")).toBeNull();
 });
 
@@ -218,8 +220,9 @@ test("a decision detail stacks its description above one full-width diff and swa
   expect(detail.nextElementSibling).toBe(diffPanel);
 
   expect(view.container.textContent).toContain("The diff view changes renderer");
-  expect(view.container.textContent).toContain("Details");
-  expect(view.container.textContent).toContain("One renderer for every pane");
+  // One description, no Details section, and the file rows carry no label.
+  expect(view.container.textContent).not.toContain("Details");
+  expect(view.container.textContent).not.toContain("Files");
 
   // The category pill carries the attribute the shared `.badge[data-category]`
   // color code selects, and its class keeps the column from stretching it.

@@ -1512,8 +1512,11 @@ accepted signatures, changed files, blockers, and the pull request.
 The change analyst groups every changed file into one or more decisions and registers the complete
 list through the Devboard MCP `flow_decisions_register` tool, which writes `decisions.json`. The prompt
 describes the complete classification and the tool returns the recorded path and count; no answer
-file is requested or parsed. Each decision has a fixed category, a concept, a one-sentence summary naming the decision, a
-longer rationale, and the files it covers. The seven categories are:
+file is requested or parsed. Each decision has a fixed category, a concept, one minimal description,
+and the files it covers. The description is the whole decision: one line, one sentence, at most 120
+characters and 15 words, naming the object and the choice it asks for, with no elaboration
+(`because`, `so that`, `in order to`, `which`, `while`, `to avoid`) and no file path, code
+identifier, or diff statistic. The seven categories are:
 
 - `contract` — an interface another part of the system or an external caller depends on.
 - `entity` — the identity, lifecycle, or ownership of a domain object.
@@ -1531,8 +1534,8 @@ overridden in the dark theme. A decision carries `data-category="<category>"` an
 category label as text, so the color is never the only signal.
 
 A decision's id is a signature: the first 16 hex characters of a SHA-256 over its category, its
-sorted file paths, and those files' normalized diffs. The concept, summary, and rationale are
-display metadata and never part of it. Acceptance is keyed by that signature and persisted in
+sorted file paths, and those files' normalized diffs. The concept and description are display
+metadata and never part of it. Acceptance is keyed by that signature and persisted in
 `accepted.json`; a re-analysis that finds the same category, files, and diff keeps the same
 signature and therefore stays accepted, while any edit to those files yields a new signature and
 an unaccepted decision. A decision whose files leave the diff disappears, and its stale signature is
