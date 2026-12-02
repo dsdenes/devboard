@@ -2,7 +2,8 @@
   import { createTable, FlexRender } from "@tanstack/svelte-table";
   import { tableFeatures } from "@tanstack/table-core";
   import { connection } from "../connection.svelte";
-  import { goal } from "../goal.svelte";
+  import { goal, goalSkills } from "../goal.svelte";
+  import { runStartTitle } from "../goal-presentation";
   import { recordStatusTone } from "../record-status";
   import type { AdrRecord } from "../types";
   import CommandButton from "./CommandButton.svelte";
@@ -110,7 +111,14 @@
                 data-testid="start"
                 data-file={record.file}
                 data-command={`goal.adr.start.${record.file}`}
-                title={goal.runStartTitle}
+                title={runStartTitle({
+                  creationActive: goal.creationActive,
+                  revisionActive: goal.revisionActive,
+                  skillsPrepActive: goalSkills.skillsPrepActive,
+                  manualRunActive: goal.manualRunActive,
+                  lifecycleActive: goal.lifecycleActive,
+                  running: goal.running,
+                })}
                 aria-label={`Start the implementation of ${record.title}`}
                 disabled={goal.runStartDisabled}
               >

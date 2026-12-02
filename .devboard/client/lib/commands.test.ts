@@ -16,7 +16,6 @@ const context = {
     runStartDisabled: false,
     lifecycleActive: false,
     lifecycleButtonDisabled: false,
-    lifecycleButtonTitle: null,
     lifecycle: { paused: false },
     resetDisabled: false,
     resetArmed: false,

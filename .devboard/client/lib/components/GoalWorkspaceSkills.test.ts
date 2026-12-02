@@ -8,6 +8,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 const { cleanup, render } = await import("@testing-library/svelte");
 const { default: GoalWorkspace } = await import("./GoalWorkspace.svelte");
 const { goal, goalSkills } = await import("../goal.svelte");
+import { startLifecycleTitle } from "../goal-presentation";
 import type { SkillContradiction } from "../types";
 
 /** One reported (skill pair, directive pair) contradiction. */
@@ -61,7 +62,9 @@ test("a Discover placeholder leaves the document page on Prepare skills", () => 
   const view = mount("goal-document");
 
   expect(goalSkills.skillsPrepared).toBe(false);
-  expect(goal.startLifecycleTitle).toBe("Prepare skills before starting the lifecycle.");
+  expect(
+    startLifecycleTitle({ goalReady: goal.goalReady, skillsPrepared: goalSkills.skillsPrepared }),
+  ).toBe("Prepare skills before starting the lifecycle.");
   expect(view.queryByTestId("show-skills")).toBeNull();
   expect(view.getByTestId("prepare-skills").textContent?.trim()).toBe("Prepare skills");
 });
@@ -72,7 +75,9 @@ test("one installed skill replaces Prepare skills with its count", () => {
   const view = mount("goal-document");
 
   expect(goalSkills.skillsPrepared).toBe(true);
-  expect(goal.startLifecycleTitle).toBeUndefined();
+  expect(
+    startLifecycleTitle({ goalReady: goal.goalReady, skillsPrepared: goalSkills.skillsPrepared }),
+  ).toBeUndefined();
   expect(view.getByTestId("show-skills").textContent?.trim()).toBe("Show skills (1)");
 });
 

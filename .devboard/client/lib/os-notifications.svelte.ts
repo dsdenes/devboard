@@ -107,24 +107,24 @@ function pending(key: string, label: string, question: RunQuestion): PendingQues
   };
 }
 
-function goalQuestions(goal: GoalQuestionSource): PendingQuestion[] {
+function goalQuestions(source: GoalQuestionSource): PendingQuestion[] {
   const questions: PendingQuestion[] = [];
-  for (const lane of goal.lanes) {
+  for (const lane of source.lanes) {
     if (lane.question === null) continue;
     questions.push(
-      pending(`goal:lane:${lane.id}`, `Goal lane · ${goal.laneLabel(lane)}`, lane.question),
+      pending(`goal:lane:${lane.id}`, `Goal lane · ${source.laneLabel(lane)}`, lane.question),
     );
   }
-  const question = goal.question;
+  const question = source.question;
   if (question === null) return questions;
-  if (goal.creationActive) {
+  if (source.creationActive) {
     questions.push(pending("goal:creation", "Goal creation", question));
-  } else if (goal.revisionActive) {
+  } else if (source.revisionActive) {
     questions.push(pending("goal:revision", "Goal revision", question));
-  } else if (goal.skillsPrepActive) {
+  } else if (source.skillsPrepActive) {
     questions.push(pending("goal:skills", "Skills preparation", question));
   } else {
-    const run = goal.runFile ?? goal.runTitle ?? (goal.manualRunActive ? "manual" : "");
+    const run = source.runFile ?? source.runTitle ?? (source.manualRunActive ? "manual" : "");
     questions.push(pending(`goal:run:${run}`, "Manual goal run", question));
   }
   return questions;

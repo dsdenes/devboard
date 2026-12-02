@@ -26,6 +26,7 @@
   import { discover } from "./lib/discover.svelte";
   import { flow } from "./lib/flow.svelte";
   import { goal, goalSkills } from "./lib/goal.svelte";
+  import { laneLabel } from "./lib/goal-presentation";
   import { draftsPageWasOpen, goalDrafts } from "./lib/goal-drafts.svelte";
   import { issues } from "./lib/issues.svelte";
   import { agents } from "./lib/agents.svelte";
@@ -363,7 +364,23 @@
       // The OS channel follows the same frames as the in-app state: every
       // snapshot, poll, and reconnect re-observes the whole pending set.
       osNotifications.observe(
-        collectPendingQuestions({ goal, discover, flow, issues, goalDrafts }),
+        collectPendingQuestions({
+          goal: {
+            question: goal.question,
+            lanes: goal.lanes,
+            creationActive: goal.creationActive,
+            revisionActive: goal.revisionActive,
+            skillsPrepActive: goalSkills.skillsPrepActive,
+            manualRunActive: goal.manualRunActive,
+            runFile: goal.runFile,
+            runTitle: goal.runTitle,
+            laneLabel,
+          },
+          discover,
+          flow,
+          issues,
+          goalDrafts,
+        }),
       );
     });
     slowUiAction.install({

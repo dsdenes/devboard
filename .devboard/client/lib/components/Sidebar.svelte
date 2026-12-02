@@ -18,6 +18,7 @@
   import { discover } from "../discover.svelte";
   import { flow } from "../flow.svelte";
   import { goal, goalSkills } from "../goal.svelte";
+  import { laneLabel } from "../goal-presentation";
   import { goalDrafts } from "../goal-drafts.svelte";
   import { issues } from "../issues.svelte";
   import { queueCounts, queueSummary } from "../issues-queue";
@@ -203,7 +204,7 @@
 
   /** Opens a lane and keeps focus on its tab, so focus and selection move together. */
   function focusLane(lane: Lane): void {
-    open("goal", `lane:${lane.id}`, "lane", lane.id, goal.laneLabel(lane));
+    open("goal", `lane:${lane.id}`, "lane", lane.id, laneLabel(lane));
     document.getElementById(`lane-tab-${lane.id}`)?.focus();
   }
 
@@ -398,7 +399,7 @@
           onkeydown={handleLanesKeydown}
         >
           {#each goal.lanes as lane (lane.id)}
-            {@const label = goal.laneLabel(lane)}
+            {@const label = laneLabel(lane)}
             <Button
               bare
               class="sidebar-item"

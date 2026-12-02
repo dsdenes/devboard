@@ -253,19 +253,6 @@ export class GoalStore {
     );
   }
 
-  get runStartTitle(): string | undefined {
-    if (this.creationActive) return "Goal creation is active. Wait for it to finish.";
-    if (this.revisionActive) return "The goal is being revised. Wait for it to finish.";
-    if (this.skillsStore.skillsPrepActive) {
-      return "Skills are being prepared. Wait for it to finish.";
-    }
-    if (this.manualRunActive || (!this.lifecycleActive && this.running)) {
-      return "A run is active. Interrupt it before starting another.";
-    }
-    if (this.lifecycleActive) return "Interrupt the lifecycle and resolve the ADRs manually.";
-    return undefined;
-  }
-
   get revisionDisabled(): boolean {
     return (
       this.creationActive ||
@@ -298,20 +285,6 @@ export class GoalStore {
     );
   }
 
-  get startLifecycleTitle(): string | undefined {
-    if (!this.goalReady) return "Save a non-empty goal before starting the lifecycle.";
-    if (!this.skillsStore.skillsPrepared) {
-      return "Prepare skills before starting the lifecycle.";
-    }
-    return undefined;
-  }
-
-  get lifecycleButtonTitle(): string | undefined {
-    return this.lifecycleActive
-      ? "Stop the lifecycle and its current run."
-      : this.startLifecycleTitle;
-  }
-
   get resetDisabled(): boolean {
     return !connection.open || this.resetting;
   }
@@ -331,20 +304,6 @@ export class GoalStore {
 
   get previousActions(): string[] {
     return this.activity.slice(0, -1);
-  }
-
-  get previousActionsLabel(): string {
-    const count = this.previousActions.length;
-    return count === 1 ? "1 previous action" : `${count} previous actions`;
-  }
-
-  get lifecycleWorkTitle(): string | null {
-    if (this.lifecycle.work === null) return null;
-    if (this.lifecycle.work.kind === "epic") return `Epic #${this.lifecycle.work.id}`;
-    return (
-      this.records.find((record) => record.file === this.lifecycle.work?.id)?.title ??
-      this.lifecycle.work.id
-    );
   }
 
   get lifecycleWorkUrl(): string | null {
@@ -574,24 +533,6 @@ export class GoalStore {
     }
     this.answering += 1;
     return true;
-  }
-
-  laneLabel(lane: Lane): string {
-    const base =
-      lane.kind === "generation"
-        ? "Epic generation"
-        : lane.kind === "adr"
-          ? (lane.record?.title ?? lane.record?.file ?? "Record resolution")
-          : `Epic #${lane.epic?.number ?? ""}`;
-    return lane.attempt > 1 ? `${base} (attempt ${lane.attempt})` : base;
-  }
-
-  laneIdentity(lane: Lane): { text: string; url: string | null } {
-    if (lane.kind === "generation") return { text: "Epic generation", url: null };
-    if (lane.kind === "adr") {
-      return { text: `${lane.record?.title ?? ""} (${lane.record?.file ?? ""})`, url: null };
-    }
-    return { text: lane.epic?.title ?? "", url: lane.epic?.url ?? null };
   }
 
   handleEvent(message: Message): void {

@@ -2,6 +2,14 @@
   import { createCommandBusy } from "../command-busy.svelte";
   import { connection } from "../connection.svelte";
   import { goal, goalSkills } from "../goal.svelte";
+  import {
+    laneIdentity,
+    laneLabel,
+    lifecycleButtonTitle,
+    lifecycleWorkTitle,
+    previousActionsLabel,
+    runStartTitle,
+  } from "../goal-presentation";
   import { layout } from "../layout.svelte";
   import SquareTerminal from "lucide-svelte/icons/square-terminal";
   import Trash2 from "lucide-svelte/icons/trash-2";
@@ -153,6 +161,21 @@
 
   const documentState = $derived(goal.goalReady ? "Read-only" : "Not written yet");
 
+  /** The store fields the presentation module words; the store keeps no copy. */
+  const runStartState = $derived({
+    creationActive: goal.creationActive,
+    revisionActive: goal.revisionActive,
+    skillsPrepActive: goalSkills.skillsPrepActive,
+    manualRunActive: goal.manualRunActive,
+    lifecycleActive: goal.lifecycleActive,
+    running: goal.running,
+  });
+  const lifecycleButtonState = $derived({
+    lifecycleActive: goal.lifecycleActive,
+    goalReady: goal.goalReady,
+    skillsPrepared: goalSkills.skillsPrepared,
+  });
+
   function openAdr(entry: AdrRecord): void {
     openTab({ id: `adr:${entry.file}`, kind: "adr", resourceId: entry.file, title: entry.title });
   }
@@ -174,8 +197,8 @@
     return {
       current: activity.length > 0 ? [activity[activity.length - 1] ?? ""] : [],
       history: activity.slice(0, -1),
-      identity: goal.laneIdentity(entry),
-      label: goal.laneLabel(entry),
+      identity: laneIdentity(entry),
+      label: laneLabel(entry),
     };
   }
 
@@ -196,7 +219,7 @@
 {#if tab?.kind === "lane" && lane !== null}
   <AgentActivityBar
     identity={`${layout.mode}:${tab.id}`}
-    label={goal.laneLabel(lane)}
+    label={laneLabel(lane)}
     status={laneBarState}
     activity={lane.activity}
     startedAt={laneStartedAt}
@@ -222,7 +245,7 @@
           data-command={`goal.adr.start.${record.file}`}
           data-testid="start"
           data-file={record.file}
-          title={goal.runStartTitle}
+          title={runStartTitle(runStartState)}
           disabled={goal.runStartDisabled}
         >
           Start this record
@@ -379,7 +402,7 @@
             command={() => goal.startNext()}
             data-command="goal.adr.start-next"
             data-testid="start-next"
-            title={goal.runStartTitle}
+            title={runStartTitle(runStartState)}
             disabled={goal.runStartDisabled || goal.next === null}
           >
             Resolve next ADR
@@ -401,7 +424,7 @@
             command={() => goal.toggleLifecycle()}
             data-command="goal.lifecycle.toggle"
             data-testid="lifecycle-control"
-            title={goal.lifecycleButtonTitle}
+            title={lifecycleButtonTitle(lifecycleButtonState)}
             disabled={goal.lifecycleButtonDisabled}
           >
             {goal.lifecycleActive ? "Stop implementation" : "Start implementation"}
@@ -515,7 +538,9 @@
             pass={goal.lifecycle.pass}
             paused={goal.lifecycle.paused}
             seen={goal.lifecycleSeen}
-            workLabel={goal.manualRunLive ? goal.runTitle : goal.lifecycleWorkTitle}
+            workLabel={goal.manualRunLive
+              ? goal.runTitle
+              : lifecycleWorkTitle(goal.lifecycle.work, goal.records)}
             workUrl={goal.manualRunLive ? null : goal.lifecycleWorkUrl}
             manual={goal.manualRunLive}
             testid="lifecycle-stages"
@@ -551,7 +576,9 @@
             />
             {#if goal.previousActions.length > 0}
               <details class="activity-history">
-                <summary data-testid="activity-history">{goal.previousActionsLabel}</summary>
+                <summary data-testid="activity-history">
+                  {previousActionsLabel(goal.previousActions.length)}
+                </summary>
                 <div style="height: 140px;">
                   <Terminal
                     lines={goal.previousActions}

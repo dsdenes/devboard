@@ -1,4 +1,5 @@
 import { TABS } from "./discover-format";
+import { laneLabel, lifecycleButtonTitle } from "./goal-presentation";
 import {
   DEVBOARD_COMMANDS_TAB,
   DEVBOARD_COMPLEXITY_TAB,
@@ -448,7 +449,11 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     group: "Goal",
     disabled: () =>
       goal.lifecycleButtonDisabled
-        ? (goal.lifecycleButtonTitle ?? "The goal and skills must be ready.")
+        ? (lifecycleButtonTitle({
+            lifecycleActive: goal.lifecycleActive,
+            goalReady: goal.goalReady,
+            skillsPrepared: goalSkills.skillsPrepared,
+          }) ?? "The goal and skills must be ready.")
         : null,
     run: () => goal.toggleLifecycle(),
   });
@@ -541,7 +546,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     });
   }
   for (const lane of goal.lanes) {
-    const label = goal.laneLabel(lane);
+    const label = laneLabel(lane);
     add({
       id: `goal.lane.open.${lane.id}`,
       title: `Open lane ${label}`,
