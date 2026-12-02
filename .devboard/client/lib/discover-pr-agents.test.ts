@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ConnectionStore } from "./connection.svelte";
 import { SECTION_TABS, SKILL_TABS, TABS } from "./discover-format";
 import { DiscoverStore } from "./discover.svelte";
-import { DISCOVER_AGENTS } from "../../lib/agent-registry.ts";
+import { DISCOVER_AGENTS } from "../../lib/discover-agents.ts";
 
 const AGENT_IDS = [
   "sheet",

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "./ui/button.svelte";
   import SaveFeedback from "./SaveFeedback.svelte";
-  import { DISCOVER_AGENTS } from "../../../lib/agent-registry.ts";
+  import { DISCOVER_AGENTS } from "../../../lib/discover-agents.ts";
   import { SECTION_TABS, SKILL_TABS } from "../discover-format";
   import {
     agentLifecycleRunState,

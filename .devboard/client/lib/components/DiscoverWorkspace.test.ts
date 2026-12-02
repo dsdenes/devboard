@@ -29,7 +29,7 @@ const { layout } = await import("../layout.svelte");
 const { discover } = await import("../discover.svelte");
 const { glossaryView } = await import("../discover-glossary-view.svelte");
 const { connection } = await import("../connection.svelte");
-const { DISCOVER_AGENTS } = await import("../../../lib/agent-registry.ts");
+const { DISCOVER_AGENTS } = await import("../../../lib/discover-agents.ts");
 
 function agentStates(states: Record<string, string> = {}): DiscoverAgentState[] {
   return DISCOVER_AGENTS.map((descriptor) => {

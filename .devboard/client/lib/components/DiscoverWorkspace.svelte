@@ -5,7 +5,7 @@
     labelText,
     TABS,
   } from "../discover-format";
-  import { DISCOVER_AGENTS } from "../../../lib/agent-registry.ts";
+  import { DISCOVER_AGENTS } from "../../../lib/discover-agents.ts";
   import { discover } from "../discover.svelte";
   import { glossaryView } from "../discover-glossary-view.svelte";
   import { layout } from "../layout.svelte";

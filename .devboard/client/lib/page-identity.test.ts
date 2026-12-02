@@ -15,7 +15,7 @@ const { default: PageHeader } = await import("./components/ui/page-header.svelte
 const { issues } = await import("./issues.svelte");
 const { discover } = await import("./discover.svelte");
 const { layout } = await import("./layout.svelte");
-const { DISCOVER_AGENTS } = await import("../../lib/agent-registry.ts");
+const { DISCOVER_AGENTS } = await import("../../lib/discover-agents.ts");
 
 /** A tab naming one page, the shape each workspace routes on. */
 function tab(

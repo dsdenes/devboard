@@ -5219,7 +5219,7 @@ fn discover_pr_agents_replace_contribution() {
             "the skill tab {skill} is registered"
         );
     }
-    let registry = client_file("lib/agent-registry.ts");
+    let registry = client_file("lib/discover-agents.ts");
     for agent in PR_AGENT_IDS {
         assert!(
             registry.contains(&format!("\"{agent}\"")),
@@ -5234,7 +5234,7 @@ fn discover_pr_agents_replace_contribution() {
         "discover_contribution_stage",
     ] {
         let mut roots = vec!["client/lib".to_string(), "contract".to_string()];
-        roots.push("lib/agent-registry.ts".to_string());
+        roots.push("lib/discover-agents.ts".to_string());
         for root in roots {
             let path = devboard_root().join(&root);
             if path.is_file() {

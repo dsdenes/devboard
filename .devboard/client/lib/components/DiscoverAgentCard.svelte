@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { discoverAgent } from "../../../lib/agent-registry.ts";
+  import { discoverAgent } from "../../../lib/discover-agents.ts";
   import { discover } from "../discover.svelte";
   import CommandButton from "./CommandButton.svelte";
   import PageHeader from "./ui/page-header.svelte";

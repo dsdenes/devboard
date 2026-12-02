@@ -28,7 +28,7 @@ const { delivery, DELIVERY_MODE_LABELS } = await import("../delivery.svelte");
 const { saveFeedback } = await import("../save-feedback.svelte");
 const { connection } = await import("../connection.svelte");
 const { SKILL_TABS } = await import("../discover-format");
-const { DISCOVER_AGENTS } = await import("../../../lib/agent-registry.ts");
+const { DISCOVER_AGENTS } = await import("../../../lib/discover-agents.ts");
 
 const AGENT_IDS = DISCOVER_AGENTS.map((agent) => agent.id);
 const SKILL_TABS_BY_AGENT: Record<string, string[]> = {
