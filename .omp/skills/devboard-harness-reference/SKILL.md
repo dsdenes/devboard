@@ -3005,10 +3005,12 @@ rendered from one shared source: the manifesto, every section heading, every `Ru
 the limits are character-for-character the synthesis prompt's fixed lines. The `Family:`,
 `Fragments:`, and `Excerpts:` sections hold the literal placeholders `<family>`, `<fragments>`,
 and `<excerpts>`, so no family key, session, excerpt, or command occurrence is named and there is
-no per-family or per-kind copy. The live sections carry no snapshot: `MCP catalog:` is the
-`MCP_TOOLS` name/title pairs in catalog order plus every `MCP_COVERS` entry, `Command allowlist:`
-is `JSON.stringify(allowlist, null, 2)` for the allowlist in `<STATE_DIR>/coach/settings.json`
-read on every connect, and `Open MCP optimizer issues:` is the dashboard's own open-issue read
+no per-family or per-kind copy. The live sections carry no snapshot: `MCP catalog (route and
+session-tool binding per tool):` is every catalog tool as `{route, binding, title}` in catalog
+order plus every `covers` entry, so each name carries its mounted `xd://` route and its
+`await tool.<mount>(args)` binding, `Command allowlist:` is `JSON.stringify(allowlist, null, 2)`
+for the allowlist in `<STATE_DIR>/coach/settings.json` read on every connect, and
+`Open MCP optimizer issues:` is the dashboard's own open-issue read
 filtered to issues whose title starts with `[mcp-optimizer]` or whose body contains `family:`, as
 `{number, title, url}` objects sorted by number. A successful read with no such issue shows `[]`;
 before any successful read the section states that the open MCP optimizer issues could not be
@@ -3870,7 +3872,8 @@ so it follows `selection.json` instead. A credential rejection the peer reports 
 frame or stderr rotates to the next enabled Go subscription and, when none is left, fails closed;
 a 401 or "unauthorized" quoted inside assistant text never rotates. The prompt starts with a
 `## Manifesto`, carries the family summary, every fragment with its count, at most five excerpts,
-the MCP catalog as name/title pairs plus every `covers` entry, every open MCP optimizer issue as
+the MCP catalog as each tool's mounted route, session-tool binding, and title, plus every `covers`
+entry, every open MCP optimizer issue as
 number/title/URL, the configured allowlist, `maxIssuesPerCycle`, the rolling-hour room, the family
 tag, and the exact body sections; it stays under 24 KiB, and its first rule states that the turn
 runs no repository read, search, list, or command. A peer that runs out of its own wall-clock
