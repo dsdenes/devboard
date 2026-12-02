@@ -30,7 +30,25 @@ struct Instance {
     server: std::sync::Arc<Server>,
 }
 
+/// The harness workspace this test binary belongs to, resolved from the tree it
+/// runs in rather than the tree it was compiled in.
+///
+/// `cargo test` starts a package's test binary with the package root as its
+/// working directory, while the workspace runner (`bun run test`) starts the
+/// same binary from the harness directory. The compile-time manifest path names
+/// the checkout the binary was built in, and a target directory shared with
+/// another checkout can hand this test a binary whose checkout is already gone,
+/// which is how a whole-suite attempt panicked here while its isolated retry
+/// passed. Both starting directories therefore probe their ancestors for the
+/// shipped contract corpus, and the compile-time path is the last resort.
 fn harness_root() -> PathBuf {
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors() {
+            if ancestor.join("contract/command-map.json").is_file() {
+                return ancestor.to_path_buf();
+            }
+        }
+    }
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
