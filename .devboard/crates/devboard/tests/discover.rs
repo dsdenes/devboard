@@ -4897,14 +4897,14 @@ async fn wait_for_detached_running(
     }
 }
 
-/// A Discover start is outside the peer cap: with every cap slot held by a
+/// A Discover start is outside the agent cap: with every cap slot held by a
 /// non-Discover peer, both a single agent and Run all reach a live running
 /// peer without a cap deferral, while a non-Discover start at that same
 /// moment is still deferred with the cap's own grouped message. The memory
 /// reserve keeps deferring every kind of start.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_discover_start_is_admitted_at_the_peer_cap() {
-    let scratch = Scratch::new("peer-cap");
+async fn a_discover_start_is_admitted_at_the_agent_cap() {
+    let scratch = Scratch::new("agent-cap");
     let repo = fixture_repo(&scratch, "repo", false);
     let state = scratch.path().join("state");
     std::fs::create_dir_all(&state).expect("a state directory");

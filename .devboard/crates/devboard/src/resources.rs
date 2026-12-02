@@ -38,7 +38,7 @@ use serde_json::{json, Value};
 
 /// The state-directory subtree the governor owns.
 pub const RESOURCES_DIRECTORY: &str = "resources";
-/// The run family the peer cap excludes. A Discover start is admitted at a
+/// The run family the agent cap excludes. A Discover start is admitted at a
 /// full cap; the memory reserve still applies to it.
 pub const DISCOVER_KIND: &str = "discover";
 /// The transient slice every agentic process joins on Linux.
@@ -75,7 +75,7 @@ const ADMISSION_POLL_MS: u64 = 250;
 
 /// The effective budget and cap.
 ///
-/// The peer cap always exists. The memory marks exist only when the host's
+/// The agent cap always exists. The memory marks exist only when the host's
 /// total was read: a governor never derives a memory budget from a total the
 /// [`MemoryReader`] did not supply, so [`Self::without_memory`] carries a cap
 /// and no marks. `None` marks mean no memory property may be written to the
@@ -89,7 +89,7 @@ pub struct Settings {
 }
 
 /// One peer per four CPUs, clamped to 1..=64.
-fn peer_cap(cpus: u32) -> u32 {
+fn agent_cap(cpus: u32) -> u32 {
     (cpus / 4).clamp(1, 64)
 }
 
@@ -124,18 +124,18 @@ impl Settings {
             .max(MIN_MEMORY_MAX_MB);
         let memory_high_mb = (memory_max_mb.saturating_mul(4) / 5).max(MIN_MEMORY_FLOOR_MB);
         Self {
-            max_agent_peers: peer_cap(cpus),
+            max_agent_peers: agent_cap(cpus),
             memory_high_mb: Some(memory_high_mb),
             memory_max_mb: Some(memory_max_mb),
             memory_reserve_mb: Some(memory_reserve_mb),
         }
     }
 
-    /// The budget of a host whose memory total was never read: the peer cap
+    /// The budget of a host whose memory total was never read: the agent cap
     /// stands, and no memory mark exists to derive, report, or apply.
     pub fn without_memory(cpus: u32) -> Self {
         Self {
-            max_agent_peers: peer_cap(cpus),
+            max_agent_peers: agent_cap(cpus),
             memory_high_mb: None,
             memory_max_mb: None,
             memory_reserve_mb: None,
@@ -301,7 +301,7 @@ pub struct SavedSettings {
 impl SavedSettings {
     /// Reads one settings object. A value that is not a JSON object, or that
     /// carries a setting of the wrong type, refuses the whole file: dropping a
-    /// key silently would let the peer cap fall back to the derived default
+    /// key silently would let the agent cap fall back to the derived default
     /// while the page still claimed a budget had been saved.
     pub fn from_value(value: &Value) -> Result<Self, String> {
         let Some(object) = value.as_object() else {
@@ -836,12 +836,12 @@ fn cap_groups(slots: &[Value]) -> Vec<CapGroup> {
     groups
 }
 
-/// True when a start of this kind is outside the peer cap.
+/// True when a start of this kind is outside the agent cap.
 fn cap_exempt(kind: &str) -> bool {
     kind == DISCOVER_KIND
 }
 
-/// True when a live slot record belongs outside the peer cap. A record an
+/// True when a live slot record belongs outside the agent cap. A record an
 /// older harness wrote carries no marker and counts toward the cap.
 fn slot_exempt(slot: &Value) -> bool {
     slot.get("exempt").and_then(Value::as_bool).unwrap_or(false)
@@ -1189,7 +1189,7 @@ impl Governor {
     }
 
     /// Journals a host whose memory total could not be read as activity, once
-    /// per governor. The budget keeps its peer cap and carries no memory mark,
+    /// per governor. The budget keeps its agent cap and carries no memory mark,
     /// so no memory property is written to the slice and the Resources page
     /// reports why. A governor with no hook records nothing and journals the
     /// line on its first read once the dashboard installs one.
@@ -1216,7 +1216,7 @@ impl Governor {
     /// before returning.
     ///
     /// A budget whose marks the live slice already carries costs the user
-    /// manager no round trip: the peer cap and the reserve reach admission, so
+    /// manager no round trip: the agent cap and the reserve reach admission, so
     /// only a changed memory mark rewrites the slice.
     pub fn save(&self, settings: Settings) -> Result<Settings, String> {
         let settings = self.persist(settings)?;
@@ -1305,7 +1305,7 @@ impl Governor {
 
     /// True when the live slice still carries the marks this budget sets: the
     /// high and max marks it was last proved to hold, on a control group that
-    /// is still there. The peer cap and the reserve are admission inputs the
+    /// is still there. The agent cap and the reserve are admission inputs the
     /// slice never sees, so changing only them needs no round trip.
     fn slice_carries(&self, settings: Settings) -> bool {
         let applied = self.applied.lock().map(|applied| *applied).unwrap_or(None);
@@ -2557,7 +2557,7 @@ Pages purgeable:                           250.\n";
     }
 
     #[test]
-    fn an_update_refuses_a_zero_peer_cap_before_writing() {
+    fn an_update_refuses_a_zero_agent_cap_before_writing() {
         let directory = scratch("update-refused");
         let governor = test_governor(&directory);
         let zero = json!(0);

@@ -7,7 +7,7 @@ is restarted without operator action while an explicit Stop or Pause stays respe
 goal no longer stops the Issues worker; the dashboard caches resolved forge facts and re-reads only
 unresolved URLs, so a 30-minute soak stays at or below 120 Gitea requests/min with no `/issues`
 request over 10 s; and the resource budget may use the host up to `MemTotal - operator reserve`,
-with the reserve as the only hard protection for the desktop session and the peer cap operator-set
+with the reserve as the only hard protection for the desktop session and the agent cap operator-set
 1..64. The change is merged to `main`, pushed, released by the Release Train, and proved live on
 this host.
 

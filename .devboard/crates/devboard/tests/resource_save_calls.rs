@@ -307,7 +307,7 @@ fn a_save_answers_before_the_user_manager_is_asked() {
         "a repeated budget costs the user manager nothing: {calls:?}"
     );
 
-    // The peer cap is admission's, not the slice's: changing it alone leaves
+    // The agent cap is admission's, not the slice's: changing it alone leaves
     // the marks untouched.
     clear_calls(&root);
     let mut capped = settings(4096);

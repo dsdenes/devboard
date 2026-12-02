@@ -149,7 +149,7 @@ pub struct AcpConnectionOptions {
     pub permission_policy: PermissionPolicy,
     /// The run family that opens this peer, e.g. `peer` for a dashboard start
     /// or `discover` for a Discover run owner. The governor reads it to decide
-    /// whether the start is inside the peer cap.
+    /// whether the start is inside the agent cap.
     pub kind: String,
     /// The surface that starts this peer. It is recorded on the governor slot
     /// so a cap deferral can name who holds the cap.
