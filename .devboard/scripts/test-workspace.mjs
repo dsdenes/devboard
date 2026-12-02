@@ -14,6 +14,12 @@
  *
  * The doc tests keep their own cargo invocation; they are not test binaries
  * and produce no per-binary concurrency to raise.
+ *
+ * A target tree that leaves while the suite runs — a host cache sweep, a
+ * stray reclamation — surfaces far from its cause: cargo creates a unit's
+ * fingerprint directory once and never recreates it, and a test binary that
+ * is already gone cannot spawn. That attempt ran no test, so the whole suite
+ * is retried once, the same rule `devboard release-suite` applies.
  */
 import { spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
@@ -25,6 +31,19 @@ const concurrency =
     ? Math.min(cores, declared)
     : cores;
 const cargo = process.env.CARGO ?? "cargo";
+
+/// What a target tree that left under the suite leaves behind.
+const VANISHED_TREE = [
+  /posix_spawn '[^']*target\/debug\/deps\//,
+  /could not parse\/generate dep info at: [^\n]*\.fingerprint\//,
+  /failed to write [^\n]*\.fingerprint\//,
+];
+
+let vanished = false;
+
+function noteRun(text) {
+  if (VANISHED_TREE.some((marker) => marker.test(text))) vanished = true;
+}
 
 function run(command, args) {
   return new Promise((resolve) => {
@@ -40,8 +59,15 @@ function run(command, args) {
     child.stderr.on("data", (chunk) => {
       stderr += chunk;
     });
-    child.on("error", (error) => resolve({ code: 1, stdout, stderr: `${stderr}${error.message}` }));
-    child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    child.on("error", (error) => {
+      noteRun(`${stdout}${stderr}${error.message}`);
+      resolve({ code: 1, stdout, stderr: `${stderr}${error.message}` });
+    });
+    child.on("close", (code) => {
+      noteRun(stdout);
+      noteRun(stderr);
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
   });
 }
 
@@ -144,4 +170,11 @@ async function main() {
   return clean ? 0 : 1;
 }
 
-process.exitCode = await main();
+const first = await main();
+if (first === 0 || !vanished) {
+  process.exitCode = first;
+} else {
+  console.error("test-workspace: the build tree vanished under the suite; retrying it whole");
+  vanished = false;
+  process.exitCode = await main();
+}
