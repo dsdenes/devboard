@@ -1,5 +1,5 @@
 //! Flow Mode: one implementation agent in an isolated worktree, reviewable as
-//! color-coded change widgets, steered by an append-only feed and one read-only
+//! color-coded decisions, steered by an append-only feed and one read-only
 //! decision board.
 //!
 //! The controller owns the session, its files under the harness state
@@ -38,7 +38,7 @@ use crate::git_diff::{diff_files, normalize_diff, parse_status_z, untracked_file
 // ---------------------------------------------------------------------------
 // Constants
 
-/// The seven change categories a widget may name.
+/// The seven change categories a decision may name.
 pub const FLOW_CATEGORIES: &[&str] = &[
     "contract",
     "entity",
@@ -103,7 +103,7 @@ pub struct FlowFile {
 
 /// One reviewable group of changed files.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FlowWidget {
+pub struct FlowDecision {
     /// Stable signature over the category, its file set, and their diff.
     pub id: String,
     pub category: String,
@@ -186,7 +186,7 @@ pub struct FlowQuestion {
     pub options: Vec<AcpQuestionOption>,
 }
 
-/// One turn of a widget conversation.
+/// One turn of a decision conversation.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConversationMessage {
     pub role: String,
@@ -212,10 +212,10 @@ struct Session {
     branch: String,
     status: String,
     goal: String,
-    decisions: String,
+    decision_board: String,
     steering: Vec<FlowSteeringNote>,
     accepted: Vec<String>,
-    widgets: Vec<FlowWidget>,
+    decisions: Vec<FlowDecision>,
     files: Vec<FlowFile>,
     checkpoints: Vec<FlowCheckpoint>,
     verification: Option<FlowVerification>,
@@ -242,9 +242,9 @@ struct SessionFile<'a> {
     session: &'a Session,
 }
 
-/// A widget as an analyst names it, before validation and reconciliation.
+/// A decision as an analyst names it, before validation and reconciliation.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct RawWidget {
+struct RawDecision {
     category: String,
     concept: String,
     summary: String,
@@ -274,9 +274,9 @@ pub fn diff_hash(files: &[FlowFile]) -> String {
     sha256_hex(&parts.join("\0"))
 }
 
-/// A widget's identity: its category, its sorted file set, and the normalized
+/// A decision's identity: its category, its sorted file set, and the normalized
 /// diff of those files. Concept text is display metadata and never part of it.
-pub fn widget_signature(
+pub fn decision_signature(
     category: &str,
     paths: &[String],
     diffs: &HashMap<String, String>,
@@ -307,8 +307,8 @@ pub fn pr_title(goal: &str) -> String {
 }
 
 /// The pull-request body: the goal and the decision board.
-pub fn pr_body(goal: &str, decisions: &str) -> String {
-    let decisions = decisions.trim();
+pub fn pr_body(goal: &str, decision_board: &str) -> String {
+    let decision_board = decision_board.trim();
     [
         "## Goal",
         "",
@@ -316,10 +316,10 @@ pub fn pr_body(goal: &str, decisions: &str) -> String {
         "",
         "## Decisions",
         "",
-        if decisions.is_empty() {
+        if decision_board.is_empty() {
             "No decisions recorded."
         } else {
-            decisions
+            decision_board
         },
         "",
     ]
@@ -603,7 +603,7 @@ struct Implementation {
 
 struct Conversation {
     token: u64,
-    widget_id: String,
+    decision_id: String,
     agent: Option<Arc<AcpConnection>>,
     messages: Vec<ConversationMessage>,
     activity: Vec<String>,
@@ -713,7 +713,7 @@ struct Inner {
 pub struct FlowMode {
     app: Weak<App>,
     inner: Mutex<Inner>,
-    decisions_lock: tokio::sync::Mutex<()>,
+    decision_board_lock: tokio::sync::Mutex<()>,
     /// Signals that the durable session restore has finished.
     restored: tokio::sync::watch::Receiver<bool>,
 }
@@ -895,12 +895,12 @@ pub fn restoring_frame(app: &Arc<App>) -> Option<Value> {
         "status": "restoring",
         "sessionId": null,
         "goal": "",
-        "decisions": "",
+        "decisionBoard": "",
         "worktree": null,
         "branch": null,
         "baseRevision": null,
         "files": [],
-        "widgets": [],
+        "decisions": [],
         "steering": [],
         "checkpoints": [],
         "verification": null,
@@ -947,10 +947,10 @@ pub fn handles(command: &Command) -> bool {
             | Command::MarkFlowPrReady
             | Command::MergeFlowPr
             | Command::SendFlowSteering { .. }
-            | Command::AcceptFlowWidget { .. }
-            | Command::RefuseFlowWidget { .. }
-            | Command::OpenFlowWidget { .. }
-            | Command::CloseFlowWidget
+            | Command::AcceptFlowDecision { .. }
+            | Command::RefuseFlowDecision { .. }
+            | Command::OpenFlowDecision { .. }
+            | Command::CloseFlowDecision
             | Command::SendFlowConversation { .. }
             | Command::SendFlowConclusion { .. }
             | Command::DismissFlowBlocker { .. }
@@ -983,12 +983,14 @@ pub async fn handle(app: &Arc<App>, _conn: &Conn, command: &Command) -> bool {
         Command::SendFlowSteering { text } => {
             mode.send_steering(text.clone().unwrap_or(Value::Null), "developer");
         }
-        Command::AcceptFlowWidget { id, accepted } => {
-            mode.accept_widget(id.clone(), accepted.clone());
+        Command::AcceptFlowDecision { id, accepted } => {
+            mode.accept_decision(id.clone(), accepted.clone());
         }
-        Command::RefuseFlowWidget { id, reason } => mode.refuse_widget(id.clone(), reason.clone()),
-        Command::OpenFlowWidget { id } => mode.open_conversation(id.clone()).await,
-        Command::CloseFlowWidget => mode.close_conversation(false),
+        Command::RefuseFlowDecision { id, reason } => {
+            mode.refuse_decision(id.clone(), reason.clone())
+        }
+        Command::OpenFlowDecision { id } => mode.open_conversation(id.clone()).await,
+        Command::CloseFlowDecision => mode.close_conversation(false),
         Command::SendFlowConversation { text } => {
             mode.send_conversation_message(text.clone().unwrap_or(Value::Null));
         }
@@ -1042,7 +1044,7 @@ impl FlowMode {
                 checkout_blocker: None,
                 restore_tx,
             }),
-            decisions_lock: tokio::sync::Mutex::new(()),
+            decision_board_lock: tokio::sync::Mutex::new(()),
             restored,
         }
     }
@@ -1272,8 +1274,8 @@ impl FlowMode {
         let files = session
             .map(|session| serde_json::to_value(&session.files).unwrap_or_default())
             .unwrap_or_else(|| Value::Array(empty.clone()));
-        let widgets = session
-            .map(|session| serde_json::to_value(&session.widgets).unwrap_or_default())
+        let decisions = session
+            .map(|session| serde_json::to_value(&session.decisions).unwrap_or_default())
             .unwrap_or_else(|| Value::Array(empty.clone()));
         let steering = session
             .map(|session| serde_json::to_value(&session.steering).unwrap_or_default())
@@ -1307,7 +1309,7 @@ impl FlowMode {
         });
         let conversation_json = conversation.map(|conversation| {
             json!({
-                "widgetId": conversation.widget_id,
+                "decisionId": conversation.decision_id,
                 "messages": conversation.messages,
                 "activity": conversation.activity,
                 "question": conversation.question.as_ref()
@@ -1324,12 +1326,12 @@ impl FlowMode {
             "sessionId": session.map(|session| session.id.clone()),
             "status": session.map(|session| session.status.clone()).unwrap_or_else(|| "none".to_string()),
             "goal": session.map(|session| session.goal.clone()).unwrap_or_default(),
-            "decisions": session.map(|session| session.decisions.clone()).unwrap_or_default(),
+            "decisionBoard": session.map(|session| session.decision_board.clone()).unwrap_or_default(),
             "worktree": session.map(|session| session.worktree.clone()),
             "branch": session.map(|session| session.branch.clone()),
             "baseRevision": session.and_then(|session| session.base_revision.clone()),
             "files": files,
-            "widgets": widgets,
+            "decisions": decisions,
             "steering": steering,
             "checkpoints": checkpoints,
             "verification": verification,
@@ -1400,7 +1402,7 @@ impl FlowMode {
                 }),
                 inner.conversation.as_ref().map(|conversation| {
                     (
-                        conversation.widget_id.clone(),
+                        conversation.decision_id.clone(),
                         conversation.messages.clone(),
                         conversation.activity.clone(),
                         conversation.question.clone(),
@@ -1421,9 +1423,9 @@ impl FlowMode {
                 }));
             }
             deliver(json!({"type": "flowFiles", "files": session.files}));
-            deliver(json!({"type": "flowWidgets", "widgets": session.widgets}));
+            deliver(json!({"type": "flowDecisions", "decisions": session.decisions}));
             deliver(json!({"type": "flowSteering", "notes": session.steering}));
-            deliver(json!({"type": "flowDecisions", "text": session.decisions}));
+            deliver(json!({"type": "flowDecisionBoard", "text": session.decision_board}));
             deliver(json!({"type": "flowCheckpoints", "checkpoints": session.checkpoints}));
             deliver(json!({"type": "flowVerification", "verification": session.verification}));
             deliver(json!({"type": "flowBlockers", "blockers": session.blockers}));
@@ -1461,8 +1463,8 @@ impl FlowMode {
             }
         }
 
-        if let Some((widget_id, messages, activity, question)) = conversation {
-            deliver(json!({"type": "flowConversationStarted", "widgetId": widget_id}));
+        if let Some((decision_id, messages, activity, question)) = conversation {
+            deliver(json!({"type": "flowConversationStarted", "decisionId": decision_id}));
             for message in messages {
                 deliver(json!({
                     "type": "flowConversationMessage",
@@ -1503,7 +1505,7 @@ impl FlowMode {
         self.broadcast(ordered_frame("flowSnapshot", frame));
     }
 
-    fn emit_sections(&self, files: bool, widgets: bool) {
+    fn emit_sections(&self, files: bool, decisions: bool) {
         let session = self.lock().session.clone();
         let Some(session) = session else {
             return;
@@ -1511,11 +1513,11 @@ impl FlowMode {
         if files {
             self.broadcast(json!({"type": "flowFiles", "files": session.files}));
         }
-        if widgets {
-            self.broadcast(json!({"type": "flowWidgets", "widgets": session.widgets}));
+        if decisions {
+            self.broadcast(json!({"type": "flowDecisions", "decisions": session.decisions}));
         }
         self.broadcast(json!({"type": "flowSteering", "notes": session.steering}));
-        self.broadcast(json!({"type": "flowDecisions", "text": session.decisions}));
+        self.broadcast(json!({"type": "flowDecisionBoard", "text": session.decision_board}));
         self.broadcast(json!({"type": "flowCheckpoints", "checkpoints": session.checkpoints}));
         self.broadcast(json!({"type": "flowVerification", "verification": session.verification}));
         self.broadcast(json!({"type": "flowBlockers", "blockers": session.blockers}));
@@ -1534,7 +1536,7 @@ impl FlowMode {
         };
         session.updated_at = now_iso();
         let file = SessionFile {
-            version: 1,
+            version: 2,
             session,
         };
         let directory = root.join(session.id.clone());
@@ -1580,7 +1582,10 @@ impl FlowMode {
                 next_persisted_goal = Some(session.goal.clone());
             }
         }
-        if let Err(error) = write_text(&directory.join("decisions.md"), &session.decisions) {
+        if let Err(error) = write_text(
+            &directory.join("decision-board.md"),
+            &session.decision_board,
+        ) {
             self.journal_error(&format!("flow: could not write session files: {error}"));
         }
         if let Err(error) = write_json(
@@ -1849,7 +1854,7 @@ impl FlowMode {
             entry.0.cleanup_pending = leftover.is_some();
             entry.0.updated_at = now_iso();
             let file = SessionFile {
-                version: 1,
+                version: 2,
                 session: &entry.0,
             };
             if let Ok(value) = serde_json::to_value(&file) {
@@ -1869,8 +1874,9 @@ impl FlowMode {
         if let Some(goal) = &stored_goal {
             session.goal = goal.clone();
         }
-        session.decisions =
-            read_text(&directory.join("decisions.md")).unwrap_or_else(|| session.decisions.clone());
+        session.decision_board = read_text(&directory.join("decision-board.md"))
+            .or_else(|| read_text(&directory.join("decisions.md")))
+            .unwrap_or_else(|| session.decision_board.clone());
         let acks: HashSet<String> = read_json_lines(&directory.join("steering-ack.jsonl"))
             .into_iter()
             .map(|entry| match entry {
@@ -1965,15 +1971,19 @@ impl FlowMode {
             self.notice(message);
         }
 
-        // Widgets are recomputed from the worktree without spawning a peer.
+        // Decisions are recomputed from the worktree without spawning a peer.
         let worktree = PathBuf::from(&session_snapshot.worktree);
         if worktree.exists() {
             if let Some(files) = self.compute_diff(&session_snapshot).await {
-                let raw = read_json(&directory.join("widgets.json"))
-                    .and_then(|value| value.get("widgets").cloned())
+                let raw = read_json(&directory.join("decisions.json"))
+                    .and_then(|value| value.get("decisions").cloned())
+                    .or_else(|| {
+                        read_json(&directory.join("widgets.json"))
+                            .and_then(|value| value.get("widgets").cloned())
+                    })
                     .filter(Value::is_array)
-                    .and_then(|value| serde_json::from_value::<Vec<RawWidget>>(value).ok())
-                    .unwrap_or_else(|| widgets_as_raw(&session_snapshot.widgets));
+                    .and_then(|value| serde_json::from_value::<Vec<RawDecision>>(value).ok())
+                    .unwrap_or_else(|| decisions_as_raw(&session_snapshot.decisions));
                 let mut inner = self.lock();
                 let Some(session) = inner
                     .session
@@ -1983,7 +1993,7 @@ impl FlowMode {
                     return;
                 };
                 session.files = files.clone();
-                session.widgets = reconcile(&raw, &files, session);
+                session.decisions = reconcile(&raw, &files, session);
                 session.last_diff_hash = Some(diff_hash(&files));
                 drop(inner);
                 self.persist();
@@ -2122,10 +2132,10 @@ impl FlowMode {
             branch: format!("flow/{id}"),
             status: "idle".to_string(),
             goal: String::new(),
-            decisions: String::new(),
+            decision_board: String::new(),
             steering: Vec::new(),
             accepted: Vec::new(),
-            widgets: Vec::new(),
+            decisions: Vec::new(),
             files: Vec::new(),
             checkpoints: Vec::new(),
             verification: None,
@@ -3041,7 +3051,7 @@ impl FlowMode {
         self.broadcast(json!({"type": "flowStopped"}));
         self.publish();
         // The change set is complete, so its review list is classified now,
-        // before a page can accept a widget the next analysis would rename.
+        // before a page can accept a decision the next analysis would rename.
         self.schedule_analysis();
         self.spawn_tick();
     }
@@ -3233,7 +3243,7 @@ impl FlowMode {
         };
         let hash = diff_hash(&files);
         let changed = session.last_diff_hash.as_deref() != Some(hash.as_str());
-        let (files_changed, widgets_cleared) = {
+        let (files_changed, decisions_cleared) = {
             let mut inner = self.lock();
             let Some(current) = inner
                 .session
@@ -3243,11 +3253,11 @@ impl FlowMode {
                 return;
             };
             current.files = files.clone();
-            let mut widgets_cleared = false;
+            let mut decisions_cleared = false;
             if changed && files.is_empty() {
-                current.widgets = Vec::new();
+                current.decisions = Vec::new();
                 current.accepted = Vec::new();
-                widgets_cleared = true;
+                decisions_cleared = true;
             }
             if changed {
                 current.last_diff_hash = Some(hash.clone());
@@ -3258,10 +3268,10 @@ impl FlowMode {
                 // carries.
                 inner.analyst_retry = None;
             }
-            (changed, widgets_cleared)
+            (changed, decisions_cleared)
         };
-        if widgets_cleared {
-            self.broadcast(json!({"type": "flowWidgets", "widgets": []}));
+        if decisions_cleared {
+            self.broadcast(json!({"type": "flowDecisions", "decisions": []}));
         }
         if files_changed {
             self.persist();
@@ -3276,9 +3286,9 @@ impl FlowMode {
                 // implementation starts. A review list the analyst already
                 // produced stays: a tick that lands just after the final
                 // checkpoint replays the same change set, and replacing the
-                // widgets the page is reviewing would rename the ids under an
-                // accepted widget, an open conversation, or a conclusion.
-                let widgets = {
+                // decisions the page is reviewing would rename the ids under an
+                // accepted decision, an open conversation, or a conclusion.
+                let decisions = {
                     let mut inner = self.lock();
                     let Some(current) = inner
                         .session
@@ -3287,18 +3297,18 @@ impl FlowMode {
                     else {
                         return;
                     };
-                    if current.widgets.is_empty() {
-                        current.widgets = reconcile(&[], &files, current);
+                    if current.decisions.is_empty() {
+                        current.decisions = reconcile(&[], &files, current);
                     }
-                    let widgets = current.widgets.clone();
-                    current
-                        .accepted
-                        .retain(|signature| widgets.iter().any(|widget| &widget.id == signature));
-                    widgets
+                    let decisions = current.decisions.clone();
+                    current.accepted.retain(|signature| {
+                        decisions.iter().any(|decision| &decision.id == signature)
+                    });
+                    decisions
                 };
                 self.persist();
                 self.persist_artifacts();
-                self.broadcast(json!({"type": "flowWidgets", "widgets": widgets}));
+                self.broadcast(json!({"type": "flowDecisions", "decisions": decisions}));
             } else if self
                 .lock()
                 .session
@@ -3459,7 +3469,7 @@ impl FlowMode {
 
         let request = json!({
             "goal": session.goal,
-            "decisions": session.decisions,
+            "decisionBoard": session.decision_board,
             "files": files.iter().map(|file| json!({
                 "path": file.path,
                 "status": file.status,
@@ -3467,27 +3477,27 @@ impl FlowMode {
                 "deletions": file.deletions,
                 "diff": file.diff,
             })).collect::<Vec<_>>(),
-            "previous": session.widgets,
+            "previous": session.decisions,
         });
         // Every file this turn reads and writes belongs to the session captured
         // at entry. A merge followed by createGoal replaces the session while
         // the turn is live; `path()` would then address the replacement.
         let request_path = directory.join("request.json");
-        let widgets_path = directory.join("widgets.json");
+        let decisions_path = directory.join("decisions.json");
         let _ = write_json(&request_path, &request);
         // A stale result must never be mistaken for this run's answer.
-        let _ = std::fs::write(&widgets_path, "");
+        let _ = std::fs::write(&decisions_path, "");
 
         let mut context_parts: Vec<String> = vec![
             "Session goal:".to_string(),
             session.goal.clone(),
             String::new(),
             "Decision board:".to_string(),
-            session.decisions.clone(),
+            session.decision_board.clone(),
             String::new(),
-            "Previous widget list:".to_string(),
+            "Previous decision list:".to_string(),
             crate::jsjson::stringify(
-                &serde_json::to_value(&session.widgets).unwrap_or(Value::Null),
+                &serde_json::to_value(&session.decisions).unwrap_or(Value::Null),
             ),
             String::new(),
             "Current diff:".to_string(),
@@ -3508,7 +3518,7 @@ impl FlowMode {
         context_parts
             .push("The same data is in request.json in the session directory.".to_string());
         context_parts.push(
-            "Register the complete widget list with the flow_widgets_register MCP tool, using this session directory and the complete widgets array."
+            "Register the complete decision list with the flow_decisions_register MCP tool, using this session directory and the complete decisions array."
                 .to_string(),
         );
         let context = context_parts.join("\n");
@@ -3523,7 +3533,7 @@ impl FlowMode {
             Ok(environment) => {
                 if !self.lock().disposed {
                     if let Some(command) = self.agent_command() {
-                        // The widgets classify a diff that exists only in the
+                        // The decisions classify a diff that exists only in the
                         // session's worktree, so the analysis peer reads that
                         // tree and never the served checkout.
                         let options = AcpConnectionOptions::new(command, session.worktree.clone())
@@ -3572,12 +3582,12 @@ impl FlowMode {
 
         let elapsed = started.elapsed().as_millis() as u64;
         let timed_out = elapsed >= self.analyst_timeout_ms().saturating_sub(5);
-        let answer = read_json(&widgets_path);
+        let answer = read_json(&decisions_path);
         let raw = answer
             .as_ref()
-            .and_then(|value| value.get("widgets"))
+            .and_then(|value| value.get("decisions"))
             .filter(|value| value.is_array())
-            .and_then(|value| serde_json::from_value::<Vec<RawWidget>>(value.clone()).ok());
+            .and_then(|value| serde_json::from_value::<Vec<RawDecision>>(value.clone()).ok());
         let same_session = {
             let inner = self.lock();
             inner
@@ -3588,7 +3598,7 @@ impl FlowMode {
         if !same_session {
             // The turn outlived its session. Its answer belongs to the session
             // it analyzed, so persisting or broadcasting it would attach stale
-            // widgets to the replacement. The pending tick, if any, now belongs
+            // decisions to the replacement. The pending tick, if any, now belongs
             // to the new session and gets its own turn.
             if self.lock().analyst_pending {
                 self.lock().analyst_pending = false;
@@ -3598,8 +3608,8 @@ impl FlowMode {
         }
         // The implementation kept committing while the analyst ran, so this
         // answer may describe a diff the session no longer carries. Applying
-        // it would rename the widgets the page is reviewing under an accepted
-        // widget, an open conversation, or a conclusion; analyze the current
+        // it would rename the decisions the page is reviewing under an accepted
+        // decision, an open conversation, or a conclusion; analyze the current
         // diff instead. The worktree itself is read, not the last recorded
         // hash: a commit the watchdog has not seen yet is still a stale answer.
         let analyzed_hash = diff_hash(&files);
@@ -3633,7 +3643,7 @@ impl FlowMode {
         }
         let validated = match raw.as_ref() {
             None => None,
-            Some(raw) => validate_widgets(raw, &files),
+            Some(raw) => validate_decisions(raw, &files),
         };
         if validated.is_none() {
             let message = match (&binding_failure, timed_out) {
@@ -3641,7 +3651,7 @@ impl FlowMode {
                     "The Flow analyst could not start: {binding}. Every changed file is shown as a structure change."
                 ),
                 (None, true) => "The Flow analyst timed out; every changed file is shown as a structure change.".to_string(),
-                (None, false) => "The Flow analyst returned no valid widget list; every changed file is shown as a structure change.".to_string(),
+                (None, false) => "The Flow analyst returned no valid decision list; every changed file is shown as a structure change.".to_string(),
             };
             self.error(&message);
             // The review list comes from this one turn, and the diff stops
@@ -3666,11 +3676,11 @@ impl FlowMode {
                 });
             }
         }
-        let raw_widgets = match &validated {
+        let raw_decisions = match &validated {
             Some(validated) => validated.clone(),
             None => Vec::new(),
         };
-        let widgets = {
+        let decisions = {
             let mut inner = self.lock();
             let Some(current) = inner
                 .session
@@ -3679,12 +3689,12 @@ impl FlowMode {
             else {
                 return Ok(());
             };
-            current.widgets = reconcile(&raw_widgets, &files, current);
-            let widgets = current.widgets.clone();
+            current.decisions = reconcile(&raw_decisions, &files, current);
+            let decisions = current.decisions.clone();
             current
                 .accepted
-                .retain(|signature| widgets.iter().any(|widget| &widget.id == signature));
-            widgets
+                .retain(|signature| decisions.iter().any(|decision| &decision.id == signature));
+            decisions
         };
         if validated.is_some() {
             let mut inner = self.lock();
@@ -3696,10 +3706,13 @@ impl FlowMode {
                 inner.analyst_retry = None;
             }
         }
-        let _ = write_json(&widgets_path, &json!({"widgets": widgets_as_raw(&widgets)}));
+        let _ = write_json(
+            &decisions_path,
+            &json!({"decisions": decisions_as_raw(&decisions)}),
+        );
         self.persist();
         self.persist_artifacts();
-        self.broadcast(json!({"type": "flowWidgets", "widgets": widgets}));
+        self.broadcast(json!({"type": "flowDecisions", "decisions": decisions}));
         self.publish();
 
         let pending = {
@@ -4177,7 +4190,7 @@ impl FlowMode {
             return;
         };
         let title = pr_title(&session.goal);
-        let body = pr_body(&session.goal, &session.decisions);
+        let body = pr_body(&session.goal, &session.decision_board);
         let input = ForgePrInput {
             cwd: self.repo_dir(),
             target: target.clone(),
@@ -4785,8 +4798,8 @@ impl FlowMode {
 
     /// Appends a timestamped, source-named section without touching developer
     /// text.
-    async fn append_decisions(&self, source: &str, text: &str) {
-        let _guard = self.decisions_lock.lock().await;
+    async fn append_decision_board(&self, source: &str, text: &str) {
+        let _guard = self.decision_board_lock.lock().await;
         let Some(root) = self.live_flow_root() else {
             return;
         };
@@ -4803,7 +4816,7 @@ impl FlowMode {
             now_iso(),
             text.trim_end()
         );
-        let (decisions, path) = {
+        let (board, path) = {
             let mut inner = self.lock();
             let Some(session) = inner
                 .session
@@ -4812,24 +4825,24 @@ impl FlowMode {
             else {
                 return;
             };
-            let previous = session.decisions.trim_end();
-            session.decisions = format!("{previous}{section}");
+            let previous = session.decision_board.trim_end();
+            session.decision_board = format!("{previous}{section}");
             (
-                session.decisions.clone(),
-                root.join(&session.id).join("decisions.md"),
+                session.decision_board.clone(),
+                root.join(&session.id).join("decision-board.md"),
             )
         };
-        if let Err(error) = write_text(&path, &decisions) {
+        if let Err(error) = write_text(&path, &board) {
             self.error(&format!("Could not write the decision board: {error}"));
         }
         self.persist();
-        self.broadcast(json!({"type": "flowDecisions", "text": decisions}));
+        self.broadcast(json!({"type": "flowDecisionBoard", "text": board}));
         self.publish();
     }
 
-    // ------------------------------------------------------- diff / widgets
+    // ------------------------------------------------------- diff / decisions
 
-    fn accept_widget(&self, id: Option<Value>, accepted: Option<Value>) {
+    fn accept_decision(&self, id: Option<Value>, accepted: Option<Value>) {
         let Some(root) = self.live_flow_root() else {
             return;
         };
@@ -4843,17 +4856,17 @@ impl FlowMode {
             return;
         };
         let Some(id) = id.and_then(|value| value.as_str().map(str::to_string)) else {
-            self.error("A widget acceptance needs the widget id.");
+            self.error("A decision acceptance needs the decision id.");
             return;
         };
         let should_accept = match accepted {
             Some(Value::Bool(accepted)) => accepted,
             _ => {
-                self.error("A widget acceptance needs a boolean decision.");
+                self.error("A decision acceptance needs a boolean decision.");
                 return;
             }
         };
-        let (widgets, signatures, path) = {
+        let (decisions, signatures, path) = {
             let mut inner = self.lock();
             let Some(session) = inner
                 .session
@@ -4862,9 +4875,9 @@ impl FlowMode {
             else {
                 return;
             };
-            if !session.widgets.iter().any(|widget| widget.id == id) {
+            if !session.decisions.iter().any(|decision| decision.id == id) {
                 drop(inner);
-                self.error("That Flow widget is no longer current.");
+                self.error("That Flow decision is no longer current.");
                 return;
             }
             if should_accept {
@@ -4874,24 +4887,24 @@ impl FlowMode {
             } else {
                 session.accepted.retain(|signature| signature != &id);
             }
-            for widget in session.widgets.iter_mut() {
-                if widget.id == id {
-                    widget.accepted = should_accept;
+            for decision in session.decisions.iter_mut() {
+                if decision.id == id {
+                    decision.accepted = should_accept;
                 }
             }
             (
-                session.widgets.clone(),
+                session.decisions.clone(),
                 session.accepted.clone(),
                 root.join(&session.id).join("accepted.json"),
             )
         };
         self.persist();
         let _ = write_json(&path, &json!({"signatures": signatures}));
-        self.broadcast(json!({"type": "flowWidgets", "widgets": widgets}));
+        self.broadcast(json!({"type": "flowDecisions", "decisions": decisions}));
         self.publish();
     }
 
-    fn refuse_widget(&self, id: Option<Value>, reason: Option<Value>) {
+    fn refuse_decision(&self, id: Option<Value>, reason: Option<Value>) {
         let Some(session_id) = self
             .lock()
             .session
@@ -4905,11 +4918,11 @@ impl FlowMode {
         let known = match &id {
             Some(id) => self
                 .session_by_id(&session_id)
-                .is_some_and(|session| session.widgets.iter().any(|widget| &widget.id == id)),
+                .is_some_and(|session| session.decisions.iter().any(|decision| &decision.id == id)),
             None => false,
         };
         if !known {
-            self.error("That Flow widget is no longer current.");
+            self.error("That Flow decision is no longer current.");
             return;
         }
         let id = id.unwrap_or_default();
@@ -4917,33 +4930,34 @@ impl FlowMode {
             .and_then(|value| value.as_str().map(|text| text.trim().to_string()))
             .unwrap_or_default();
         let text = if detail.is_empty() {
-            format!("Refuse widget {id}: abandon this change and implement another solution.")
+            format!("Refuse decision {id}: abandon this change and implement another solution.")
         } else {
             format!(
-                "Refuse widget {id}: {detail} Abandon this change and implement another solution."
+                "Refuse decision {id}: {detail} Abandon this change and implement another solution."
             )
         };
-        self.send_steering(Value::String(text), &format!("widget:{id}"));
+        self.send_steering(Value::String(text), &format!("decision:{id}"));
     }
 
     // -------------------------------------------------------- conversation
 
-    async fn open_conversation(self: &Arc<Self>, widget_id: Option<Value>) {
+    async fn open_conversation(self: &Arc<Self>, decision_id: Option<Value>) {
         let Some(session) = self.lock().session.clone() else {
             self.error("No Flow session exists.");
             return;
         };
-        let Some(widget_id) = widget_id.and_then(|value| value.as_str().map(str::to_string)) else {
-            self.error("A widget conversation needs the widget id.");
+        let Some(decision_id) = decision_id.and_then(|value| value.as_str().map(str::to_string))
+        else {
+            self.error("A decision conversation needs the decision id.");
             return;
         };
-        let Some(widget) = session
-            .widgets
+        let Some(decision) = session
+            .decisions
             .iter()
-            .find(|widget| widget.id == widget_id)
+            .find(|decision| decision.id == decision_id)
             .cloned()
         else {
-            self.error("That Flow widget is no longer current.");
+            self.error("That Flow decision is no longer current.");
             return;
         };
         self.close_conversation(true);
@@ -4953,7 +4967,7 @@ impl FlowMode {
             let mut inner = self.lock();
             inner.conversation = Some(Conversation {
                 token,
-                widget_id: widget_id.clone(),
+                decision_id: decision_id.clone(),
                 agent: None,
                 messages: Vec::new(),
                 activity: Vec::new(),
@@ -4965,13 +4979,13 @@ impl FlowMode {
                 queue: Vec::new(),
             });
         }
-        self.broadcast(json!({"type": "flowConversationStarted", "widgetId": widget_id}));
+        self.broadcast(json!({"type": "flowConversationStarted", "decisionId": decision_id}));
         self.publish();
 
         let Some(directory) = self.session_dir() else {
             return;
         };
-        let files: Vec<FlowFile> = widget
+        let files: Vec<FlowFile> = decision
             .files
             .iter()
             .filter_map(|path| {
@@ -4983,16 +4997,16 @@ impl FlowMode {
             })
             .collect();
         let mut context_parts = vec![
-            format!("Widget category: {}", widget.category),
-            format!("Widget concept: {}", widget.concept),
-            format!("Widget summary: {}", widget.summary),
-            format!("Widget rationale: {}", widget.rationale),
+            format!("Decision category: {}", decision.category),
+            format!("Decision concept: {}", decision.concept),
+            format!("Decision summary: {}", decision.summary),
+            format!("Decision rationale: {}", decision.rationale),
             String::new(),
             "Session goal:".to_string(),
             session.goal.clone(),
             String::new(),
             "Decision board:".to_string(),
-            session.decisions.clone(),
+            session.decision_board.clone(),
             String::new(),
             "Files and diffs:".to_string(),
         ];
@@ -5013,7 +5027,7 @@ impl FlowMode {
         let mode = Arc::clone(self);
         let worktree = session.worktree.clone();
         tokio::spawn(async move {
-            mode.run_conversation_open(token, widget_id, directory, worktree, context)
+            mode.run_conversation_open(token, decision_id, directory, worktree, context)
                 .await;
         });
     }
@@ -5021,7 +5035,7 @@ impl FlowMode {
     async fn run_conversation_open(
         self: Arc<Self>,
         token: u64,
-        widget_id: String,
+        decision_id: String,
         directory: PathBuf,
         worktree: String,
         context: String,
@@ -5044,7 +5058,7 @@ impl FlowMode {
         let Some(command) = self.agent_command() else {
             return;
         };
-        // The widget's change exists only in the session's worktree, so the
+        // The decision's change exists only in the session's worktree, so the
         // read-only peer explains that tree and never the served checkout.
         let options = AcpConnectionOptions::new(command, worktree)
             .with_starter("Flow")
@@ -5082,9 +5096,9 @@ impl FlowMode {
         }
         self.spawn_conversation_events(token, events);
         let prompt = format!(
-            "/flow-widget {} {}\n\n{}",
+            "/flow-decision {} {}\n\n{}",
             directory.display(),
-            widget_id,
+            decision_id,
             context
         );
         self.pump_conversation(token, prompt).await;
@@ -5208,7 +5222,7 @@ impl FlowMode {
             }
         };
         if !exists {
-            self.error("No widget conversation is open.");
+            self.error("No decision conversation is open.");
             return;
         }
         let Some(text) = text
@@ -5303,7 +5317,7 @@ impl FlowMode {
         };
         let Some(conversation) = conversation else {
             if !silent {
-                self.error("No widget conversation is open.");
+                self.error("No decision conversation is open.");
             }
             return;
         };
@@ -5312,7 +5326,7 @@ impl FlowMode {
         }
         self.broadcast(json!({
             "type": "flowConversationStopped",
-            "widgetId": conversation.widget_id,
+            "decisionId": conversation.decision_id,
         }));
         if !silent {
             self.publish();
@@ -5320,18 +5334,18 @@ impl FlowMode {
     }
 
     async fn send_conversation_conclusion(&self, text: Value) {
-        let (conversation_widget, session) = {
+        let (conversation_decision, session) = {
             let inner = self.lock();
             (
                 inner
                     .conversation
                     .as_ref()
-                    .map(|conversation| conversation.widget_id.clone()),
+                    .map(|conversation| conversation.decision_id.clone()),
                 inner.session.clone(),
             )
         };
-        let (Some(widget_id), Some(session)) = (conversation_widget, session) else {
-            self.error("No widget conversation is open.");
+        let (Some(decision_id), Some(session)) = (conversation_decision, session) else {
+            self.error("No decision conversation is open.");
             return;
         };
         let Some(text) = text
@@ -5342,17 +5356,20 @@ impl FlowMode {
             self.error("A conclusion needs non-empty text.");
             return;
         };
-        let widget = session.widgets.iter().find(|widget| widget.id == widget_id);
-        self.append_decisions(&format!("Widget conversation {widget_id}"), &text)
+        let decision = session
+            .decisions
+            .iter()
+            .find(|decision| decision.id == decision_id);
+        self.append_decision_board(&format!("Decision conversation {decision_id}"), &text)
             .await;
-        let concept = widget
-            .map(|widget| format!(" ({})", widget.concept))
+        let concept = decision
+            .map(|decision| format!(" ({})", decision.concept))
             .unwrap_or_default();
         self.send_steering(
             Value::String(format!(
-                "Conclusion for widget {widget_id}{concept}: {text}"
+                "Conclusion for decision {decision_id}{concept}: {text}"
             )),
-            &format!("widget-chat:{widget_id}"),
+            &format!("decision-chat:{decision_id}"),
         );
     }
 
@@ -5775,22 +5792,22 @@ fn flow_question(question: &AcpQuestion) -> FlowQuestion {
     }
 }
 
-fn widgets_as_raw(widgets: &[FlowWidget]) -> Vec<RawWidget> {
-    widgets
+fn decisions_as_raw(decisions: &[FlowDecision]) -> Vec<RawDecision> {
+    decisions
         .iter()
-        .map(|widget| RawWidget {
-            category: widget.category.clone(),
-            concept: widget.concept.clone(),
-            summary: widget.summary.clone(),
-            rationale: widget.rationale.clone(),
-            files: widget.files.clone(),
+        .map(|decision| RawDecision {
+            category: decision.category.clone(),
+            concept: decision.concept.clone(),
+            summary: decision.summary.clone(),
+            rationale: decision.rationale.clone(),
+            files: decision.files.clone(),
         })
         .collect()
 }
 
-fn validate_widgets(raw: &[RawWidget], files: &[FlowFile]) -> Option<Vec<RawWidget>> {
+fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<RawDecision>> {
     let paths: HashSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
-    let mut widgets: Vec<RawWidget> = Vec::new();
+    let mut decisions: Vec<RawDecision> = Vec::new();
     for entry in raw {
         if !FLOW_CATEGORIES.contains(&entry.category.as_str()) {
             return None;
@@ -5813,7 +5830,7 @@ fn validate_widgets(raw: &[RawWidget], files: &[FlowFile]) -> Option<Vec<RawWidg
                 seen.push(path.clone());
             }
         }
-        widgets.push(RawWidget {
+        decisions.push(RawDecision {
             category: entry.category.clone(),
             concept: entry.concept.clone(),
             summary: entry.summary.clone(),
@@ -5821,17 +5838,17 @@ fn validate_widgets(raw: &[RawWidget], files: &[FlowFile]) -> Option<Vec<RawWidg
             files: seen,
         });
     }
-    Some(widgets)
+    Some(decisions)
 }
 
-fn reconcile(raw: &[RawWidget], files: &[FlowFile], session: &Session) -> Vec<FlowWidget> {
+fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<FlowDecision> {
     let diffs: HashMap<String, String> = files
         .iter()
         .map(|file| (file.path.clone(), file.diff.clone()))
         .collect();
     let by_path: HashSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
     let accepted: HashSet<&str> = session.accepted.iter().map(String::as_str).collect();
-    let mut widgets: Vec<FlowWidget> = Vec::new();
+    let mut decisions: Vec<FlowDecision> = Vec::new();
     let mut covered: HashSet<String> = HashSet::new();
 
     for entry in raw {
@@ -5847,17 +5864,17 @@ fn reconcile(raw: &[RawWidget], files: &[FlowFile], session: &Session) -> Vec<Fl
         if paths.is_empty() {
             continue;
         }
-        let signature = widget_signature(&entry.category, &paths, &diffs);
+        let signature = decision_signature(&entry.category, &paths, &diffs);
         for path in paths.iter() {
             covered.insert(path.clone());
         }
-        if widgets.iter().any(|widget| widget.id == signature) {
+        if decisions.iter().any(|decision| decision.id == signature) {
             continue;
         }
         let mut sorted = paths.clone();
         sorted.sort();
         sorted.dedup();
-        widgets.push(FlowWidget {
+        decisions.push(FlowDecision {
             id: signature.clone(),
             category: entry.category.clone(),
             concept: entry.concept.clone(),
@@ -5873,23 +5890,23 @@ fn reconcile(raw: &[RawWidget], files: &[FlowFile], session: &Session) -> Vec<Fl
             continue;
         }
         let paths = vec![file.path.clone()];
-        let signature = widget_signature("structure", &paths, &diffs);
-        if widgets.iter().any(|widget| widget.id == signature) {
+        let signature = decision_signature("structure", &paths, &diffs);
+        if decisions.iter().any(|decision| decision.id == signature) {
             continue;
         }
-        widgets.push(FlowWidget {
+        decisions.push(FlowDecision {
             id: signature.clone(),
             category: "structure".to_string(),
             concept: file.path.clone(),
             summary: format!("Changed file {}", file.path),
-            rationale: "No change widget named this file, so it is shown as a structure change."
+            rationale: "No decision named this file, so it is shown as a structure change."
                 .to_string(),
             files: paths,
             accepted: accepted.contains(signature.as_str()),
         });
     }
 
-    widgets
+    decisions
 }
 
 fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> {
@@ -5910,10 +5927,17 @@ fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> 
             .and_then(|value| value.as_array().cloned())
             .unwrap_or_default()
     };
-    let mut widgets = Vec::new();
-    for value in typed("widgets") {
-        if let Ok(widget) = serde_json::from_value::<FlowWidget>(value) {
-            widgets.push(widget);
+    let stored_decisions = stored
+        .get("decisions")
+        .filter(|value| value.is_array())
+        .or_else(|| stored.get("widgets").filter(|value| value.is_array()))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut decisions = Vec::new();
+    for value in stored_decisions {
+        if let Ok(decision) = serde_json::from_value::<FlowDecision>(value) {
+            decisions.push(decision);
         }
     }
     let mut files = Vec::new();
@@ -5954,14 +5978,15 @@ fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> 
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
-        decisions: stored
-            .get("decisions")
+        decision_board: stored
+            .get("decisionBoard")
+            .or_else(|| stored.get("decisions").filter(|value| value.is_string()))
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
         steering,
         accepted: strings("accepted"),
-        widgets,
+        decisions,
         files,
         checkpoints: normalize_checkpoints(checkpoints),
         verification: stored
@@ -6011,6 +6036,33 @@ fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_version_one_session_restores_its_board_and_widgets_as_decisions() {
+        let stored = json!({
+            "worktree": "/worktree",
+            "branch": "flow/deadbeef",
+            "status": "idle",
+            "goal": "a goal",
+            "decisions": "the stored board",
+            "widgets": [{
+                "id": "decision-1",
+                "category": "structure",
+                "concept": "One decision",
+                "summary": "One short decision sentence.",
+                "rationale": "The longer detail.",
+                "files": ["src/a.ts"],
+                "accepted": true,
+            }],
+        });
+        let session = parse_session(&stored, "deadbeef", &now_iso()).expect("a session");
+        assert_eq!(session.decision_board, "the stored board");
+        assert_eq!(session.decisions.len(), 1);
+        assert_eq!(session.decisions[0].concept, "One decision");
+        assert_eq!(session.decisions[0].summary, "One short decision sentence.");
+        assert_eq!(session.decisions[0].rationale, "The longer detail.");
+        assert!(session.decisions[0].accepted);
+    }
 
     #[test]
     fn a_checkpoint_records_its_file_count_as_a_whole_number() {
@@ -6077,7 +6129,7 @@ mod tests {
     }
 
     #[test]
-    fn a_widget_signature_ignores_file_order_and_concept() {
+    fn a_decision_signature_ignores_file_order_and_concept() {
         let diffs = HashMap::from([
             (
                 "a".to_string(),
@@ -6085,8 +6137,8 @@ mod tests {
             ),
             ("b".to_string(), "diff --git a/b b/b\n+y".to_string()),
         ]);
-        let forward = widget_signature("data", &["a".to_string(), "b".to_string()], &diffs);
-        let reverse = widget_signature("data", &["b".to_string(), "a".to_string()], &diffs);
+        let forward = decision_signature("data", &["a".to_string(), "b".to_string()], &diffs);
+        let reverse = decision_signature("data", &["b".to_string(), "a".to_string()], &diffs);
         assert_eq!(forward, reverse);
         assert_eq!(forward.len(), 16);
     }
@@ -6102,10 +6154,10 @@ mod tests {
             "markFlowPrReady",
             "mergeFlowPr",
             "sendFlowSteering",
-            "acceptFlowWidget",
-            "refuseFlowWidget",
-            "openFlowWidget",
-            "closeFlowWidget",
+            "acceptFlowDecision",
+            "refuseFlowDecision",
+            "openFlowDecision",
+            "closeFlowDecision",
             "sendFlowConversation",
             "sendFlowConclusion",
             "dismissFlowBlocker",
@@ -6133,7 +6185,7 @@ mod tests {
     fn a_conversation_message_starts_one_turn_and_queues_the_next() {
         let mut conversation = Conversation {
             token: 1,
-            widget_id: "widget-1".to_string(),
+            decision_id: "decision-1".to_string(),
             agent: None,
             messages: Vec::new(),
             activity: Vec::new(),
@@ -6166,7 +6218,7 @@ mod tests {
     fn a_drained_turn_never_leaves_the_conversation_idle() {
         let mut conversation = Conversation {
             token: 1,
-            widget_id: "widget-1".to_string(),
+            decision_id: "decision-1".to_string(),
             agent: None,
             messages: Vec::new(),
             activity: Vec::new(),

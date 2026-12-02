@@ -1,7 +1,7 @@
 {
-  "name": "acceptFlowWidget",
+  "name": "acceptFlowDecision",
   "method": "PATCH",
-  "path": "/flows/widgets/{id}",
+  "path": "/flows/decisions/{id}",
   "status": 400,
   "body": {
     "type": "about:blank",

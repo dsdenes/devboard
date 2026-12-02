@@ -450,6 +450,70 @@
             }
           },
           {
+            "name": "flow_decisions_register",
+            "title": "Register Flow decisions",
+            "description": "Replaces one Flow session's decision list with the supplied decisions. Each decision carries a category, concept, a one-sentence summary of the decision, a longer rationale, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sessionDir": {
+                  "type": "string"
+                },
+                "decisions": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "category": {
+                        "type": "string",
+                        "enum": [
+                          "contract",
+                          "entity",
+                          "naming",
+                          "data",
+                          "dependency",
+                          "irreversible",
+                          "structure"
+                        ]
+                      },
+                      "concept": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "rationale": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "maxItems": 200
+                      }
+                    },
+                    "required": [
+                      "category",
+                      "concept",
+                      "summary",
+                      "rationale",
+                      "files"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "sessionDir",
+                "decisions"
+              ]
+            }
+          },
+          {
             "name": "flow_steering_ack",
             "title": "Acknowledge Flow steering",
             "description": "Records the steering-note ids this implementation turn consumed, once each, in the session's acknowledgement log and returns the ids it wrote and the ids already recorded.",
@@ -506,70 +570,6 @@
               "required": [
                 "sessionDir",
                 "status"
-              ]
-            }
-          },
-          {
-            "name": "flow_widgets_register",
-            "title": "Register Flow change widgets",
-            "description": "Replaces one Flow session's widget list with the supplied widgets. Each widget carries a category, concept, summary, rationale, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
-            "inputSchema": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "sessionDir": {
-                  "type": "string"
-                },
-                "widgets": {
-                  "type": "array",
-                  "maxItems": 200,
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                      "category": {
-                        "type": "string",
-                        "enum": [
-                          "contract",
-                          "entity",
-                          "naming",
-                          "data",
-                          "dependency",
-                          "irreversible",
-                          "structure"
-                        ]
-                      },
-                      "concept": {
-                        "type": "string"
-                      },
-                      "summary": {
-                        "type": "string"
-                      },
-                      "rationale": {
-                        "type": "string"
-                      },
-                      "files": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        },
-                        "minItems": 1,
-                        "maxItems": 200
-                      }
-                    },
-                    "required": [
-                      "category",
-                      "concept",
-                      "summary",
-                      "rationale",
-                      "files"
-                    ]
-                  }
-                }
-              },
-              "required": [
-                "sessionDir",
-                "widgets"
               ]
             }
           },

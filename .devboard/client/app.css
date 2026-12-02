@@ -391,6 +391,14 @@ kbd {
   background: var(--secondary);
 }
 
+/* A decision under the Decision board row: the same row, indented so it reads
+   as the board's own item rather than a second surface. */
+.sidebar-item--nested {
+  padding-left: 16px;
+  width: calc(100% - 10px);
+  margin-left: 10px;
+}
+
 .sidebar-item[aria-current="true"] {
   background: var(--accent-surface);
   border-color: var(--border-strong);
@@ -1716,8 +1724,24 @@ kbd {
   color: var(--flow-category-color);
 }
 
-.flow-widget {
+.flow-decision {
+  align-items: center;
   border-left: 2px solid var(--flow-category-color, var(--border));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.flow-decision > .grow {
+  flex: 1 1 240px;
+}
+
+/* The one decision sentence, read before its longer details. */
+.flow-decision__summary {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 /* Flow implementation: the retained stream and the tracker are two pages side

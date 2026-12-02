@@ -26,6 +26,14 @@ export const FLOW_IMPLEMENTATION_TAB: WorkspaceTab = {
   title: "Implementation",
 };
 
+/** The read-only decision board and the list of decisions to judge. */
+export const FLOW_DECISION_BOARD_TAB: WorkspaceTab = {
+  id: "decision-board",
+  kind: "decision-board",
+  resourceId: "decision-board",
+  title: "Decision board",
+};
+
 /** The page that owns the goal text, the brief, and the goal interview. */
 export const FLOW_GOAL_TAB: WorkspaceTab = {
   id: "flow-goal",
@@ -96,17 +104,20 @@ function validTab(value: unknown): value is WorkspaceTab {
 /** A tab a previous revision could persist but this one no longer renders. */
 function normalizeTab(mode: Mode, tab: WorkspaceTab): WorkspaceTab {
   if (mode === "flow" && tab.id === "flow-goal") return { ...FLOW_GOAL_TAB };
-  // The goal surface moved out of the old Overview, and the Decision board and
-  // Steering pages became sections of the one Implementation page.
-  if (
-    mode === "flow" &&
-    (tab.id === "overview" ||
-      tab.id === "decisions" ||
-      tab.id === "steering" ||
-      tab.kind === "overview" ||
-      tab.kind === "decisions" ||
-      tab.kind === "steering")
-  ) {
+  // The goal surface moved out of the old Overview, and Steering became a
+  // section of the one Implementation page. A saved Decision board tab opens
+  // the board again, and a saved widget tab becomes its decision.
+  if (mode === "flow" && (tab.id === "decisions" || tab.kind === "decisions")) {
+    return { ...FLOW_DECISION_BOARD_TAB };
+  }
+  if (mode === "flow" && (tab.kind === "widget" || tab.id.startsWith("widget:"))) {
+    return {
+      ...tab,
+      id: tab.id.replace(/^widget:/, "decision:"),
+      kind: "decision",
+    };
+  }
+  if (mode === "flow" && (tab.id === "overview" || tab.kind === "overview" || tab.id === "steering" || tab.kind === "steering")) {
     return { ...FLOW_IMPLEMENTATION_TAB };
   }
   if (mode === "issues" && agentRegistry.get(tab.kind) !== undefined) {

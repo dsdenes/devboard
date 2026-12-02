@@ -226,10 +226,9 @@ test("a fresh Flow mode opens on Implementation", () => {
   expect(store.activeTab.flow).toBe("implementation");
 });
 
-test("an Overview, Decision board, or Steering Flow tab restores as Implementation", () => {
+test("an Overview or Steering Flow tab restores as Implementation", () => {
   for (const stored of [
     { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
-    { id: "decisions", kind: "decisions", resourceId: "decisions", title: "Decision board" },
     { id: "steering", kind: "steering", resourceId: "steering", title: "Steering" },
   ]) {
     const storage = installStorage();
@@ -251,6 +250,48 @@ test("an Overview, Decision board, or Steering Flow tab restores as Implementati
     ]);
     expect(store.activeTab.flow).toBe("implementation");
   }
+});
+
+test("a saved Decision board tab restores the board", () => {
+  const storage = installStorage();
+  storage.setItem(
+    LAYOUT_KEY,
+    JSON.stringify({
+      version: 1,
+      mode: "flow",
+      theme: "dark",
+      tabs: { flow: [{ id: "decisions", kind: "decisions", resourceId: "decisions", title: "Decision board" }] },
+      activeTab: { flow: "decisions" },
+    }),
+  );
+
+  const store = new LayoutStore();
+
+  expect(store.tabs.flow).toEqual([
+    { id: "decision-board", kind: "decision-board", resourceId: "decision-board", title: "Decision board" },
+  ]);
+  expect(store.activeTab.flow).toBe("decision-board");
+});
+
+test("a saved widget tab restores as its decision", () => {
+  const storage = installStorage();
+  storage.setItem(
+    LAYOUT_KEY,
+    JSON.stringify({
+      version: 1,
+      mode: "flow",
+      theme: "dark",
+      tabs: { flow: [{ id: "widget:w1", kind: "widget", resourceId: "w1", title: "One" }] },
+      activeTab: { flow: "widget:w1" },
+    }),
+  );
+
+  const store = new LayoutStore();
+
+  expect(store.tabs.flow).toEqual([
+    { id: "decision:w1", kind: "decision", resourceId: "w1", title: "One" },
+  ]);
+  expect(store.activeTab.flow).toBe("decision:w1");
 });
 
 test("a saved flow-goal tab restores the separate goal page", () => {

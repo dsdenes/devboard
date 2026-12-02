@@ -144,7 +144,11 @@ function resetStores(): void {
   goalDrafts.draftRuns = {};
   goalDrafts.drafts = [];
   flow.status = "none";
+  flow.decisionBoard = "";
+  flow.decisions = [];
+  flow.files = [];
   flow.checkpoints = [];
+  flow.blockers = [];
   flow.question = null;
   flow.pr = null;
   agents.snapshots = {};
@@ -862,16 +866,16 @@ test("the Issues entries read only the issues snapshot and draft runs", async ()
   expect(drafts()?.getAttribute("data-run-state")).toBe("failed");
 });
 
-test("Flow mode lists exactly Implementation, Flow goal, and History", async () => {
+test("Flow mode lists the Decision board with its decisions beside the goal and history", async () => {
   layout.mode = "flow";
   flow.status = "running";
   flow.question = null;
-  flow.widgets = [
+  flow.decisions = [
     {
       id: "w1",
       category: "contract",
-      concept: "The widget concept",
-      summary: "The widget summary",
+      concept: "The decision concept",
+      summary: "The decision summary",
       rationale: "",
       files: [],
       accepted: false,
@@ -889,7 +893,13 @@ test("Flow mode lists exactly Implementation, Flow goal, and History", async () 
   const labels = [
     ...document.querySelectorAll('.sidebar-group[aria-label="Flow surfaces"] .sidebar-item__label'),
   ].map((entry) => entry.textContent?.trim());
-  expect(labels).toEqual(["Implementation", "Flow goal", "History"]);
+  expect(labels).toEqual([
+    "Implementation",
+    "Decision board",
+    "The decision concept",
+    "Flow goal",
+    "History",
+  ]);
 
   const implementation = document.querySelector(
     '[data-command="open.flow.implementation"][data-run-state]',
@@ -898,9 +908,7 @@ test("Flow mode lists exactly Implementation, Flow goal, and History", async () 
 
   for (const removed of [
     "open.flow.overview",
-    "open.flow.decisions",
     "open.flow.steering",
-    "flow.widget.open.w1",
     "flow.file.open.src/a.ts",
     "flow.checkpoint.open.cp-0",
     "flow.blocker.open.b1",
@@ -914,7 +922,7 @@ test("Flow mode lists exactly Implementation, Flow goal, and History", async () 
   expect(badgeText(implementation as Element)).toBe("answer");
 });
 
-test("Flow keeps the pull request off the three-entry sidebar", async () => {
+test("Flow keeps the pull request off the sidebar", async () => {
   layout.mode = "flow";
   layout.activeTab.flow = "flow-goal";
   flow.pr = {
@@ -931,7 +939,7 @@ test("Flow keeps the pull request off the three-entry sidebar", async () => {
   const labels = [
     ...document.querySelectorAll('.sidebar-group[aria-label="Flow surfaces"] .sidebar-item__label'),
   ].map((entry) => entry.textContent?.trim());
-  expect(labels).toEqual(["Implementation", "Flow goal", "History"]);
+  expect(labels).toEqual(["Implementation", "Decision board", "Flow goal", "History"]);
 });
 
 test("each background-agent entry follows its own lifecycle and no Discover run", async () => {

@@ -9,7 +9,7 @@ Current panel treated as evidence, not a constraint. Every candidate must serve 
 | C2 | Draft note | `flow.steeringDraft` | Send | Write the direction | Keep | The primary input |
 | C3 | Send action | `flow.steering.send` | Send | Submit the draft | Keep | The primary action |
 | C4 | Note text | `flow.steering[].text` | Review | Read what was sent | Keep | The only record of the direction |
-| C5 | Note source | `flow.steering[].source` | Review | Distinguish developer notes from widget conclusions | Keep | Two sources exist; the word names it |
+| C5 | Note source | `flow.steering[].source` | Review | Distinguish developer notes from decision conclusions | Keep | Two sources exist; the word names it |
 | C6 | Note timestamp | `flow.steering[].timestamp` | Review | Place the note against activity | Keep compressed | One meta line; never a second date format |
 | C7 | Note status word | `flow.steering[].status` | Review | Know whether the agent consumed it | Keep | Never color alone |
 | C8 | Waiting summary | derived `status === "new"` count | Send, review | Know at a glance whether direction is pending | Keep | Header state line |

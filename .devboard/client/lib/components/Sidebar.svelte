@@ -504,6 +504,38 @@
         <Button
           bare
           class="sidebar-item"
+          aria-current={isActive("decision-board")}
+          data-command="open.flow.decision-board"
+          onclick={() =>
+            open("flow", "decision-board", "decision-board", "decision-board", "Decision board")}
+        >
+          <span class="sidebar-item__label">Decision board</span>
+          <span class="sidebar-item__meta">{flow.decisions.length}</span>
+        </Button>
+        {#each flow.decisions as decision (decision.id)}
+          <Button
+            bare
+            class="sidebar-item sidebar-item--nested"
+            aria-current={isActive(`decision:${decision.id}`)}
+            data-command={`flow.decision.open.${decision.id}`}
+            data-decision-id={decision.id}
+            data-category={decision.category}
+            data-accepted={decision.accepted ? "true" : "false"}
+            title={`${decision.category} · ${decision.summary}`}
+            onclick={() =>
+              open("flow", `decision:${decision.id}`, "decision", decision.id, decision.concept)}
+          >
+            <span class="sidebar-item__label">{decision.concept}</span>
+            <span class="badge" data-tone={decision.accepted ? "success" : "warning"}>
+              {decision.accepted ? "accepted" : "open"}
+            </span>
+          </Button>
+        {:else}
+          <p class="sidebar-empty">No decisions yet.</p>
+        {/each}
+        <Button
+          bare
+          class="sidebar-item"
           aria-current={isActive("flow-goal")}
           data-command="open.flow.flow-goal"
           onclick={() => open("flow", "flow-goal", "flow-goal", "flow-goal", "Flow goal")}

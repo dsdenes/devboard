@@ -131,18 +131,18 @@ pub enum Command {
     SendFlowSteering {
         text: Option<Value>,
     },
-    AcceptFlowWidget {
+    AcceptFlowDecision {
         id: Option<Value>,
         accepted: Option<Value>,
     },
-    RefuseFlowWidget {
+    RefuseFlowDecision {
         id: Option<Value>,
         reason: Option<Value>,
     },
-    OpenFlowWidget {
+    OpenFlowDecision {
         id: Option<Value>,
     },
-    CloseFlowWidget,
+    CloseFlowDecision,
     SendFlowConversation {
         text: Option<Value>,
     },
@@ -291,10 +291,10 @@ impl Command {
             Self::MarkFlowPrReady => "markFlowPrReady",
             Self::MergeFlowPr => "mergeFlowPr",
             Self::SendFlowSteering { .. } => "sendFlowSteering",
-            Self::AcceptFlowWidget { .. } => "acceptFlowWidget",
-            Self::RefuseFlowWidget { .. } => "refuseFlowWidget",
-            Self::OpenFlowWidget { .. } => "openFlowWidget",
-            Self::CloseFlowWidget => "closeFlowWidget",
+            Self::AcceptFlowDecision { .. } => "acceptFlowDecision",
+            Self::RefuseFlowDecision { .. } => "refuseFlowDecision",
+            Self::OpenFlowDecision { .. } => "openFlowDecision",
+            Self::CloseFlowDecision => "closeFlowDecision",
             Self::SendFlowConversation { .. } => "sendFlowConversation",
             Self::SendFlowConclusion { .. } => "sendFlowConclusion",
             Self::DismissFlowBlocker { .. } => "dismissFlowBlocker",
@@ -491,16 +491,16 @@ pub fn command_from_json(text: &str) -> Option<Command> {
         "sendFlowSteering" => Command::SendFlowSteering {
             text: field("text"),
         },
-        "acceptFlowWidget" => Command::AcceptFlowWidget {
+        "acceptFlowDecision" => Command::AcceptFlowDecision {
             id: field("id"),
             accepted: field("accepted"),
         },
-        "refuseFlowWidget" => Command::RefuseFlowWidget {
+        "refuseFlowDecision" => Command::RefuseFlowDecision {
             id: field("id"),
             reason: field("reason"),
         },
-        "openFlowWidget" => Command::OpenFlowWidget { id: field("id") },
-        "closeFlowWidget" => Command::CloseFlowWidget,
+        "openFlowDecision" => Command::OpenFlowDecision { id: field("id") },
+        "closeFlowDecision" => Command::CloseFlowDecision,
         "sendFlowConversation" => Command::SendFlowConversation {
             text: field("text"),
         },

@@ -243,16 +243,16 @@ impl Stub {
             self.log(&format!("prompt {first_line}"));
             return self.run_flow_change(first_line["/flow-change ".len()..].trim());
         }
-        if self.arguments.contains("flow-widget") && first_line.starts_with("/flow-widget ") {
+        if self.arguments.contains("flow-decision") && first_line.starts_with("/flow-decision ") {
             self.log(&format!("prompt {first_line}"));
-            return self.run_flow_widget(first_line["/flow-widget ".len()..].trim());
+            return self.run_flow_decision(first_line["/flow-decision ".len()..].trim());
         }
 
         let revising = self.arguments.contains("revise-goal")
             && text
                 .as_deref()
                 .is_some_and(|text| text.contains("Revise the goal"));
-        if self.arguments.contains("flow-widget")
+        if self.arguments.contains("flow-decision")
             && text.is_some()
             && !first_line.starts_with('/')
             && !revising

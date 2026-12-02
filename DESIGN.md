@@ -815,6 +815,17 @@ The shipped primitives live in `.devboard/client/lib/components/ui/`: `button.sv
   header on a 44px row: one 18px `section-title` word and a labeled status badge
   (`No decisions yet` muted, `Saved` success). The board is read-only, so the header carries no
   action group; the badge states the presence of the saved document in words.
+- **Flow decisions list** — the Decision board page follows the read-only board with one
+  `Decisions` panel, and the Implementation tracker embeds the same panel. Each row carries its
+  category badge, the concept, an ellipsized summary, its file count, an `accepted` checkbox, and
+  `Discuss`/`Refuse`; the empty line reads `No decisions yet.` The sidebar repeats the concept
+  under the Decision board row with one `accepted`/`open` badge, indented as the board's own item,
+  so no separate `Widgets` section exists.
+- **Flow decision detail** — one split: the decision on the left, its selected file's diff on the
+  right. The left pane repeats neither the concept (the sidebar's title) nor a close control: one
+  short `summary` states the decision, then a `Details` label carries the longer `rationale`.
+  Selecting a file row swaps the right pane; it never opens the changed-files page. The right pane
+  has no title or close control, so its one diff header states the path, status, and counts once.
 - **Discover skill header** (`.discover-skill__header`) — the skill document's chrome bar: one
   44px `surface-raised` row with 12px horizontal padding and the panel header's `border` rule
   under it, so the path chip and the state pill share the band with 8px above and below and the

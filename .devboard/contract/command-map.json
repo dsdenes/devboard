@@ -342,27 +342,27 @@
       "status": 202,
       "creation": true
     },
-    "acceptFlowWidget": {
+    "acceptFlowDecision": {
       "method": "PATCH",
-      "path": "/flows/widgets/{id}",
+      "path": "/flows/decisions/{id}",
       "status": 200,
       "creation": false
     },
-    "refuseFlowWidget": {
+    "refuseFlowDecision": {
       "method": "POST",
-      "path": "/flows/widget-refusals",
+      "path": "/flows/decision-refusals",
       "status": 202,
       "creation": true
     },
-    "openFlowWidget": {
+    "openFlowDecision": {
       "method": "POST",
-      "path": "/flows/widget-opens",
+      "path": "/flows/decision-opens",
       "status": 202,
       "creation": true
     },
-    "closeFlowWidget": {
+    "closeFlowDecision": {
       "method": "DELETE",
-      "path": "/flows/widget-opens",
+      "path": "/flows/decision-opens",
       "status": 200,
       "creation": false
     },

@@ -15,7 +15,7 @@ Every agent flow this harness runs follows four rules, and a change that breaks 
 1. **The prompt describes the complete flow.** An agent prompt states the whole flow the agent
    executes: its input, its survey or read steps, its decision rules, and every action it takes.
    Nothing load-bearing lives only in worker code the agent cannot see.
-2. **Agents act through the Devboard MCP tools.** An agent files an issue, registers a Flow widget,
+2. **Agents act through the Devboard MCP tools.** An agent files an issue, registers a Flow decision,
    records a steering acknowledgement, checkpoint, or verification, stages a Discover document, or
    requests a Design System release by calling the matching MCP tool. The tool performs the write
    and returns the created or recorded identity.

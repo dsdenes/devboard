@@ -1058,9 +1058,9 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
-  /flows/widget-opens:
+  /flows/decision-opens:
     delete:
-      operationId: "closeFlowWidget"
+      operationId: "closeFlowDecision"
       tags: ["Flow"]
       requestBody:
         required: false
@@ -1086,7 +1086,7 @@ paths:
         "500":
           $ref: "#/components/responses/Problem"
     post:
-      operationId: "openFlowWidget"
+      operationId: "openFlowDecision"
       tags: ["Flow"]
       requestBody:
         required: false
@@ -1111,9 +1111,9 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
-  /flows/widget-refusals:
+  /flows/decision-refusals:
     post:
-      operationId: "refuseFlowWidget"
+      operationId: "refuseFlowDecision"
       tags: ["Flow"]
       requestBody:
         required: false
@@ -1138,9 +1138,9 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
-  /flows/widgets/{id}:
+  /flows/decisions/{id}:
     patch:
-      operationId: "acceptFlowWidget"
+      operationId: "acceptFlowDecision"
       tags: ["Flow"]
       parameters:
         - name: id

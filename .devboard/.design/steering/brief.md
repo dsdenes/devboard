@@ -57,7 +57,7 @@ separate document with its own tab.
 ## Non-goals
 
 - Editing or deleting an existing note.
-- Live conversation with the agent (the widget conversation owns that).
+- Live conversation with the agent (the decision conversation owns that).
 - Replacing or saving the decision board.
 
 ## Assumptions

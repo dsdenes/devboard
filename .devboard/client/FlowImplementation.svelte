@@ -2,21 +2,22 @@
   import { flow } from "./lib/flow.svelte";
   import { isHttpUrl, outputTail } from "./lib/flow-presentation";
   import { verificationTone } from "./lib/status-tone";
-  import type { FlowCheckpoint, FlowFile, FlowWidget } from "./lib/types";
+  import type { FlowCheckpoint, FlowFile, FlowDecision } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import DecisionBoard from "./lib/components/DecisionBoard.svelte";
+  import FlowDecisions from "./lib/components/FlowDecisions.svelte";
   import FlowQuestion from "./lib/components/FlowQuestion.svelte";
   import IssuesAgentLog from "./lib/components/IssuesAgentLog.svelte";
   import Button from "./lib/components/ui/button.svelte";
 
   interface Props {
-    openWidget: (entry: FlowWidget) => void;
+    openDecision: (entry: FlowDecision) => void;
     openFile: (file: FlowFile) => void;
     openCheckpoint: (entry: FlowCheckpoint) => void;
   }
 
-  let { openWidget, openFile, openCheckpoint }: Props = $props();
+  let { openDecision, openFile, openCheckpoint }: Props = $props();
 
   const pendingSteering = $derived(flow.steering.filter((note) => note.status === "new").length);
   const overviewBarState = $derived(
@@ -99,7 +100,7 @@
         </section>
       {/if}
 
-      <DecisionBoard decisions={flow.decisions} restoring={flow.restoring} />
+      <DecisionBoard board={flow.decisionBoard} restoring={flow.restoring} />
 
       <section class="panel" data-testid="flow-steering">
         <div class="panel__header">
@@ -166,105 +167,7 @@
         </div>
       </section>
 
-      <section class="panel" data-testid="flow-widgets-section">
-        <div class="panel__header">
-          <h2 class="panel__title">Change widgets</h2>
-          <span class="muted">{flow.widgets.length}</span>
-        </div>
-        <div class="panel__body panel__body--flush">
-          {#each flow.widgets as widget (widget.id)}
-            <div
-              class="flow-widget"
-              data-testid="flow-widget"
-              data-widget-id={widget.id}
-              data-accepted={widget.accepted ? "true" : "false"}
-              data-category={widget.category}
-              data-command={`flow.widget.open.${widget.id}`}
-            >
-              <span class="badge" data-tone="accent" data-category={widget.category}>
-                {widget.category}
-              </span>
-              <Button
-                bare
-                type="button"
-                class="sidebar-item grow"
-                data-testid="flow-widget-open"
-                data-command={`flow.widget.open.${widget.id}`}
-                onclick={() => openWidget(widget)}
-              >
-                <span class="sidebar-item__label">{widget.concept}</span>
-                <span class="muted" style="max-width: 40%; overflow: hidden; text-overflow: ellipsis;">
-                  {widget.summary}
-                </span>
-                <span class="mono muted">{widget.files.length} files</span>
-              </Button>
-              <label class="row-sm" style="gap: 4px;">
-                <input
-                  type="checkbox"
-                  checked={widget.accepted}
-                  data-testid="flow-widget-accept"
-                  data-command={`flow.widget.accept.${widget.id}`}
-                  onchange={() => flow.toggleWidget(widget)}
-                />
-                <span class="muted">accepted</span>
-              </label>
-              <CommandButton
-                variant="secondary"
-                size="sm"
-                label="Discuss"
-                evidence={() => flow.conversation}
-                command={() => flow.discuss(widget)}
-                data-command={`flow.widget.discuss.${widget.id}`}
-                data-testid="flow-widget-discuss"
-              >
-                Discuss
-              </CommandButton>
-              <Button
-                variant="outline"
-                size="sm"
-                data-command={`flow.widget.refuse.${widget.id}`}
-                data-testid="flow-widget-refuse"
-                onclick={() => flow.startRefuse(widget)}
-              >
-                Refuse
-              </Button>
-            </div>
-            {#if flow.refusingId === widget.id}
-              <div class="flow-refuse" data-testid="flow-refuse" style="padding: 6px;">
-                <textarea
-                  class="textarea"
-                  data-testid="refuse-widget-reason"
-                  placeholder="Optional reason"
-                  aria-label="Reason for refusing this change"
-                  bind:value={flow.refuseReason}
-                ></textarea>
-                <div class="row-sm" style="justify-content: flex-end; margin-top: 4px;">
-                  <CommandButton
-                    variant="destructive"
-                    label="Confirm refuse"
-                    evidence={() => flow.widgets}
-                    command={() => flow.confirmRefuse(widget)}
-                    data-command={`flow.widget.refuse.confirm.${widget.id}`}
-                    data-testid="confirm-refuse-widget"
-                  >
-                    Confirm refuse
-                  </CommandButton>
-                  <Button
-                    variant="outline"
-                    data-command={`flow.widget.refuse.cancel.${widget.id}`}
-                    data-testid="cancel-refuse-widget"
-                    onclick={() => flow.cancelRefuse()}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            {/if}
-          {:else}
-            <p class="empty">No change widgets yet.</p>
-          {/each}
-        </div>
-      </section>
+      <FlowDecisions {openDecision} />
 
       <section class="panel" data-testid="flow-files-section">
         <div class="panel__header">

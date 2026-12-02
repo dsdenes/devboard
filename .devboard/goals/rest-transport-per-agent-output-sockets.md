@@ -45,7 +45,7 @@ API.
   (lifecycle, sync, question, prompt state, cadence and limits for that run), and that run's REST
   representation reports the same lifecycle at the next poll. When no run is live, family and
   workspace pages render from REST polling alone. Issue rows, releases, documentation, providers,
-  resources, skills, records, drafts, flow widgets, discover contributions, and goal state never
+  resources, skills, records, drafts, flow decisions, discover contributions, and goal state never
   travel on a run socket.
 - Command inventory: `contract/command-map.json` names all 80 retired commands and maps each to
   one HTTP `METHOD /path`; a test asserts the map covers exactly that set, every mapped operation

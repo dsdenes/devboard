@@ -16,14 +16,14 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-const CONCLUSION = "The widget settles on the catalog query";
-const WIDGET = "widget-1";
+const CONCLUSION = "The decision settles on the catalog query";
+const DECISION = "decision-1";
 
 /** The latch `FlowMode` builds for one `Send conclusion to implementation`. */
 function conclusionLatch(flow: InstanceType<typeof FlowStore>) {
   return createCommandBusy({
     label: "Send conclusion to implementation",
-    evidence: () => flow.decisions,
+    evidence: () => flow.decisionBoard,
     refusal: () => connection.refusalRevision("sendFlowConclusion"),
   });
 }
@@ -31,14 +31,14 @@ function conclusionLatch(flow: InstanceType<typeof FlowStore>) {
 /** A store holding one open conversation the operator concluded. */
 function concluded(): InstanceType<typeof FlowStore> {
   const flow = new FlowStore();
-  flow.handleEvent({ type: "flowConversationStarted", widgetId: WIDGET });
+  flow.handleEvent({ type: "flowConversationStarted", decisionId: DECISION });
   flow.conclusionDraft = CONCLUSION;
   return flow;
 }
 
-/** The section `append_decisions` writes for one conclusion. */
+/** The section `append_decision_board` writes for one conclusion. */
 function section(text: string): string {
-  return `\n\n## 2026-11-17T22:00:00+01:00 \u2014 Widget conversation ${WIDGET}\n\n${text}\n`;
+  return `\n\n## 2026-11-17T22:00:00+01:00 \u2014 Decision conversation ${DECISION}\n\n${text}\n`;
 }
 
 test("the appended board section settles the conclusion before the ceiling", () => {
@@ -56,7 +56,7 @@ test("the appended board section settles the conclusion before the ceiling", () 
   expect(latch.busy).toBe(true);
 
   jest.advanceTimersByTime(COMMAND_CEILING_MS / 2);
-  flow.handleEvent({ type: "flowDecisions", text: flow.decisions + section(CONCLUSION) });
+  flow.handleEvent({ type: "flowDecisionBoard", text: flow.decisionBoard + section(CONCLUSION) });
   latch.settle();
 
   expect(latch.busy).toBe(false);
@@ -77,7 +77,7 @@ test("a board section for another decision leaves the conclusion draft alone", (
   latch.start();
   flow.sendConclusion();
 
-  flow.handleEvent({ type: "flowDecisions", text: flow.decisions + section("Another owner") });
+  flow.handleEvent({ type: "flowDecisionBoard", text: flow.decisionBoard + section("Another owner") });
   latch.settle();
 
   expect(latch.busy).toBe(false);
@@ -114,7 +114,7 @@ test("the server's refusal of sendFlowConclusion releases the latch without the 
 
   connection.receiveFrame({
     type: "flowError",
-    message: "No widget conversation is open.",
+    message: "No decision conversation is open.",
     command: "sendFlowConclusion",
   });
   latch.settle();

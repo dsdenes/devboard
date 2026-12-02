@@ -7,12 +7,14 @@
   import { createCommandBusy } from "./lib/command-busy.svelte";
   import { layout } from "./lib/layout.svelte";
   import type { WorkspaceTab } from "./lib/layout.svelte";
-  import type { FlowCheckpoint, FlowFile, FlowWidget } from "./lib/types";
+  import type { FlowCheckpoint, FlowFile, FlowDecision } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import CommandNotice from "./lib/components/CommandNotice.svelte";
+  import DecisionBoard from "./lib/components/DecisionBoard.svelte";
   import DetailSplit from "./lib/components/DetailSplit.svelte";
   import FlowCommitDetail from "./lib/components/FlowCommitDetail.svelte";
+  import FlowDecisions from "./lib/components/FlowDecisions.svelte";
   import FlowGoal from "./FlowGoal.svelte";
   import FlowImplementation from "./FlowImplementation.svelte";
   import FlowQuestion from "./lib/components/FlowQuestion.svelte";
@@ -28,15 +30,23 @@
 
   /** The diff layout a file tab opens in and keeps while it stays open. */
   let diffLayout = $state<"unified" | "split">("unified");
+  /** The file each decision shows in its diff pane; the first file when unset. */
+  let selectedFiles = $state<Record<string, string>>({});
 
-  const activeWidget = $derived(tab?.kind === "widget" ? flow.widget(tab.resourceId) : null);
+  const activeDecision = $derived(tab?.kind === "decision" ? flow.decision(tab.resourceId) : null);
   const focusedFile = $derived(tab?.kind === "file" ? flow.file(tab.resourceId) : null);
   const checkpoint = $derived(
     tab?.kind === "checkpoint" ? flow.checkpoint(tab.resourceId) : null,
   );
-  const conversationWidget = $derived(
-    flow.conversation === null ? null : flow.widget(flow.conversation.widgetId),
+  const conversationDecision = $derived(
+    flow.conversation === null ? null : flow.decision(flow.conversation.decisionId),
   );
+  const selectedDetailFile = $derived.by(() => {
+    if (activeDecision === null) return null;
+    const files = flow.detailFiles(activeDecision);
+    const selected = selectedFiles[activeDecision.id];
+    return files.find((file) => file.path === selected) ?? files[0] ?? null;
+  });
   const diffMode = $derived(
     diffLayout === "unified" ? DiffModeEnum.Unified : DiffModeEnum.SplitGitHub,
   );
@@ -71,8 +81,8 @@
     return source;
   }
 
-  function openWidget(entry: FlowWidget): void {
-    openTab({ id: `widget:${entry.id}`, kind: "widget", resourceId: entry.id, title: entry.concept });
+  function openDecision(entry: FlowDecision): void {
+    openTab({ id: `decision:${entry.id}`, kind: "decision", resourceId: entry.id, title: entry.concept });
   }
 
   function openFile(file: FlowFile): void {
@@ -82,6 +92,10 @@
       resourceId: file.path,
       title: "File diff",
     });
+  }
+
+  function selectDecisionFile(entry: FlowDecision, file: FlowFile): void {
+    selectedFiles = { ...selectedFiles, [entry.id]: file.path };
   }
 
   function openCheckpoint(entry: FlowCheckpoint): void {
@@ -158,32 +172,20 @@
   </div>
 {/snippet}
 
-{#snippet widgetDetail(entry: FlowWidget)}
+{#snippet decisionDetail(entry: FlowDecision)}
   <section
     class="panel"
-    data-testid="flow-widget-detail"
-    data-widget-id={entry.id}
+    data-testid="flow-decision-detail"
+    data-decision-id={entry.id}
     data-category={entry.category}
   >
-    <div class="panel__header">
-      <h2 class="panel__title">{entry.concept}</h2>
-      <div class="row-sm">
-        <span class="badge" data-tone="accent">{entry.category}</span>
-        <Button
-          variant="outline"
-          data-command={`tab.close.flow.${tab?.id ?? ""}`}
-          data-testid="close-flow-widget-detail"
-          onclick={() => {
-            if (tab !== null) closeTab(tab);
-          }}
-        >
-          Close
-        </Button>
-      </div>
-    </div>
     <div class="panel__body stack-sm">
-      <p style="margin: 0;">{entry.summary}</p>
-      <p class="muted" style="margin: 0;">{entry.rationale}</p>
+      <span class="badge" data-tone="accent">{entry.category}</span>
+      <p class="flow-decision__summary" style="margin: 0;">{entry.summary}</p>
+      <div>
+        <div class="field__label">Details</div>
+        <p class="muted" style="margin: 0;">{entry.rationale}</p>
+      </div>
       <div>
         <div class="field__label">Files</div>
         <ul class="history-list">
@@ -193,9 +195,11 @@
                 bare
                 type="button"
                 class="sidebar-item"
-                data-testid="flow-widget-file"
-                data-command={`flow.file.open.${file.path}`}
-                onclick={() => openFile(file)}
+                aria-current={selectedDetailFile?.path === file.path}
+                data-testid="flow-decision-file"
+                data-path={file.path}
+                data-command={`flow.decision.file.${file.path}`}
+                onclick={() => selectDecisionFile(entry, file)}
               >
                 <code class="sidebar-item__label">{file.path}</code>
                 <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
@@ -212,10 +216,10 @@
           variant="secondary"
           label={entry.accepted ? "Unaccept change" : "Accept change"}
           busyLabel={entry.accepted ? "Unaccepting…" : "Accepting…"}
-          evidence={() => flow.widget(entry.id)?.accepted}
-          command={() => flow.toggleWidget(entry)}
-          data-command={`flow.widget.accept.${entry.id}`}
-          data-testid="flow-widget-accept"
+          evidence={() => flow.decision(entry.id)?.accepted}
+          command={() => flow.toggleDecision(entry)}
+          data-command={`flow.decision.accept.${entry.id}`}
+          data-testid="flow-decision-accept"
         >
           {entry.accepted ? "Unaccept change" : "Accept change"}
         </CommandButton>
@@ -224,15 +228,15 @@
           label="Discuss"
           evidence={() => flow.conversation}
           command={() => flow.discuss(entry)}
-          data-command={`flow.widget.discuss.${entry.id}`}
-          data-testid="flow-widget-discuss"
+          data-command={`flow.decision.discuss.${entry.id}`}
+          data-testid="flow-decision-discuss"
         >
           Discuss
         </CommandButton>
         <Button
           variant="outline"
-          data-command={`flow.widget.refuse.${entry.id}`}
-          data-testid="flow-widget-refuse"
+          data-command={`flow.decision.refuse.${entry.id}`}
+          data-testid="flow-decision-refuse"
           onclick={() => flow.startRefuse(entry)}
         >
           Refuse
@@ -242,7 +246,7 @@
         <div class="flow-refuse" data-testid="flow-refuse" style="margin-top: 6px;">
           <textarea
             class="textarea"
-            data-testid="refuse-widget-reason"
+            data-testid="refuse-decision-reason"
             placeholder="Optional reason"
             aria-label="Reason for refusing this change"
             bind:value={flow.refuseReason}
@@ -251,17 +255,17 @@
             <CommandButton
               variant="destructive"
               label="Confirm refuse"
-              evidence={() => flow.widgets}
+              evidence={() => flow.decisions}
               command={() => flow.confirmRefuse(entry)}
-              data-command={`flow.widget.refuse.confirm.${entry.id}`}
-              data-testid="confirm-refuse-widget"
+              data-command={`flow.decision.refuse.confirm.${entry.id}`}
+              data-testid="confirm-refuse-decision"
             >
               Confirm refuse
             </CommandButton>
             <Button
               variant="outline"
-              data-command={`flow.widget.refuse.cancel.${entry.id}`}
-              data-testid="cancel-refuse-widget"
+              data-command={`flow.decision.refuse.cancel.${entry.id}`}
+              data-testid="cancel-refuse-decision"
               onclick={() => flow.cancelRefuse()}
             >
               Cancel
@@ -277,7 +281,7 @@
   {#if tab?.kind === "conversation" && flow.conversation !== null}
     <AgentActivityBar
       identity={`${layout.mode}:${tab.id}`}
-      label="Widget conversation"
+      label="Decision conversation"
       status="idle"
       activity={flow.conversation.activity}
       waiting={flow.conversation.question !== null}
@@ -297,7 +301,12 @@
   {#if tab === null}
     <p class="empty">No tab is open. Choose a surface from the sidebar.</p>
   {:else if tab.kind === "implementation"}
-    <FlowImplementation {openWidget} {openFile} {openCheckpoint} />
+    <FlowImplementation {openDecision} {openFile} {openCheckpoint} />
+  {:else if tab.kind === "decision-board"}
+    <div class="scroll-column">
+      <DecisionBoard board={flow.decisionBoard} restoring={flow.restoring} />
+      <FlowDecisions {openDecision} />
+    </div>
   {:else if tab.kind === "flow-goal"}
     <FlowGoal />
   {:else if tab.kind === "history"}
@@ -323,30 +332,22 @@
         </div>
       </section>
     </div>
-  {:else if tab.kind === "widget"}
-    {#if activeWidget === null}
-      <p class="empty">This change widget is no longer current.</p>
+  {:else if tab.kind === "decision"}
+    {#if activeDecision === null}
+      <p class="empty">This decision is no longer current.</p>
     {:else}
-      {@const detailFiles = flow.detailFiles(activeWidget)}
-      <DetailSplit id="flow-widget" label="Widget diff">
+      <DetailSplit id="flow-decision" label="Decision diff">
         {#snippet main()}
-          {@render widgetDetail(activeWidget)}
+          {@render decisionDetail(activeDecision)}
         {/snippet}
         {#snippet detail()}
-          <section class="panel" style="height: 100%;">
-            <div class="panel__header">
-              <h2 class="panel__title">Diff</h2>
-              <Button
-                variant="outline"
-                data-command={`tab.close.flow.${tab.id}`}
-                data-testid="close-flow-diff"
-                onclick={() => closeTab(tab)}
-              >
-                Close diff
-              </Button>
-            </div>
+          <section class="panel" style="height: 100%;" data-testid="flow-decision-diff">
             <div class="panel__body panel__body--flush">
-              {@render diffStack(detailFiles)}
+              {#if selectedDetailFile === null}
+                <p class="empty">No diff is available for this decision.</p>
+              {:else}
+                {@render diffStack([selectedDetailFile])}
+              {/if}
             </div>
           </section>
         {/snippet}
@@ -381,17 +382,17 @@
     {/if}
   {:else if tab.kind === "conversation"}
     {#if flow.conversation === null}
-      <p class="empty">No widget conversation is open.</p>
+      <p class="empty">No decision conversation is open.</p>
     {:else}
       {@const convo = flow.conversation}
       <DetailSplit id="flow-conversation" label="Conversation diff">
         {#snippet main()}
           <section class="panel" data-testid="flow-conversation" style="height: 100%;">
             <div class="panel__header">
-              <h2 class="panel__title">Widget conversation</h2>
+              <h2 class="panel__title">Decision conversation</h2>
               <div class="row-sm">
-                <span class="muted" data-testid="flow-conversation-widget">
-                  Widget <code>{convo.widgetId}</code>
+                <span class="muted" data-testid="flow-conversation-decision">
+                  Decision <code>{convo.decisionId}</code>
                 </span>
                 <CommandButton
                   variant="outline"
@@ -492,11 +493,11 @@
         {/snippet}
         {#snippet detail()}
           <section class="panel" style="height: 100%;">
-            <div class="panel__header"><h2 class="panel__title">Widget diff</h2></div>
-            {#if conversationWidget === null}
-              <p class="empty">The widget is no longer current.</p>
+            <div class="panel__header"><h2 class="panel__title">Decision diff</h2></div>
+            {#if conversationDecision === null}
+              <p class="empty">The decision is no longer current.</p>
             {:else}
-              {@render diffStack(flow.detailFiles(conversationWidget))}
+              {@render diffStack(flow.detailFiles(conversationDecision))}
             {/if}
           </section>
         {/snippet}

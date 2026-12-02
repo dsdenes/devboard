@@ -234,18 +234,18 @@
   }
 
   function handleFlowTabEvents(message: Record<string, unknown>): void {
-    if (message.type === "flowConversationStarted" && typeof message.widgetId === "string") {
-      const widget = flow.widget(message.widgetId);
+    if (message.type === "flowConversationStarted" && typeof message.decisionId === "string") {
+      const decision = flow.decision(message.decisionId);
       layout.openTab("flow", {
-        id: `conversation:${message.widgetId}`,
+        id: `conversation:${message.decisionId}`,
         kind: "conversation",
-        resourceId: message.widgetId,
-        title: widget === null ? "Widget conversation" : `${widget.concept} conversation`,
+        resourceId: message.decisionId,
+        title: decision === null ? "Decision conversation" : `${decision.concept} conversation`,
       });
       return;
     }
-    if (message.type === "flowConversationStopped" && typeof message.widgetId === "string") {
-      const id = `conversation:${message.widgetId}`;
+    if (message.type === "flowConversationStopped" && typeof message.decisionId === "string") {
+      const id = `conversation:${message.decisionId}`;
       if (layout.tab("flow", id) !== null) {
         layout.closeTab("flow", id);
         if (layout.mode === "flow") focusModeAfterTick("flow");
@@ -305,16 +305,16 @@
   });
 
   $effect(() => {
-    const active = flow.conversation === null ? null : `conversation:${flow.conversation.widgetId}`;
+    const active = flow.conversation === null ? null : `conversation:${flow.conversation.decisionId}`;
     if (active === lastFlowConversation) return;
     lastFlowConversation = active;
     if (active !== null && flow.conversation !== null) {
-      const widget = flow.widget(flow.conversation.widgetId);
+      const decision = flow.decision(flow.conversation.decisionId);
       layout.openTab("flow", {
         id: active,
         kind: "conversation",
-        resourceId: flow.conversation.widgetId,
-        title: widget === null ? "Widget conversation" : `${widget.concept} conversation`,
+        resourceId: flow.conversation.decisionId,
+        title: decision === null ? "Decision conversation" : `${decision.concept} conversation`,
       });
     }
   });

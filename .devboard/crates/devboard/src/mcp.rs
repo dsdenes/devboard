@@ -296,13 +296,13 @@ fn catalog() -> Vec<Value> {
             None,
         ),
         tool(
-            "flow_widgets_register",
-            "Register Flow change widgets",
-            "Replaces one Flow session's widget list with the supplied widgets. Each widget carries a category, concept, summary, rationale, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
+            "flow_decisions_register",
+            "Register Flow decisions",
+            "Replaces one Flow session's decision list with the supplied decisions. Each decision carries a category, concept, a one-sentence summary of the decision, a longer rationale, and its changed files. The flow server reconciles identity, acceptance, and missing files.",
             object_schema(
                 json!({
                     "sessionDir": string_schema(),
-                    "widgets": json!({
+                    "decisions": json!({
                         "type": "array",
                         "maxItems": 200,
                         "items": object_schema(
@@ -333,7 +333,7 @@ fn catalog() -> Vec<Value> {
                         ),
                     }),
                 }),
-                &["sessionDir", "widgets"],
+                &["sessionDir", "decisions"],
             ),
             None,
         ),

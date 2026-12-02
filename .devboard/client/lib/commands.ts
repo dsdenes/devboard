@@ -664,7 +664,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
   });
   add({
     id: "flow.conversation.close",
-    title: "Close the widget conversation",
+    title: "Close the decision conversation",
     group: "Flow",
     disabled: () => disabledWhen(flow.conversation === null, "No conversation is open."),
     run: () => flow.closeConversation(),
@@ -675,50 +675,50 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     group: "Flow",
     run: () => layout.activateTab("flow", FLOW_IMPLEMENTATION_TAB.id),
   });
-  for (const widget of flow.widgets) {
+  for (const decision of flow.decisions) {
     add({
-      id: `flow.widget.open.${widget.id}`,
-      title: `Open widget ${widget.concept}`,
-      group: "Flow widgets",
-      keywords: widget.category,
+      id: `flow.decision.open.${decision.id}`,
+      title: `Open decision ${decision.concept}`,
+      group: "Flow decisions",
+      keywords: decision.category,
       run: () =>
         ctx.openTab("flow", {
-          id: tabId("widget", widget.id),
-          kind: "widget",
-          resourceId: widget.id,
-          title: widget.concept,
+          id: tabId("decision", decision.id),
+          kind: "decision",
+          resourceId: decision.id,
+          title: decision.concept,
         }),
     });
     add({
-      id: `flow.widget.accept.${widget.id}`,
-      title: `Toggle acceptance of ${widget.concept}`,
-      group: "Flow widgets",
-      run: () => flow.toggleWidget(widget),
+      id: `flow.decision.accept.${decision.id}`,
+      title: `Toggle acceptance of ${decision.concept}`,
+      group: "Flow decisions",
+      run: () => flow.toggleDecision(decision),
     });
     add({
-      id: `flow.widget.discuss.${widget.id}`,
-      title: `Discuss ${widget.concept}`,
-      group: "Flow widgets",
-      run: () => flow.discuss(widget),
+      id: `flow.decision.discuss.${decision.id}`,
+      title: `Discuss ${decision.concept}`,
+      group: "Flow decisions",
+      run: () => flow.discuss(decision),
     });
     add({
-      id: `flow.widget.refuse.${widget.id}`,
-      title: `Refuse ${widget.concept}`,
-      group: "Flow widgets",
-      run: () => flow.startRefuse(widget),
+      id: `flow.decision.refuse.${decision.id}`,
+      title: `Refuse ${decision.concept}`,
+      group: "Flow decisions",
+      run: () => flow.startRefuse(decision),
     });
     add({
-      id: `flow.widget.refuse.confirm.${widget.id}`,
-      title: `Confirm refusing ${widget.concept}`,
-      group: "Flow widgets",
-      disabled: () => disabledWhen(flow.refusingId !== widget.id, "Start a refusal first."),
-      run: () => flow.confirmRefuse(widget),
+      id: `flow.decision.refuse.confirm.${decision.id}`,
+      title: `Confirm refusing ${decision.concept}`,
+      group: "Flow decisions",
+      disabled: () => disabledWhen(flow.refusingId !== decision.id, "Start a refusal first."),
+      run: () => flow.confirmRefuse(decision),
     });
     add({
-      id: `flow.widget.refuse.cancel.${widget.id}`,
-      title: `Cancel refusing ${widget.concept}`,
-      group: "Flow widgets",
-      disabled: () => disabledWhen(flow.refusingId !== widget.id, "No refusal is open."),
+      id: `flow.decision.refuse.cancel.${decision.id}`,
+      title: `Cancel refusing ${decision.concept}`,
+      group: "Flow decisions",
+      disabled: () => disabledWhen(flow.refusingId !== decision.id, "No refusal is open."),
       run: () => flow.cancelRefuse(),
     });
   }
@@ -789,10 +789,10 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
             ? { ...FLOW_GOAL_TAB }
             : target === "conversation" && flow.conversation !== null
               ? {
-                  id: `conversation:${flow.conversation.widgetId}`,
+                  id: `conversation:${flow.conversation.decisionId}`,
                   kind: "conversation",
-                  resourceId: flow.conversation.widgetId,
-                  title: "Widget conversation",
+                  resourceId: flow.conversation.decisionId,
+                  title: "Decision conversation",
                 }
               : { ...FLOW_IMPLEMENTATION_TAB };
         ctx.openTab("flow", tab);

@@ -180,7 +180,7 @@ fn a_recorded_refusal_fails_only_the_row_that_names_a_live_request() {
         body: serde_json::json!({ "type": "about:blank", "status": 404 }),
     };
     assert!(!names_no_live_request(case("getVersion")));
-    assert!(names_no_live_request(case("acceptFlowWidget")));
+    assert!(names_no_live_request(case("acceptFlowDecision")));
     assert!(names_no_live_request(case("saveDiscoverRemote")));
 
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -194,7 +194,10 @@ fn a_recorded_refusal_fails_only_the_row_that_names_a_live_request() {
     assert!(message.contains("getVersion"), "{message}");
     assert!(message.contains("records the route's 200"), "{message}");
 
-    assert_route_status(case("acceptFlowWidget"), &refusal(case("acceptFlowWidget")));
+    assert_route_status(
+        case("acceptFlowDecision"),
+        &refusal(case("acceptFlowDecision")),
+    );
     assert_route_status(
         case("saveDiscoverRemote"),
         &refusal(case("saveDiscoverRemote")),

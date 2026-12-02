@@ -464,9 +464,9 @@ pub static ROUTES: &[Route] = &[
         true
     ),
     route!(
-        "acceptFlowWidget",
+        "acceptFlowDecision",
         PATCH,
-        "/flows/widgets/{id}",
+        "/flows/decisions/{id}",
         [
             path_field!("id", "id"),
             boolean_field!("accepted", "accepted")
@@ -475,25 +475,25 @@ pub static ROUTES: &[Route] = &[
         false
     ),
     route!(
-        "refuseFlowWidget",
+        "refuseFlowDecision",
         POST,
-        "/flows/widget-refusals",
+        "/flows/decision-refusals",
         [body_field!("id", "id"), body_field!("reason", "reason"),],
         202,
         true
     ),
     route!(
-        "openFlowWidget",
+        "openFlowDecision",
         POST,
-        "/flows/widget-opens",
+        "/flows/decision-opens",
         [body_field!("id", "id")],
         202,
         true
     ),
     route!(
-        "closeFlowWidget",
+        "closeFlowDecision",
         DELETE,
-        "/flows/widget-opens",
+        "/flows/decision-opens",
         [],
         200,
         false
@@ -1798,8 +1798,8 @@ mod tests {
     }
 
     #[test]
-    fn a_widget_acceptance_requires_a_boolean_decision() {
-        let matched = match_route(&Method::PATCH, "/flows/widgets/widget-1").expect("a route");
+    fn a_decision_acceptance_requires_a_boolean_decision() {
+        let matched = match_route(&Method::PATCH, "/flows/decisions/decision-1").expect("a route");
         let build = |body: Value| {
             let object = body.as_object().expect("an object").clone();
             build_command(&matched, &[], &object)
@@ -1822,14 +1822,14 @@ mod tests {
         ] {
             let command = build(body).expect("a boolean decision");
             match command {
-                Command::AcceptFlowWidget {
+                Command::AcceptFlowDecision {
                     id: Some(id),
                     accepted: Some(Value::Bool(accepted)),
                 } => {
-                    assert_eq!(id, "widget-1");
+                    assert_eq!(id, "decision-1");
                     assert_eq!(accepted, decision);
                 }
-                other => panic!("{other:?} is not a widget acceptance"),
+                other => panic!("{other:?} is not a decision acceptance"),
             }
         }
     }

@@ -52,7 +52,7 @@ test("an interview answer settles on the interview lane's activity, not the impl
 test("a conversation answer settles on the conversation lane's activity", () => {
   jest.useFakeTimers();
   const flow = new FlowStore();
-  flow.handleEvent({ type: "flowConversationStarted", widgetId: "widget-1" });
+  flow.handleEvent({ type: "flowConversationStarted", decisionId: "decision-1" });
   const latch = answerLatch(flow, "conversation");
   latch.start();
 
@@ -74,7 +74,7 @@ test("the implementation lane's answer still settles on flow activity", () => {
   const latch = answerLatch(flow, "implementation");
   latch.start();
 
-  flow.handleEvent({ type: "flowActivity", text: "Editing the widget" });
+  flow.handleEvent({ type: "flowActivity", text: "Editing the decision" });
   latch.settle();
 
   expect(latch.busy).toBe(false);

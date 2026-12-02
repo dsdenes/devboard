@@ -750,7 +750,7 @@ fn mutating_tool(name: &str) -> bool {
             | "flow_control"
             | "flow_steering_ack"
             | "flow_verification_record"
-            | "flow_widgets_register"
+            | "flow_decisions_register"
             | "goal_control"
             | "goal_draft_file"
             | "goal_spec_write"
@@ -1124,7 +1124,7 @@ async fn dispatch(
         "flow_control" => flow_control(context, args).await,
         "flow_steering_ack" => acknowledge_flow_steering(context, args),
         "flow_verification_record" => record_flow_verification(context, args),
-        "flow_widgets_register" => register_flow_widgets(context, args),
+        "flow_decisions_register" => register_flow_decisions(context, args),
         "goal_control" => goal_control(context, args).await,
         "goal_draft_file" => file_goal_draft(context, args).await,
         "goal_draft_read" => goal_draft_read(context, args),
@@ -1779,55 +1779,62 @@ fn flow_session_directory(context: &McpContext, value: Option<&Value>) -> Result
     Ok(directory)
 }
 
-fn flow_widgets(value: Option<&Value>) -> Result<Vec<Value>, String> {
+fn flow_decisions(value: Option<&Value>) -> Result<Vec<Value>, String> {
     let Some(entries) = value.and_then(Value::as_array) else {
-        return Err("widgets must be a list.".to_string());
+        return Err("decisions must be a list.".to_string());
     };
-    let mut widgets: Vec<Value> = Vec::new();
+    let mut decisions: Vec<Value> = Vec::new();
     let categories: HashSet<&str> = FLOW_CATEGORIES.iter().copied().collect();
     for (index, entry) in entries.iter().enumerate() {
         let number = index + 1;
         let Some(record) = entry.as_object() else {
-            return Err(format!("widget {number} must be an object."));
+            return Err(format!("decision {number} must be an object."));
         };
-        let category = non_empty(record.get("category"), &format!("widget {number} category"))?;
+        let category = non_empty(
+            record.get("category"),
+            &format!("decision {number} category"),
+        )?;
         if !categories.contains(category.as_str()) {
             return Err(format!(
-                "widget {number} category must be one of {}.",
+                "decision {number} category must be one of {}.",
                 FLOW_CATEGORIES.join(", ")
             ));
         }
         let Some(files) = record.get("files").and_then(Value::as_array) else {
-            return Err(format!("widget {number} files must be a non-empty list."));
+            return Err(format!("decision {number} files must be a non-empty list."));
         };
         if files.is_empty() {
-            return Err(format!("widget {number} files must be a non-empty list."));
+            return Err(format!("decision {number} files must be a non-empty list."));
         }
         let mut seen: HashSet<String> = HashSet::new();
         let mut names: Vec<Value> = Vec::new();
         for file in files {
-            let name = non_empty(Some(file), &format!("widget {number} file"))?.replace('\\', "/");
+            let name =
+                non_empty(Some(file), &format!("decision {number} file"))?.replace('\\', "/");
             if seen.insert(name.clone()) {
                 names.push(Value::String(name));
             }
         }
-        widgets.push(json!({
+        decisions.push(json!({
             "category": category,
-            "concept": non_empty(record.get("concept"), &format!("widget {number} concept"))?,
-            "summary": non_empty(record.get("summary"), &format!("widget {number} summary"))?,
-            "rationale": non_empty(record.get("rationale"), &format!("widget {number} rationale"))?,
+            "concept": non_empty(record.get("concept"), &format!("decision {number} concept"))?,
+            "summary": non_empty(record.get("summary"), &format!("decision {number} summary"))?,
+            "rationale": non_empty(record.get("rationale"), &format!("decision {number} rationale"))?,
             "files": names,
         }));
     }
-    Ok(widgets)
+    Ok(decisions)
 }
 
-fn register_flow_widgets(context: &McpContext, args: &Map<String, Value>) -> Result<Value, String> {
+fn register_flow_decisions(
+    context: &McpContext,
+    args: &Map<String, Value>,
+) -> Result<Value, String> {
     let directory = flow_session_directory(context, args.get("sessionDir"))?;
-    let widgets = flow_widgets(args.get("widgets"))?;
-    let path = directory.join("widgets.json");
-    pretty_write(&path, &json!({"widgets": widgets})).map_err(|error| error.to_string())?;
-    Ok(json!({"path": path.to_string_lossy(), "widgets": widgets.len()}))
+    let decisions = flow_decisions(args.get("decisions"))?;
+    let path = directory.join("decisions.json");
+    pretty_write(&path, &json!({"decisions": decisions})).map_err(|error| error.to_string())?;
+    Ok(json!({"path": path.to_string_lossy(), "decisions": decisions.len()}))
 }
 
 fn read_acknowledged(path: &Path) -> HashSet<String> {

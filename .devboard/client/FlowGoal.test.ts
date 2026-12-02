@@ -16,10 +16,10 @@ beforeEach(() => {
   flow.goalBrief = "";
   flow.goalCreation = null;
   flow.goalCreationStartedAt = null;
-  flow.decisions = "";
+  flow.decisionBoard = "";
   flow.activity = [];
   flow.files = [];
-  flow.widgets = [];
+  flow.decisions = [];
   flow.steering = [];
   flow.checkpoints = [];
   flow.blockers = [];
@@ -101,7 +101,7 @@ test("the implementation page keeps the goal off its own page", () => {
   };
 
   render(FlowImplementation, {
-    props: { openWidget: () => {}, openFile: () => {}, openCheckpoint: () => {} },
+    props: { openDecision: () => {}, openFile: () => {}, openCheckpoint: () => {} },
   });
 
   const text = document.body.textContent ?? "";

@@ -1,4 +1,4 @@
-//! The Flow goal, implementation, change, and widget turns.
+//! The Flow goal, implementation, change, and decision turns.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -175,7 +175,8 @@ impl Stub {
         let goal_dir = PathBuf::from(directory);
 
         for index in 1..=checkpoints {
-            let decisions = fs::read_to_string(goal_dir.join("decisions.md")).unwrap_or_default();
+            let decisions =
+                fs::read_to_string(goal_dir.join("decision-board.md")).unwrap_or_default();
             self.log(&format!(
                 "flow-decisions-read {index} {}",
                 decisions.chars().count()
@@ -380,19 +381,22 @@ impl Stub {
             let marker = goal_dir.join("analyst-failed-once");
             if !marker.exists() {
                 let _ = fs::write(&marker, "");
-                let _ = fs::write(goal_dir.join("widgets.json"), "this is not widget json");
-                self.log("flow-widgets-failed-once");
+                let _ = fs::write(goal_dir.join("decisions.json"), "this is not decision json");
+                self.log("flow-decisions-failed-once");
                 return Ok(());
             }
         }
         if self.arguments.contains("flow-analyst-fail") {
-            let _ = fs::write(goal_dir.join("widgets.json"), "this is not widget json");
-            self.log("flow-widgets-failed");
+            let _ = fs::write(goal_dir.join("decisions.json"), "this is not decision json");
+            self.log("flow-decisions-failed");
             return Ok(());
         }
         if self.arguments.contains("flow-analyst-empty") {
-            write_json_file(&goal_dir.join("widgets.json"), &json!({ "widgets": [] }));
-            self.log("flow-widgets 0");
+            write_json_file(
+                &goal_dir.join("decisions.json"),
+                &json!({ "decisions": [] }),
+            );
+            self.log("flow-decisions 0");
             return Ok(());
         }
         let selected: Vec<&String> = if self.arguments.contains("flow-analyst-partial") {
@@ -400,9 +404,9 @@ impl Stub {
         } else {
             files.iter().collect()
         };
-        let mut widgets: Vec<Value> = Vec::new();
+        let mut decisions: Vec<Value> = Vec::new();
         if let Some(first) = selected.first() {
-            widgets.push(json!({
+            decisions.push(json!({
                 "category": "contract",
                 "concept": "Application contract",
                 "summary": "The application's observable contract changed.",
@@ -412,7 +416,7 @@ impl Stub {
         }
         if selected.len() > 1 {
             let rest: Vec<&String> = selected[1..].to_vec();
-            widgets.push(json!({
+            decisions.push(json!({
                 "category": "data",
                 "concept": "Stored configuration",
                 "summary": "The stored configuration changed.",
@@ -421,34 +425,34 @@ impl Stub {
             }));
         }
         if self.arguments.contains("flow-analyst-foreign") {
-            widgets.push(json!({
+            decisions.push(json!({
                 "category": "entity",
                 "concept": "A file outside the diff",
-                "summary": "This widget invents a file.",
+                "summary": "This decision invents a file.",
                 "rationale": "It must be rejected by the server's validation.",
                 "files": ["src/not-in-the-diff.txt"],
             }));
         }
         write_json_file(
-            &goal_dir.join("widgets.json"),
-            &json!({ "widgets": widgets }),
+            &goal_dir.join("decisions.json"),
+            &json!({ "decisions": decisions }),
         );
-        self.log(&format!("flow-widgets {}", widgets.len()));
+        self.log(&format!("flow-decisions {}", decisions.len()));
         Ok(())
     }
 
-    pub(crate) fn run_flow_widget(&self, rest: &str) -> std::result::Result<(), String> {
+    pub(crate) fn run_flow_decision(&self, rest: &str) -> std::result::Result<(), String> {
         let mut parts = rest.split_whitespace();
         let first = parts.next().unwrap_or("");
         let second = parts.next().unwrap_or("");
         self.log(&format!(
-            "flow-widget {first} {second} cwd={}",
+            "flow-decision {first} {second} cwd={}",
             self.cwd.display()
         ));
-        self.stream("Reviewing the widget and its diff");
+        self.stream("Reviewing the decision and its diff");
         self.probe_permission();
         self.ask_questions(1)?;
-        self.stream("The widget conversation is read-only");
+        self.stream("The decision conversation is read-only");
         Ok(())
     }
 

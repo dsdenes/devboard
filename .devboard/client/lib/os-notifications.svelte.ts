@@ -69,8 +69,8 @@ export interface FlowQuestionSource {
   status: string;
   question: RunQuestion | null;
   goalCreation: { question: RunQuestion | null } | null;
-  conversation: { widgetId: string; question: RunQuestion | null } | null;
-  widgets: readonly { id: string; concept: string }[];
+  conversation: { decisionId: string; question: RunQuestion | null } | null;
+  decisions: readonly { id: string; concept: string }[];
 }
 
 export interface IssuesQuestionSource {
@@ -169,16 +169,16 @@ function flowQuestions(flow: FlowQuestionSource): PendingQuestion[] {
   if (creation !== null) {
     questions.push(pending(`flow:goal:${session}`, "Flow goal creation", creation));
   }
-  // The conversation outlives the implementation: the server keeps a widget
+  // The conversation outlives the implementation: the server keeps a decision
   // conversation open when the run stops, so its own presence is the only
   // liveness signal for the question it holds.
   const conversation = flow.conversation;
   if (conversation !== null && conversation.question !== null) {
-    const widget = flow.widgets.find((entry) => entry.id === conversation.widgetId);
+    const decision = flow.decisions.find((entry) => entry.id === conversation.decisionId);
     const label =
-      widget === undefined ? "Flow conversation" : `Flow conversation · ${widget.concept}`;
+      decision === undefined ? "Flow conversation" : `Flow conversation · ${decision.concept}`;
     questions.push(
-      pending(`flow:conversation:${conversation.widgetId}`, label, conversation.question),
+      pending(`flow:conversation:${conversation.decisionId}`, label, conversation.question),
     );
   }
   return questions;

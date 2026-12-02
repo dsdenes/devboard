@@ -16,7 +16,7 @@ test("a restoring session shows the restore notice instead of a settled board", 
   // The restore frame carries an empty board on purpose; a board text that
   // arrived before it must never win over the restoring frame.
   const view = render(DecisionBoard, {
-    props: { decisions: "Sessions are stored on disk.", restoring: true },
+    props: { board: "Sessions are stored on disk.", restoring: true },
   });
 
   expect(view.getByTestId("flow-decisions-state").textContent?.trim()).toBe("Restoring");
@@ -32,7 +32,7 @@ test("a restoring session shows the restore notice instead of a settled board", 
 });
 
 test("a settled empty board reads No decisions yet", () => {
-  const view = render(DecisionBoard, { props: { decisions: "  \n ", restoring: false } });
+  const view = render(DecisionBoard, { props: { board: "  \n ", restoring: false } });
 
   expect(view.getByTestId("flow-decisions-state").textContent?.trim()).toBe("No decisions yet");
   expect(view.getByTestId("flow-decisions-state").getAttribute("data-state")).toBe("empty");
@@ -42,7 +42,7 @@ test("a settled empty board reads No decisions yet", () => {
 
 test("a settled non-empty board reads Saved", () => {
   const view = render(DecisionBoard, {
-    props: { decisions: "Sessions are stored on disk.", restoring: false },
+    props: { board: "Sessions are stored on disk.", restoring: false },
   });
 
   expect(view.getByTestId("flow-decisions-state").textContent?.trim()).toBe("Saved");

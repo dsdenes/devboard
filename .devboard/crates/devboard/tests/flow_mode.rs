@@ -1,6 +1,6 @@
 //! Flow Mode's behavior, driven by the deterministic stub agent and the
 //! injected stub forge: one goal interview, one implementation run, the
-//! reviewable widgets, the steering feed, a read-only widget conversation, and
+//! reviewable decisions, the steering feed, a read-only decision conversation, and
 //! every refusal path's exact message.
 
 use std::collections::HashMap;
@@ -162,7 +162,7 @@ fn session_frames<'a>(frames: &'a [Value], kind: &str) -> Vec<&'a Value> {
 fn stub_agent_command_with(scratch: &Scratch, extra: &str) -> String {
     let log = scratch.path().join("agent.log");
     format!(
-        "{} acp-stub --flow-goal --flow-implement --flow-change --flow-widget \
+        "{} acp-stub --flow-goal --flow-implement --flow-change --flow-decision \
          --conversation-turn-delay-ms=300 --log={} {extra}",
         env!("CARGO_BIN_EXE_devboard"),
         log.display()
@@ -520,17 +520,17 @@ async fn a_recorded_commit_longer_than_seven_characters_restores_one_checkpoint(
     assert_eq!(unique.len(), ids.len(), "checkpoint ids are unique");
 }
 
-/// The answer one widget acceptance request receives at the REST surface.
-async fn patch_widget(app: &Arc<App>, id: &str, body: &str) -> (u16, Value) {
+/// The answer one decision acceptance request receives at the REST surface.
+async fn patch_decision(app: &Arc<App>, id: &str, body: &str) -> (u16, Value) {
     let request = axum::http::Request::builder()
         .method("PATCH")
-        .uri(format!("/flows/widgets/{id}"))
+        .uri(format!("/flows/decisions/{id}"))
         .header("content-type", "application/json")
         .body(axum::body::Body::from(body.to_string()))
-        .expect("a widget acceptance request");
+        .expect("a decision acceptance request");
     let response = devboard::rest::handle(app, request)
         .await
-        .expect("the widget acceptance route");
+        .expect("the decision acceptance route");
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
         .await
@@ -539,7 +539,7 @@ async fn patch_widget(app: &Arc<App>, id: &str, body: &str) -> (u16, Value) {
     (status, problem)
 }
 
-/// The session's accepted widget signatures, in acceptance order.
+/// The session's accepted decision signatures, in acceptance order.
 fn accepted_signatures(directory: &Path) -> Vec<String> {
     let document: Value = serde_json::from_str(
         &std::fs::read_to_string(directory.join("accepted.json")).expect("accepted.json"),
@@ -593,7 +593,7 @@ fn remote_tip(origin: &Path, branch: &str) -> Option<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn flow_goal_widgets_steering_and_conversation_round_trip() {
+async fn flow_goal_decisions_steering_and_conversation_round_trip() {
     let _env = ENV_LOCK.lock().await;
     let fixture = fixture("round-trip");
     let app = fixture.app.clone();
@@ -696,28 +696,28 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         .await;
     assert_eq!(stopped["type"], "flowStopped");
 
-    let widgets_frame = client
-        .wait_for("two classified widgets", |frame| {
-            // Every diff tick publishes a widget list before the analyst has
+    let decisions_frame = client
+        .wait_for("two classified decisions", |frame| {
+            // Every diff tick publishes a decision list before the analyst has
             // classified the files, and those transient lists name the files
             // as structure changes. Wait for the reconciled pair instead of
             // counting whatever the first frame carried.
-            frame["type"] == "flowWidgets"
-                && frame["widgets"].as_array().is_some_and(|widgets| {
-                    widgets.len() >= 2
-                        && widgets[0]["category"] == "contract"
-                        && widgets[1]["category"] == "data"
+            frame["type"] == "flowDecisions"
+                && frame["decisions"].as_array().is_some_and(|decisions| {
+                    decisions.len() >= 2
+                        && decisions[0]["category"] == "contract"
+                        && decisions[1]["category"] == "data"
                 })
         })
         .await;
-    let widgets = widgets_frame["widgets"]
+    let decisions = decisions_frame["decisions"]
         .as_array()
-        .expect("widgets")
+        .expect("decisions")
         .clone();
-    let first = widgets[0].clone();
-    let second = widgets[1].clone();
-    let first_id = first["id"].as_str().expect("a widget id").to_string();
-    let second_id = second["id"].as_str().expect("a widget id").to_string();
+    let first = decisions[0].clone();
+    let second = decisions[1].clone();
+    let first_id = first["id"].as_str().expect("a decision id").to_string();
+    let second_id = second["id"].as_str().expect("a decision id").to_string();
     assert_eq!(first["category"], "contract");
     assert_eq!(second["category"], "data");
     assert_eq!(first["accepted"], false);
@@ -777,11 +777,11 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         "{ci_url}"
     );
 
-    // --- widget acceptance is a required boolean at the REST surface
+    // --- decision acceptance is a required boolean at the REST surface
     assert_eq!(
         accepted_signatures(&directory),
         Vec::<String>::new(),
-        "a widget list starts with nothing accepted"
+        "a decision list starts with nothing accepted"
     );
     for body in [
         "{}",
@@ -789,7 +789,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         r#"{"accepted": 0}"#,
         r#"{"accepted": null}"#,
     ] {
-        let (status, problem) = patch_widget(&app, &first_id, body).await;
+        let (status, problem) = patch_decision(&app, &first_id, body).await;
         assert_eq!(status, 400, "PATCH {body} is refused");
         assert!(
             problem["detail"]
@@ -803,44 +803,44 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
             "PATCH {body} accepts nothing"
         );
     }
-    let (status, _) = patch_widget(&app, &first_id, r#"{"accepted": true}"#).await;
+    let (status, _) = patch_decision(&app, &first_id, r#"{"accepted": true}"#).await;
     assert_eq!(status, 200);
     let accepted = client
-        .wait_for("an accepted widget", |frame| {
-            frame["type"] == "flowWidgets"
-                && frame["widgets"].as_array().is_some_and(|widgets| {
-                    widgets.iter().any(|widget| {
-                        widget["id"] == first_id.as_str() && widget["accepted"] == true
+        .wait_for("an accepted decision", |frame| {
+            frame["type"] == "flowDecisions"
+                && frame["decisions"].as_array().is_some_and(|decisions| {
+                    decisions.iter().any(|decision| {
+                        decision["id"] == first_id.as_str() && decision["accepted"] == true
                     })
                 })
         })
         .await;
-    assert_eq!(accepted["type"], "flowWidgets");
+    assert_eq!(accepted["type"], "flowDecisions");
     assert_eq!(
         accepted_signatures(&directory),
         vec![first_id.clone()],
-        "an accepted decision adds the widget signature"
+        "an accepted decision adds the decision signature"
     );
-    let (status, _) = patch_widget(&app, &first_id, r#"{"accepted": false}"#).await;
+    let (status, _) = patch_decision(&app, &first_id, r#"{"accepted": false}"#).await;
     assert_eq!(status, 200);
     assert_eq!(
         accepted_signatures(&directory),
         Vec::<String>::new(),
-        "a refused decision removes the widget signature"
+        "a refused decision removes the decision signature"
     );
-    let (status, _) = patch_widget(&app, &first_id, r#"{"accepted": true}"#).await;
+    let (status, _) = patch_decision(&app, &first_id, r#"{"accepted": true}"#).await;
     assert_eq!(status, 200);
     assert_eq!(
         accepted_signatures(&directory),
         vec![first_id.clone()],
-        "the accepted widget stays accepted for the rest of the session"
+        "the accepted decision stays accepted for the rest of the session"
     );
 
-    // --- widget refusal becomes a steering note with the exact sentence
+    // --- decision refusal becomes a steering note with the exact sentence
     send(
         &app,
         &client.conn,
-        Command::RefuseFlowWidget {
+        Command::RefuseFlowDecision {
             id: Some(json!(second_id)),
             reason: Some(json!("the stored shape is wrong")),
         },
@@ -852,7 +852,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
                 && frame["notes"].as_array().is_some_and(|notes| {
                     notes
                         .iter()
-                        .any(|note| note["source"] == format!("widget:{second_id}").as_str())
+                        .any(|note| note["source"] == format!("decision:{second_id}").as_str())
                 })
         })
         .await;
@@ -860,12 +860,12 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         .as_array()
         .expect("notes")
         .iter()
-        .find(|note| note["source"] == format!("widget:{second_id}").as_str())
+        .find(|note| note["source"] == format!("decision:{second_id}").as_str())
         .expect("the refusal note");
     assert_eq!(
         note["text"],
         format!(
-            "Refuse widget {second_id}: the stored shape is wrong Abandon this change and implement another solution."
+            "Refuse decision {second_id}: the stored shape is wrong Abandon this change and implement another solution."
         )
     );
     assert_eq!(note["status"], "new");
@@ -890,11 +890,11 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         })
         .await;
 
-    // --- the read-only widget conversation
+    // --- the read-only decision conversation
     send(
         &app,
         &client.conn,
-        Command::OpenFlowWidget {
+        Command::OpenFlowDecision {
             id: Some(json!(first_id)),
         },
     )
@@ -904,7 +904,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
             frame["type"] == "flowConversationStarted"
         })
         .await;
-    assert_eq!(conversation["widgetId"], first_id.as_str());
+    assert_eq!(conversation["decisionId"], first_id.as_str());
     let question = client
         .wait_for("a conversation question", |frame| {
             frame["type"] == "flowConversationQuestion"
@@ -917,7 +917,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     let agent_log = std::fs::read_to_string(&fixture.agent_log).expect("the agent log");
     for line in [
         format!(
-            "flow-widget {} {first_id} cwd={worktree}",
+            "flow-decision {} {first_id} cwd={worktree}",
             directory.display()
         ),
         format!("flow-change {} cwd={worktree}", directory.display()),
@@ -1028,10 +1028,10 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     .await;
     let decisions = client
         .wait_for("the decision board section", |frame| {
-            frame["type"] == "flowDecisions"
+            frame["type"] == "flowDecisionBoard"
                 && frame["text"]
                     .as_str()
-                    .is_some_and(|text| text.contains("Widget conversation"))
+                    .is_some_and(|text| text.contains("Decision conversation"))
         })
         .await;
     assert!(decisions["text"]
@@ -1044,7 +1044,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
                 && frame["notes"].as_array().is_some_and(|notes| {
                     notes
                         .iter()
-                        .any(|note| note["source"] == format!("widget-chat:{first_id}").as_str())
+                        .any(|note| note["source"] == format!("decision-chat:{first_id}").as_str())
                 })
         })
         .await;
@@ -1052,23 +1052,23 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         .as_array()
         .expect("notes")
         .iter()
-        .find(|note| note["source"] == format!("widget-chat:{first_id}").as_str())
+        .find(|note| note["source"] == format!("decision-chat:{first_id}").as_str())
         .expect("the conclusion note");
     assert_eq!(
         note["text"],
         format!(
-            "Conclusion for widget {first_id} ({}): The caller contract is the observable one.",
+            "Conclusion for decision {first_id} ({}): The caller contract is the observable one.",
             first["concept"].as_str().expect("a concept")
         )
     );
 
-    send(&app, &client.conn, Command::CloseFlowWidget).await;
+    send(&app, &client.conn, Command::CloseFlowDecision).await;
     let closed = client
         .wait_for("flowConversationStopped", |frame| {
             frame["type"] == "flowConversationStopped"
         })
         .await;
-    assert_eq!(closed["widgetId"], first_id.as_str());
+    assert_eq!(closed["decisionId"], first_id.as_str());
 
     // --- marking the draft ready drives the injected forge
     send(&app, &client.conn, Command::MarkFlowPrReady).await;
@@ -1083,7 +1083,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     let session_file =
         std::fs::read_to_string(directory.join("session.json")).expect("session.json");
     let session: Value = serde_json::from_str(&session_file).expect("session JSON");
-    assert_eq!(session["version"], 1);
+    assert_eq!(session["version"], 2);
     assert_eq!(session["id"], session_id.as_str());
     assert_eq!(session["status"], "stopped");
     assert_eq!(session["pr"]["state"], "live");
@@ -1100,8 +1100,8 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         .filter_map(|note| note["source"].as_str().map(str::to_string))
         .collect();
     assert!(steering_sources.contains(&"developer".to_string()));
-    assert!(steering_sources.contains(&format!("widget:{second_id}")));
-    assert!(steering_sources.contains(&format!("widget-chat:{first_id}")));
+    assert!(steering_sources.contains(&format!("decision:{second_id}")));
+    assert!(steering_sources.contains(&format!("decision-chat:{first_id}")));
 
     let accepted_file: Value = serde_json::from_str(
         &std::fs::read_to_string(directory.join("accepted.json")).expect("accepted.json"),
@@ -1126,34 +1126,37 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     assert!(changed_paths.contains(&"src/app.txt"));
     assert!(changed_paths.contains(&"src/config.json"));
 
-    // The widget registration and the frame that announces it are two writes
+    // The decision registration and the frame that announces it are two writes
     // from two processes: a loaded host lands the durable document after the
     // frame, and a reader that opened it mid-write sees an empty file. Wait for
     // the document the round trip asserted instead of sampling it once.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let widgets_file: Value = loop {
-        let raw = std::fs::read_to_string(directory.join("widgets.json")).unwrap_or_default();
+    let decisions_file: Value = loop {
+        let raw = std::fs::read_to_string(directory.join("decisions.json")).unwrap_or_default();
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
-            if value["widgets"]
+            if value["decisions"]
                 .as_array()
-                .is_some_and(|widgets| widgets.len() == 2)
+                .is_some_and(|decisions| decisions.len() == 2)
             {
                 break value;
             }
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "widgets.json holds the two registered widgets"
+            "decisions.json holds the two registered decisions"
         );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
     assert_eq!(
-        widgets_file["widgets"].as_array().expect("widgets").len(),
+        decisions_file["decisions"]
+            .as_array()
+            .expect("decisions")
+            .len(),
         2
     );
 
     let decisions_file =
-        std::fs::read_to_string(directory.join("decisions.md")).expect("decisions.md");
+        std::fs::read_to_string(directory.join("decision-board.md")).expect("decision-board.md");
     assert!(decisions_file.contains("The caller contract is the observable one."));
 
     let steering_lines: Vec<Value> = std::fs::read_to_string(directory.join("steering.jsonl"))
@@ -1165,7 +1168,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     assert_eq!(steering_lines.len(), 3);
     assert_eq!(
         steering_lines.last().expect("the conclusion")["source"],
-        format!("widget-chat:{first_id}").as_str()
+        format!("decision-chat:{first_id}").as_str()
     );
 
     let verification: Value = serde_json::from_str(
@@ -1210,32 +1213,32 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     send(
         &app,
         &client.conn,
-        Command::AcceptFlowWidget {
+        Command::AcceptFlowDecision {
             id: Some(json!("missing")),
             accepted: Some(json!(true)),
         },
     )
     .await;
     client
-        .wait_for("the stale widget refusal", |frame| {
+        .wait_for("the stale decision refusal", |frame| {
             frame["type"] == "flowError"
-                && frame["message"] == "That Flow widget is no longer current."
+                && frame["message"] == "That Flow decision is no longer current."
         })
         .await;
 
     send(
         &app,
         &client.conn,
-        Command::RefuseFlowWidget {
+        Command::RefuseFlowDecision {
             id: None,
             reason: Some(json!("no id")),
         },
     )
     .await;
     client
-        .wait_for("the missing widget id refusal", |frame| {
+        .wait_for("the missing decision id refusal", |frame| {
             frame["type"] == "flowError"
-                && frame["message"] == "That Flow widget is no longer current."
+                && frame["message"] == "That Flow decision is no longer current."
         })
         .await;
 
@@ -1254,10 +1257,10 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         })
         .await;
 
-    send(&app, &client.conn, Command::CloseFlowWidget).await;
+    send(&app, &client.conn, Command::CloseFlowDecision).await;
     client
         .wait_for("the closed conversation refusal", |frame| {
-            frame["type"] == "flowError" && frame["message"] == "No widget conversation is open."
+            frame["type"] == "flowError" && frame["message"] == "No decision conversation is open."
         })
         .await;
 
@@ -1271,7 +1274,7 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
     .await;
     client
         .wait_for("the missing conversation refusal", |frame| {
-            frame["type"] == "flowError" && frame["message"] == "No widget conversation is open."
+            frame["type"] == "flowError" && frame["message"] == "No decision conversation is open."
         })
         .await;
 
@@ -1336,9 +1339,9 @@ async fn flow_goal_widgets_steering_and_conversation_round_trip() {
         .collect();
     assert_eq!(replay_types[0], "flowSnapshot");
     assert!(replay_types.contains(&"flowFiles"));
-    assert!(replay_types.contains(&"flowWidgets"));
-    assert!(replay_types.contains(&"flowSteering"));
     assert!(replay_types.contains(&"flowDecisions"));
+    assert!(replay_types.contains(&"flowSteering"));
+    assert!(replay_types.contains(&"flowDecisionBoard"));
     assert!(replay_types.contains(&"flowCheckpoints"));
     assert!(replay_types.contains(&"flowVerification"));
     assert!(replay_types.contains(&"flowBlockers"));
@@ -1395,23 +1398,26 @@ async fn a_transient_analyst_failure_is_retried_on_the_settled_change_set() {
         .wait_for("the failed classification", |frame| {
             frame["type"] == "flowError"
                 && frame["message"].as_str().is_some_and(|message| {
-                    message.starts_with("The Flow analyst returned no valid widget list")
+                    message.starts_with("The Flow analyst returned no valid decision list")
                 })
         })
         .await;
     let classified = client
         .wait_for("the retried classification", |frame| {
-            frame["type"] == "flowWidgets"
-                && frame["widgets"].as_array().is_some_and(|widgets| {
-                    widgets.len() >= 2
-                        && widgets[0]["category"] == "contract"
-                        && widgets[1]["category"] == "data"
+            frame["type"] == "flowDecisions"
+                && frame["decisions"].as_array().is_some_and(|decisions| {
+                    decisions.len() >= 2
+                        && decisions[0]["category"] == "contract"
+                        && decisions[1]["category"] == "data"
                 })
         })
         .await;
-    let widgets = classified["widgets"].as_array().expect("widgets").clone();
-    assert_eq!(widgets[0]["category"], "contract");
-    assert_eq!(widgets[1]["category"], "data");
+    let decisions = classified["decisions"]
+        .as_array()
+        .expect("decisions")
+        .clone();
+    assert_eq!(decisions[0]["category"], "contract");
+    assert_eq!(decisions[1]["category"], "data");
 }
 
 /// A push the remote refused leaves the remote branch behind the worktree
@@ -1662,7 +1668,7 @@ async fn the_flow_refusal_frames_reach_a_fresh_page() {
     );
 
     let opened = client
-        .post(format!("http://127.0.0.1:{port}/flows/widget-opens"))
+        .post(format!("http://127.0.0.1:{port}/flows/decision-opens"))
         .header("accept", "application/json")
         .json(&json!({"id": "missing"}))
         .send()
@@ -1674,7 +1680,7 @@ async fn the_flow_refusal_frames_reach_a_fresh_page() {
         json!([{
             "type": "flowError",
             "message": "No Flow session exists.",
-            "command": "openFlowWidget",
+            "command": "openFlowDecision",
         }])
     );
 

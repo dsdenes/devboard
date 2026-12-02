@@ -60,8 +60,8 @@
       {:else if flow.restoring}
         <div class="panel__body flow-goal-onboarding" data-testid="flow-restoring">
           <p style="margin: 0;">
-            This dashboard holds a Flow session that is still being restored. Its goal, decisions,
-            and widgets appear as soon as the restore finishes.
+            This dashboard holds a Flow session that is still being restored. Its goal, decision board,
+            and decisions appear as soon as the restore finishes.
           </p>
         </div>
       {:else}

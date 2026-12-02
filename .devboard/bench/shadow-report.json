@@ -2,7 +2,7 @@
   "windowSeconds": 60,
   "commands": [
     {
-      "command": "acceptFlowWidget",
+      "command": "acceptFlowDecision",
       "kind": "write",
       "comparisons": 2,
       "divergences": []
@@ -62,7 +62,7 @@
       "divergences": []
     },
     {
-      "command": "closeFlowWidget",
+      "command": "closeFlowDecision",
       "kind": "write",
       "comparisons": 2,
       "divergences": []
@@ -260,7 +260,7 @@
       "divergences": []
     },
     {
-      "command": "openFlowWidget",
+      "command": "openFlowDecision",
       "kind": "write",
       "comparisons": 2,
       "divergences": []
@@ -296,7 +296,7 @@
       "divergences": []
     },
     {
-      "command": "refuseFlowWidget",
+      "command": "refuseFlowDecision",
       "kind": "write",
       "comparisons": 2,
       "divergences": []

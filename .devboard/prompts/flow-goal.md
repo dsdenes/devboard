@@ -25,7 +25,7 @@ create, edit, or delete it.
 - Never write the host project's `GOAL.md`, and never write or delete anything under `adrs/`.
 - Never create, edit, or close an issue, epic, pull request, or merge request; never query a
   tracker. Never edit code, tests, configuration, branches, commits, or any worktree.
-- Never write any other file in the session directory: no `decisions.md`, no JSON lines, no
+- Never write any other file in the session directory: no `decision-board.md`, no JSON lines, no
   machine state. The controller owns those.
 - The goal is end-result only. It MUST NOT contain any architectural decision or implementation
   detail: no technology, language, framework, library, dependency, package manager, build or run

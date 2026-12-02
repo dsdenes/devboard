@@ -1,14 +1,14 @@
 {
-  "name": "openFlowWidget",
+  "name": "openFlowDecision",
   "method": "POST",
-  "path": "/flows/widget-opens",
+  "path": "/flows/decision-opens",
   "status": 202,
   "body": {
     "frames": [
       {
         "type": "flowError",
         "message": "No Flow session exists.",
-        "command": "openFlowWidget"
+        "command": "openFlowDecision"
       }
     ]
   }

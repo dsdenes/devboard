@@ -321,7 +321,7 @@ export interface FlowFile {
   omitted?: "binary" | "large" | "unreadable";
 }
 
-export interface FlowWidget {
+export interface FlowDecision {
   id: string;
   category: FlowCategory;
   concept: string;
@@ -384,7 +384,7 @@ export interface FlowConversationMessage {
 }
 
 export interface FlowConversation {
-  widgetId: string;
+  decisionId: string;
   messages: FlowConversationMessage[];
   activity: string[];
   question: RunQuestion | null;
@@ -407,12 +407,12 @@ export interface FlowSnapshot {
   sessionId: string | null;
   status: FlowStatus;
   goal: string;
-  decisions: string;
+  decisionBoard: string;
   worktree: string | null;
   branch: string | null;
   baseRevision: string | null;
   files: FlowFile[];
-  widgets: FlowWidget[];
+  decisions: FlowDecision[];
   steering: FlowSteeringNote[];
   checkpoints: FlowCheckpoint[];
   verification: FlowVerification | null;

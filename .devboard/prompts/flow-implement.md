@@ -17,14 +17,14 @@ report the blocker and end the turn.
 - The current working directory is the session's isolated worktree. Work only inside it: no
   write, deletion, rename, or generated artifact outside that tree.
 - Read `<session-dir>/goal.md` at the start. It is the whole target; every unit of work must
-  serve an observable outcome or criterion it states. Read `<session-dir>/decisions.md` before
+  serve an observable outcome or criterion it states. Read `<session-dir>/decision-board.md` before
   acting: the developer's decisions are binding and override your preferences.
 - Never merge, rebase, cherry-pick, reset, amend, or force anything. Never push. Never create or
   update an issue, epic, pull request, or merge request, and never query a tracker. The server
   owns branch pushes, the draft pull request, and the merge.
 - Never switch branches or touch another worktree, the host checkout, or the harness. Never
   commit, stage, or discard work outside the current worktree.
-- Never edit `goal.md`, `decisions.md`, `widgets.json`, `changes.json`, `accepted.json`, or
+- Never edit `goal.md`, `decision-board.md`, `decisions.json`, `changes.json`, `accepted.json`, or
   `session.json`. Record steering acknowledgements, checkpoints, and verification only through
   the Devboard MCP flow tools named below.
 - Do not stall waiting for approval. Proceed on the goal and the decision board; ask the
@@ -50,14 +50,14 @@ to debate.
 
 - `<session-dir>/steering.jsonl` — append-only JSON lines, each with an `id`, a `timestamp`, a
   `source`, and `text`. A note applies from the moment it appears.
-- `<session-dir>/decisions.md` — the developer's decision board. Read all of it, every time.
+- `<session-dir>/decision-board.md` — the developer's decision board. Read all of it, every time.
 
 Before the first checkpoint, read all existing steering notes and the decision board and apply
 them. Before every checkpoint after the first:
 
 - read the lines of `<session-dir>/steering.jsonl` that appeared since your last read — never
   reprocess a note you already consumed;
-- read all of `<session-dir>/decisions.md`, including sections appended since the last
+- read all of `<session-dir>/decision-board.md`, including sections appended since the last
   checkpoint;
 - apply every direction to the work before committing;
 - call `flow_steering_ack` with `sessionDir` set to `<session-dir>` and `ids` set to the steering

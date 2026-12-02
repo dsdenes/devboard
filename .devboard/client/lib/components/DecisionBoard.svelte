@@ -1,19 +1,19 @@
 <script lang="ts">
   interface Props {
     /** The stored decision board text, empty until the server settles it. */
-    decisions: string;
+    board: string;
     /** A stored Flow session this dashboard is still restoring: the board on
      *  that frame is deliberately empty, so it is not a settled board. */
     restoring: boolean;
   }
 
-  let { decisions, restoring }: Props = $props();
+  let { board, restoring }: Props = $props();
 
   const headerState = $derived.by(() => {
     if (restoring) {
       return { state: "restoring", tone: "accent", label: "Restoring" };
     }
-    if (decisions.trim().length > 0) {
+    if (board.trim().length > 0) {
       return { state: "saved", tone: "success", label: "Saved" };
     }
     return { state: "empty", tone: null, label: "No decisions yet" };
@@ -43,7 +43,7 @@
         </p>
       </div>
     {:else}
-      <pre class="flow-document__text mono" data-testid="flow-decisions" aria-label="Decision board">{decisions}</pre>
+      <pre class="flow-document__text mono" data-testid="flow-decisions" aria-label="Decision board">{board}</pre>
     {/if}
   </div>
 </section>

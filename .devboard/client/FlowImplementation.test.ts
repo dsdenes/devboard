@@ -13,10 +13,10 @@ beforeEach(() => {
   flow.status = "running";
   flow.goal = "";
   flow.goalCreation = null;
-  flow.decisions = "";
+  flow.decisionBoard = "";
   flow.activity = [];
   flow.files = [];
-  flow.widgets = [];
+  flow.decisions = [];
   flow.steering = [];
   flow.checkpoints = [];
   flow.blockers = [];
@@ -35,7 +35,7 @@ afterEach(() => {
 
 function mount(): void {
   render(FlowImplementation, {
-    props: { openWidget: () => {}, openFile: () => {}, openCheckpoint: () => {} },
+    props: { openDecision: () => {}, openFile: () => {}, openCheckpoint: () => {} },
   });
 }
 
@@ -71,17 +71,17 @@ test("the implementation page is a stream beside the tracker and never shows the
   expect(document.querySelector('[data-testid="flow-goal-active"]')).toBeNull();
 });
 
-test("the tracker renders the board, steering, widgets, files, checkpoints, and blockers inline", () => {
-  flow.decisions = "The decision board text.";
+test("the tracker renders the board, steering, decisions, files, checkpoints, and blockers inline", () => {
+  flow.decisionBoard = "The decision board text.";
   flow.steering = [
     { id: "n1", timestamp: "2026-11-01T00:00:00.000Z", source: "developer", text: "Steer left", status: "new" },
   ];
-  flow.widgets = [
+  flow.decisions = [
     {
       id: "w1",
       category: "contract",
-      concept: "One widget concept",
-      summary: "One widget summary",
+      concept: "One decision concept",
+      summary: "One decision summary",
       rationale: "Why it exists",
       files: ["src/a.ts"],
       accepted: false,
@@ -112,8 +112,8 @@ test("the tracker renders the board, steering, widgets, files, checkpoints, and 
   expect(text).toContain("The decision board text.");
   expect(text).toContain("Steer left");
   expect(text).toContain("developer");
-  expect(text).toContain("One widget concept");
-  expect(text).toContain("One widget summary");
+  expect(text).toContain("One decision concept");
+  expect(text).toContain("One decision summary");
   expect(text).toContain("1 files");
   expect(text).toContain("src/a.ts");
   expect(text).toContain("+2/-1");
@@ -132,9 +132,9 @@ test("every inline tracker section shows its empty state", () => {
   expect(text).toContain("No activity yet.");
   expect(text).toContain("No decisions yet");
   expect(text).toContain("No steering notes yet.");
-  expect(text).toContain("No change widgets yet.");
+  expect(text).toContain("No decisions yet.");
   expect(text).toContain("No changed files.");
-  expect(text).toContain("No checkpoints.");
+  expect(text).toContain("No commits.");
   expect(text).toContain("No blockers.");
   expect(text).toContain("No pull request yet.");
 });

@@ -38,7 +38,7 @@ const context = {
     mergeDisabled: false,
     conversation: null,
     conclusionDraft: "",
-    widgets: [],
+    decisions: [],
     files: [],
     checkpoints: [],
     blockers: [],

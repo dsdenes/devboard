@@ -1067,7 +1067,7 @@ async fn flow_implementation_commits_checkpoints() {
     seed_git_repository(scratch.path());
     let directory = scratch.path().join("flow-run");
     std::fs::create_dir_all(&directory).expect("flow directory exists");
-    std::fs::write(directory.join("decisions.md"), "decision one\n").expect("decisions exist");
+    std::fs::write(directory.join("decision-board.md"), "decision one\n").expect("decisions exist");
     std::fs::write(
         directory.join("steering.jsonl"),
         "{\"id\":\"s1\",\"text\":\"prefer smaller units\"}\n",
@@ -1200,7 +1200,7 @@ async fn flow_implementation_reports_blockers_and_blocker_lines() {
 }
 
 #[tokio::test]
-async fn flow_change_writes_the_widget_sections() {
+async fn flow_change_writes_the_decision_sections() {
     let scratch = Scratch::new("flow-change");
     let directory = scratch.path().join("change-run");
     std::fs::create_dir_all(&directory).expect("change directory exists");
@@ -1217,14 +1217,14 @@ async fn flow_change_writes_the_widget_sections() {
     )
     .await;
     assert!(outcome.result.is_ok(), "turn failed: {:?}", outcome.result);
-    let widgets: Value = serde_json::from_str(
-        &std::fs::read_to_string(directory.join("widgets.json")).expect("widgets exist"),
+    let decisions: Value = serde_json::from_str(
+        &std::fs::read_to_string(directory.join("decisions.json")).expect("decisions exist"),
     )
-    .expect("widgets is JSON");
+    .expect("decisions is JSON");
     assert_eq!(
-        widgets,
+        decisions,
         json!({
-            "widgets": [
+            "decisions": [
                 {
                     "category": "contract",
                     "concept": "Application contract",
@@ -1242,25 +1242,25 @@ async fn flow_change_writes_the_widget_sections() {
             ],
         })
     );
-    assert_eq!(outcome.log.lines().last(), Some("flow-widgets 2"));
+    assert_eq!(outcome.log.lines().last(), Some("flow-decisions 2"));
 }
 
 #[tokio::test]
-async fn flow_widget_asks_and_the_conversation_stays_read_only() {
-    let scratch = Scratch::new("flow-widget");
+async fn flow_decision_asks_and_the_conversation_stays_read_only() {
+    let scratch = Scratch::new("flow-decision");
     let (connection, mut events, log) = connect(
         &scratch,
-        &["--flow-widget".to_string()],
+        &["--flow-decision".to_string()],
         PermissionPolicy::Deny,
     )
     .await;
     tokio::time::timeout(
         Duration::from_secs(30),
-        connection.run("/flow-widget widget-1 revision-two"),
+        connection.run("/flow-decision decision-1 revision-two"),
     )
     .await
-    .expect("the widget turn settles")
-    .expect("the widget turn succeeds");
+    .expect("the decision turn settles")
+    .expect("the decision turn succeeds");
     tokio::time::timeout(
         Duration::from_secs(30),
         connection.prompt("Why is this read-only?"),
@@ -1274,16 +1274,16 @@ async fn flow_widget_asks_and_the_conversation_stays_read_only() {
     assert_eq!(
         activity_texts(&seen),
         vec![
-            "Reviewing the widget and its diff".to_string(),
+            "Reviewing the decision and its diff".to_string(),
             "Answer received: ".to_string(),
-            "The widget conversation is read-only".to_string(),
+            "The decision conversation is read-only".to_string(),
             "Developer: Why is this read-only?".to_string(),
         ]
     );
     let log = std::fs::read_to_string(log).unwrap_or_default();
     assert!(log.lines().any(|line| line
         == format!(
-            "flow-widget widget-1 revision-two cwd={}",
+            "flow-decision decision-1 revision-two cwd={}",
             scratch.path().display()
         )));
 }

@@ -149,10 +149,10 @@ const RESPONSE_TYPES: Record<string, string[]> = {
   markFlowPrReady: ["flowSnapshot", "flowError"],
   mergeFlowPr: ["flowSnapshot", "flowError"],
   sendFlowSteering: ["flowSnapshot", "flowError"],
-  acceptFlowWidget: ["flowSnapshot", "flowError"],
-  refuseFlowWidget: ["flowSnapshot", "flowError"],
-  openFlowWidget: ["flowSnapshot", "flowError"],
-  closeFlowWidget: ["flowSnapshot", "flowError"],
+  acceptFlowDecision: ["flowSnapshot", "flowError"],
+  refuseFlowDecision: ["flowSnapshot", "flowError"],
+  openFlowDecision: ["flowSnapshot", "flowError"],
+  closeFlowDecision: ["flowSnapshot", "flowError"],
   sendFlowConversation: ["flowConversationStarted", "flowSnapshot", "flowError"],
   sendFlowConclusion: ["flowSnapshot", "flowError"],
   dismissFlowBlocker: ["flowSnapshot", "flowError"],
@@ -281,7 +281,7 @@ function frameValue(frame: Record<string, unknown>, key: string): unknown {
       const value = (agent as Record<string, unknown>).id;
       if (value !== undefined) return value;
     }
-    if (frame.widgetId !== undefined) return frame.widgetId;
+    if (frame.decisionId !== undefined) return frame.decisionId;
     return frame.id;
   }
   if (key === "path") {

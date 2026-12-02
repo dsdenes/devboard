@@ -1,4 +1,4 @@
-//! Git's diff and status text, decoded for the Flow change widgets.
+//! Git's diff and status text, decoded for the Flow decisions.
 //!
 //! One module owns this decoding: the tracked diff chunks, the untracked-file
 //! diffs the watcher builds itself, and the porcelain status records. It reads

@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 const MESSAGE = "The catalog query owns the filter state";
-const WIDGET = "widget-1";
+const DECISION = "decision-1";
 
 /** The latch `FlowMode` builds for one conversation `Send`. */
 function conversationLatch(flow: InstanceType<typeof FlowStore>) {
@@ -31,7 +31,7 @@ function conversationLatch(flow: InstanceType<typeof FlowStore>) {
 /** A store holding one open conversation the operator typed into. */
 function conversing(): InstanceType<typeof FlowStore> {
   const flow = new FlowStore();
-  flow.handleEvent({ type: "flowConversationStarted", widgetId: WIDGET });
+  flow.handleEvent({ type: "flowConversationStarted", decisionId: DECISION });
   flow.conversationDraft = MESSAGE;
   return flow;
 }
@@ -43,12 +43,12 @@ function snapshot(messages: Array<Record<string, unknown>>): Record<string, unkn
     status: "running",
     sessionId: "issue-2099",
     goal: "The stored session",
-    decisions: "",
+    decisionBoard: "",
     worktree: null,
     branch: null,
     baseRevision: null,
     files: [],
-    widgets: [],
+    decisions: [],
     steering: [],
     checkpoints: [],
     verification: null,
@@ -59,7 +59,7 @@ function snapshot(messages: Array<Record<string, unknown>>): Record<string, unkn
     question: null,
     goalCreation: null,
     conversation: {
-      widgetId: WIDGET,
+      decisionId: DECISION,
       messages,
       activity: [],
       question: null,
@@ -96,7 +96,7 @@ test("the server's refusal of sendFlowConversation keeps the draft without the c
 
   connection.receiveFrame({
     type: "flowError",
-    message: "No widget conversation is open.",
+    message: "No decision conversation is open.",
     command: "sendFlowConversation",
   });
   latch.settle();

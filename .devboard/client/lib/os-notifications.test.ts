@@ -159,7 +159,7 @@ function flowSource(overrides: Partial<FlowQuestionSource> = {}): FlowQuestionSo
     question: null,
     goalCreation: null,
     conversation: null,
-    widgets: [],
+    decisions: [],
     ...overrides,
   };
 }
@@ -441,7 +441,7 @@ test("Flow goal creation raises one notification", () => {
   expect(channel.shown[0]?.title).toContain("Flow goal creation");
 });
 
-test("a Flow conversation raises one notification naming the widget", () => {
+test("a Flow conversation raises one notification naming the decision", () => {
   const channel = granted(new FakeChannel());
   const controller = new OsNotificationController(channel);
   controller.observe(
@@ -449,8 +449,8 @@ test("a Flow conversation raises one notification naming the widget", () => {
       sources({
         flow: flowSource({
           sessionId: "s2",
-          conversation: { widgetId: "w1", question: question(11, "Rename the entity?") },
-          widgets: [{ id: "w1", concept: "Entity naming" }],
+          conversation: { decisionId: "w1", question: question(11, "Rename the entity?") },
+          decisions: [{ id: "w1", concept: "Entity naming" }],
         }),
       }),
     ),
@@ -700,8 +700,8 @@ test("a conversation question is pending on a stopped or idle Flow session", () 
         flow: flowSource({
           sessionId: "s2",
           status,
-          conversation: { widgetId: "w1", question: question(11, "Rename the entity?") },
-          widgets: [{ id: "w1", concept: "Entity naming" }],
+          conversation: { decisionId: "w1", question: question(11, "Rename the entity?") },
+          decisions: [{ id: "w1", concept: "Entity naming" }],
         }),
       }),
     );
@@ -720,8 +720,8 @@ test("a conversation question on a stopped Flow session raises one notification"
         flow: flowSource({
           sessionId: "s2",
           status: "stopped",
-          conversation: { widgetId: "w1", question: question(11, "Rename the entity?") },
-          widgets: [{ id: "w1", concept: "Entity naming" }],
+          conversation: { decisionId: "w1", question: question(11, "Rename the entity?") },
+          decisions: [{ id: "w1", concept: "Entity naming" }],
         }),
       }),
     ),

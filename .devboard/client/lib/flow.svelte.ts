@@ -13,7 +13,7 @@ import type {
   FlowStatus,
   FlowSteeringNote,
   FlowVerification,
-  FlowWidget,
+  FlowDecision,
   RunQuestion,
 } from "./types";
 
@@ -113,12 +113,12 @@ export class FlowStore {
   sessionId = $state<string | null>(null);
   status = $state<FlowStatus>("none");
   goal = $state("");
-  decisions = $state("");
+  decisionBoard = $state("");
   worktree = $state<string | null>(null);
   branch = $state<string | null>(null);
   baseRevision = $state<string | null>(null);
   files = $state<FlowFile[]>([]);
-  widgets = $state<FlowWidget[]>([]);
+  decisions = $state<FlowDecision[]>([]);
   steering = $state<FlowSteeringNote[]>([]);
   checkpoints = $state<FlowCheckpoint[]>([]);
   verification = $state<FlowVerification | null>(null);
@@ -169,7 +169,7 @@ export class FlowStore {
 
   /** The conclusion this dashboard sent and the server has not confirmed yet,
    *  with the board text it was dispatched against. The draft survives until a
-   *  `flowDecisions` frame appends that text to that board, so a refused send
+   *  `flowDecisionBoard` frame appends that text to that board, so a refused send
    *  never discards the operator's words and a confirmation never leaves them
    *  to be appended a second time. */
   pendingConclusion: { text: string; board: string } | null = null;
@@ -219,7 +219,7 @@ export class FlowStore {
   get conversationStale(): boolean {
     return (
       this.conversation !== null &&
-      !this.widgets.some((widget) => widget.id === this.conversation?.widgetId)
+      !this.decisions.some((decision) => decision.id === this.conversation?.decisionId)
     );
   }
 
@@ -236,8 +236,8 @@ export class FlowStore {
     return this.activity.length;
   }
 
-  widget(id: string): FlowWidget | null {
-    return this.widgets.find((widget) => widget.id === id) ?? null;
+  decision(id: string): FlowDecision | null {
+    return this.decisions.find((decision) => decision.id === id) ?? null;
   }
 
   file(path: string): FlowFile | null {
@@ -248,8 +248,8 @@ export class FlowStore {
     return this.checkpoints.find((checkpoint) => checkpoint.id === id) ?? null;
   }
 
-  detailFiles(widget: FlowWidget): FlowFile[] {
-    return widget.files
+  detailFiles(decision: FlowDecision): FlowFile[] {
+    return decision.files
       .map((path) => this.file(path))
       .filter((file): file is FlowFile => file !== null);
   }
@@ -260,13 +260,13 @@ export class FlowStore {
     this.sessionId = message.sessionId;
     this.status = message.status;
     this.goal = message.goal;
-    this.decisions = message.decisions;
-    this.#settleConclusion(message.decisions);
+    this.decisionBoard = message.decisionBoard;
+    this.#settleConclusion(message.decisionBoard);
     this.worktree = message.worktree;
     this.branch = message.branch;
     this.baseRevision = message.baseRevision;
     this.files = message.files;
-    this.widgets = message.widgets;
+    this.decisions = message.decisions;
     this.steering = message.steering;
     this.#settleSteering();
     this.checkpoints = message.checkpoints;
@@ -351,12 +351,12 @@ export class FlowStore {
     connection.send({ type: "stopFlowImplementation" });
   }
 
-  toggleWidget(widget: FlowWidget): void {
-    connection.send({ type: "acceptFlowWidget", id: widget.id, accepted: !widget.accepted });
+  toggleDecision(decision: FlowDecision): void {
+    connection.send({ type: "acceptFlowDecision", id: decision.id, accepted: !decision.accepted });
   }
 
-  startRefuse(widget: FlowWidget): void {
-    this.refusingId = widget.id;
+  startRefuse(decision: FlowDecision): void {
+    this.refusingId = decision.id;
     this.refuseReason = "";
   }
 
@@ -365,14 +365,14 @@ export class FlowStore {
     this.refuseReason = "";
   }
 
-  confirmRefuse(widget: FlowWidget): void {
-    connection.send({ type: "refuseFlowWidget", id: widget.id, reason: this.refuseReason });
+  confirmRefuse(decision: FlowDecision): void {
+    connection.send({ type: "refuseFlowDecision", id: decision.id, reason: this.refuseReason });
     this.refusingId = null;
     this.refuseReason = "";
   }
 
-  discuss(widget: FlowWidget): void {
-    connection.send({ type: "openFlowWidget", id: widget.id });
+  discuss(decision: FlowDecision): void {
+    connection.send({ type: "openFlowDecision", id: decision.id });
   }
 
   sendSteering(): void {
@@ -476,12 +476,12 @@ export class FlowStore {
   }
 
   /** Dispatches the conclusion; false when nothing left the page. The draft and
-   *  its board survive until the `flowDecisions` frame that appends it, exactly
+   *  its board survive until the `flowDecisionBoard` frame that appends it, exactly
    *  as `sendSteering` keeps its note until the confirming steering frame. */
   sendConclusion(): boolean {
     const text = this.conclusionDraft;
     if (text.trim().length === 0) return false;
-    this.pendingConclusion = { text, board: this.decisions };
+    this.pendingConclusion = { text, board: this.decisionBoard };
     if (!connection.send({ type: "sendFlowConclusion", text })) {
       this.pendingConclusion = null;
       return false;
@@ -490,7 +490,7 @@ export class FlowStore {
   }
 
   closeConversation(): void {
-    connection.send({ type: "closeFlowWidget" });
+    connection.send({ type: "closeFlowDecision" });
   }
 
   retryPr(): void {
@@ -604,8 +604,8 @@ export class FlowStore {
       this.files = message.files as FlowFile[];
       return;
     }
-    if (type === "flowWidgets" && Array.isArray(message.widgets)) {
-      this.widgets = message.widgets as FlowWidget[];
+    if (type === "flowDecisions" && Array.isArray(message.decisions)) {
+      this.decisions = message.decisions as FlowDecision[];
       return;
     }
     if (type === "flowSteering" && Array.isArray(message.notes)) {
@@ -613,8 +613,8 @@ export class FlowStore {
       this.#settleSteering();
       return;
     }
-    if (type === "flowDecisions" && typeof message.text === "string") {
-      this.decisions = message.text;
+    if (type === "flowDecisionBoard" && typeof message.text === "string") {
+      this.decisionBoard = message.text;
       this.#settleConclusion(message.text);
       return;
     }
@@ -634,10 +634,10 @@ export class FlowStore {
       this.pr = (message.pr ?? null) as FlowPr | null;
       return;
     }
-    if (type === "flowConversationStarted" && typeof message.widgetId === "string") {
+    if (type === "flowConversationStarted" && typeof message.decisionId === "string") {
       this.conversationStartedAt = new Date().toISOString();
       this.conversation = {
-        widgetId: message.widgetId,
+        decisionId: message.decisionId,
         messages: [],
         activity: [],
         question: null,
@@ -652,7 +652,7 @@ export class FlowStore {
     if (
       type === "flowConversationStopped" &&
       this.conversation !== null &&
-      message.widgetId === this.conversation.widgetId
+      message.decisionId === this.conversation.decisionId
     ) {
       this.conversation = null;
       this.conversationStartedAt = null;

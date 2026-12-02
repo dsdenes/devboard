@@ -1,0 +1,15 @@
+{
+  "name": "closeFlowDecision",
+  "method": "DELETE",
+  "path": "/flows/decision-opens",
+  "status": 200,
+  "body": {
+    "frames": [
+      {
+        "type": "flowError",
+        "message": "No decision conversation is open.",
+        "command": "closeFlowDecision"
+      }
+    ]
+  }
+}

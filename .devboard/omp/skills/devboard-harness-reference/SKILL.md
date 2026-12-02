@@ -109,9 +109,9 @@ The width survives a reload.
   count that opens the prepared-skills table, the pending ADR records (title, status, next marker,
   file), and the lifecycle lanes. The entry never nests a per-skill menu, and the ADR records
   group is absent while no record is pending.
-- **Flow** lists the workspace surfaces — overview, decision board, steering, and history — the
-  session and PR state, widgets, changed files, checkpoints, and blockers. Blockers open the
-  overview at the blocker they name.
+- **Flow** lists the workspace surfaces — Implementation, the Decision board followed by its
+  decision entries, Flow goal, and History — and the session and PR state. Selecting a decision
+  opens it beside its diff; it never navigates to the changed-files list.
 - **Devboard** carries the **Background agents** group — Auto Scout, Watchdog, Design System,
   MCP optimizer, and Release Train — then exactly five `data-testid="devboard-tab"` entries: `MCP
   tools` (`data-command="devboard.tab.tools"`), `OMP commands`
@@ -138,7 +138,7 @@ takes the full page height; while a goal interview is running the panel collapse
 The `flow-goal-active` interview block follows it only while the interview holds a pending
 question, so an answered interview leaves no empty panel behind. The implementation activity
 moves to the pinned activity bar, so the overview keeps the read-only goal, the pending
-implementation question, widgets, files, blockers, and verification.
+implementation question, decisions, files, blockers, and verification.
 
 ### Delivery mode
 
@@ -186,7 +186,7 @@ a per-repository switch with two options: `Merge to main` (the default) and `Ope
 ### Workspace page
 
 Each mode shows exactly one page at a time and renders no tab strip. Opening an ADR, a Flow
-widget, changed file, or checkpoint, or a Discover skill replaces the visible page; the previous
+decision, changed file, or checkpoint, or a Discover skill replaces the visible page; the previous
 selection is reachable again from the sidebar or the palette. Close controls inside a page return
 to an empty page; no document page carries unsaved state, so closing one never asks to discard
 anything.
@@ -437,7 +437,7 @@ the page. The left mode rail and the footer status bar are unchanged.
 ### Split panes
 
 PaneForge groups provide the sidebar/workspace split and the workspace/detail split used by Flow
-widgets and diffs and by the Discover skill detail. Separators are focusable, carry
+decisions and diffs and by the Discover skill detail. Separators are focusable, carry
 `role="separator"` with `aria-orientation`, `aria-valuemin`, `aria-valuemax`, and `aria-valuenow`,
 resize by drag and arrow keys, reset to their defaults on double-click, keep both panes at least
 160 CSS px wide, persist their sizes, and never cover the status bar.
@@ -451,7 +451,7 @@ previously focused element. Every actionable control carries a stable `data-comm
 palette exposes the same command ids; disabled commands show the same reason as their control.
 Commands that need text focus the relevant input rather than inventing a value.
 
-The palette covers navigation, opening every record, lane, widget, file, checkpoint, term, and
+The palette covers navigation, opening every record, lane, decision, file, checkpoint, term, and
 skill, lifecycle start/pause/resume/stop, Goal commands, Flow goal and decision editing, Flow
 start/stop and PR actions, Discover start/stop and skill editing, the theme toggle, reset layout,
 reload when stale, and the `Report UI issue`, `Remove element`, and `Redesign element` actions
@@ -503,15 +503,15 @@ anywhere. Agent prompt sections never carry it: they are read-only in every host
 
 Every instruction document is displayed as the exact bytes on disk, never as an editor. The
 Goal document renders `GOAL.md` in `data-testid="goal-text"`; the Flow goal renders the session
-goal in `data-testid="flow-goal-text"`; the Flow decision board renders `decisions.md` in
+goal in `data-testid="flow-goal-text"`; the Flow decision board renders `decision-board.md` in
 `data-testid="flow-decisions"`; and a Discover skill renders its live `SKILL.md`, or the
 generated baseline while that file is missing, in `data-testid="discover-skill-text"`. Each is a
 scrollable monospace `<pre>` region with an accessible label. None contains a `textarea`, an
-`input`, a `[contenteditable]` node, or an editor widget, and none exposes a Save, discard, or
+`input`, a `[contenteditable]` node, or an editor decision, and none exposes a Save, discard, or
 restore control, a dirty marker, or Ctrl/Cmd+S.
 
 Documents change only through agents: `create-goal` and `revise-goal` run the goal agents,
-`create-flow-goal` runs the Flow goal interview, the server appends a Flow widget conclusion to
+`create-flow-goal` runs the Flow goal interview, the server appends a Flow decision conclusion to
 the decision board, and the Discover agents publish their skills. The Goal document page fills
 the workspace with the read-only text, and its footer keeps the Revise goal action without any
 guidance field. Flow diffs remain rendered by `diff2html`; the client never parses unified diff
@@ -1403,8 +1403,8 @@ palette lists `view.mode.devboard` with `Alt+5`, and `devboard.tab.tools` opens 
 page. Goal Mode is the goal, ADR, epic,
 lifecycle, and skills interface described above. Flow Mode is one implementation session that the
 developer steers while it works: the developer interviews for a goal, starts an implementation
-agent in an isolated worktree, reviews the changes as color-coded widgets, discusses a widget with
-a read-only agent, and writes steering notes the agent consumes between commits; the decision
+agent in an isolated worktree, reviews the changes as color-coded decisions, discusses a decision
+with a read-only agent, and writes steering notes the agent consumes between checkpoints; the decision
 board is a read-only view of the sections the server and the implementation append.
 
 ### One mode at a time
@@ -1414,7 +1414,7 @@ creating its goal, starting its implementation — is refused with one `error` w
 work is live; starting a Goal Mode run, lifecycle, goal creation or revision, or skills
 preparation is refused with one `error` while any Flow work is live. Merging a Flow pull request
 is likewise refused while Goal Mode work is live. Flow work means a goal interview, an
-implementation turn, a change analysis, a widget conversation, or pull-request work. View
+implementation turn, a change analysis, a decision conversation, or pull-request work. View
 switching and read-only commands stay available in both cases. Goal Mode's implementation reset is
 refused while a Flow session exists whose worktree or pull request is not merged.
 
@@ -1423,28 +1423,28 @@ refused while a Flow session exists whose worktree or pull request is not merged
 Flow Mode uses REST at `/flows`. The page polls the workspace and posts its actions:
 `POST /flows/goals`, `DELETE /flows/goals`, `POST /flows/implementations`,
 `DELETE /flows/implementations`, `POST /flows/pull-request-retries`, `PATCH /flows/pull-requests`,
-`POST /flows/pull-request-merges`, `POST /flows/steering`, `PATCH /flows/widgets/{id}`,
-`POST /flows/widget-refusals`, `POST /flows/widget-opens`, `DELETE /flows/widget-opens`,
+`POST /flows/pull-request-merges`, `POST /flows/steering`, `PATCH /flows/decisions/{id}`,
+`POST /flows/decision-refusals`, `POST /flows/decision-opens`, `DELETE /flows/decision-opens`,
 `POST /flows/conversations/messages`, `POST /flows/conclusions`, `DELETE /flows/blockers/{id}`, and
 `POST /flows/answers` (with `target` naming the goal, implementation, or conversation question).
-`PATCH /flows/widgets/{id}` requires an `accepted` boolean in the body and refuses its absence or
+`PATCH /flows/decisions/{id}` requires an `accepted` boolean in the body and refuses its absence or
 any other JSON type with a 400.
 The workspace representation carries `flowSnapshot`, `flowGoalStarted`, `flowGoalStopped`,
 `flowImplementationStarted`, `flowStopped`, `flowActivity`, `flowQuestion`, `flowFiles`,
-`flowWidgets`, `flowSteering`, `flowDecisions`, `flowCheckpoints`, `flowVerification`,
+`flowDecisions`, `flowSteering`, `flowDecisions`, `flowCheckpoints`, `flowVerification`,
 `flowBlockers`, `flowPr`, `flowNotice`, `flowError`, `flowConversationStarted`,
 `flowConversationActivity`, `flowConversationQuestion`, `flowConversationMessage`, and
 `flowConversationStopped`. A page load with a Flow session receives one `flowSnapshot` holding the
-whole state, so a reload never loses a widget, checkpoint, verification result, blocker, steering
+whole state, so a reload never loses a decision, checkpoint, verification result, blocker, steering
 note, decision board, or pull-request state. While a stored session is still being restored, the
 same read answers one `flowSnapshot` whose `status` is `restoring` instead of the empty
 representation, so a restore in progress is never reported as no Flow work; a server that holds no
 Flow session answers an empty representation and the view starts empty.
 
 Flow's four agent commands are `/flow-goal <session-dir>`, `/flow-implement <session-dir>`,
-`/flow-change <session-dir>`, and `/flow-widget <session-dir> <widget-id>`. The server spawns each
+`/flow-change <session-dir>`, and `/flow-decision <session-dir> <decision-id>`. The server spawns each
 as its own ACP peer; the goal interview runs in the repository root, the implementation runs with
-the isolated worktree as its working directory, and the change analyst and widget conversation are
+the isolated worktree as its working directory, and the change analyst and decision conversation are
 read-only.
 
 ### Goal and implementation
@@ -1475,8 +1475,8 @@ its commits, reconciles the recorded checkpoints, follows the diff, and runs the
 whenever the diff changes. A recorded checkpoint is authoritative for its commit: when the watcher
 projected that commit before the record arrived, the next pass replaces the projected summary,
 file count, verdict, and check with the recorded values. The developer watches activity, answers
-implementation questions, accepts or refuses widgets, and writes steering notes and decisions
-while it works. A refused widget becomes a steering note telling the agent to abandon that change
+implementation questions, accepts or refuses decisions, and writes steering notes and decisions
+while it works. A refused decision becomes a steering note telling the agent to abandon that change
 and implement another solution.
 
 ### Session state
@@ -1490,30 +1490,30 @@ never committed and never written into the host.
 |File|Contents|
 |---|---|
 |`goal.md`|The goal text `/flow-goal` wrote.|
-|`decisions.md`|The decision board: appended timestamped sections.|
+|`decision-board.md`|The decision board: appended timestamped sections.|
 |`steering.jsonl`|Append-only developer steering notes.|
 |`steering-ack.jsonl`|The ids of steering notes the implementation acknowledged through `flow_steering_ack`.|
 |`checkpoints.jsonl`|One JSON line per commit recorded through `flow_checkpoint_record`: id, time, summary, files, sha, verification, command, output. The command and output are the local check the agent recorded immediately before the checkpoint.|
 |`verification.json`|Latest result recorded through `flow_verification_record`: command, status, timestamp, output.|
 |`changes.json`|The current changed files with status, insertion and deletion counts, and diffs.|
-|`accepted.json`|The widget signatures the developer accepted.|
+|`accepted.json`|The decision signatures the developer accepted.|
 |`blockers.jsonl`|One JSON line per distinct `DEVBOARD-BLOCKED:` marker text an implementation printed.|
-|`session.json`|Machine state: ids, status, worktree, branch, base, widgets, checkpoints, PR. A checkpoint also carries the forge's `commitUrl` and `checksUrl` once the branch is pushed, and `ciUrl` when the forge reports a CI run for that commit; with no reported run the checks page is the verification link.|
-|`request.json`|Analyst input: goal, decisions, changed files and diffs, previous widgets.|
-|`widgets.json`|The complete widget list the change analyst registered through `flow_widgets_register`.|
+|`session.json`|Machine state: ids, status, worktree, branch, base, decision board, decisions, checkpoints, PR. A checkpoint also carries the forge's `commitUrl` and `checksUrl` once the branch is pushed, and `ciUrl` when the forge reports a CI run for that commit; with no reported run the checks page is the verification link.|
+|`request.json`|Analyst input: goal, decision board, changed files and diffs, previous decisions.|
+|`decisions.json`|The complete decision list the change analyst registered through `flow_decisions_register`.|
 
-`goal.md`, `decisions.md`, `verification.json`, and `checkpoints.jsonl` are re-read on restore,
+`goal.md`, `decision-board.md`, `verification.json`, and `checkpoints.jsonl` are re-read on restore,
 so text a developer or agent changed while the server was down is the text the replacement uses.
-`session.json` is the source of truth for status, worktree, branch, widgets, accepted signatures,
-changed files, blockers, and the pull request.
+`session.json` is the source of truth for status, worktree, branch, the decision board, decisions,
+accepted signatures, changed files, blockers, and the pull request.
 
-### Change widgets
+### Decisions
 
-The change analyst groups every changed file into one or more widgets and registers the complete
-list through the Devboard MCP `flow_widgets_register` tool, which writes `widgets.json`. The prompt
+The change analyst groups every changed file into one or more decisions and registers the complete
+list through the Devboard MCP `flow_decisions_register` tool, which writes `decisions.json`. The prompt
 describes the complete classification and the tool returns the recorded path and count; no answer
-file is requested or parsed. Each widget has a fixed category, a concept, a summary, a rationale,
-and the files it covers. The seven categories are:
+file is requested or parsed. Each decision has a fixed category, a concept, a one-sentence summary naming the decision, a
+longer rationale, and the files it covers. The seven categories are:
 
 - `contract` — an interface another part of the system or an external caller depends on.
 - `entity` — the identity, lifecycle, or ownership of a domain object.
@@ -1527,17 +1527,17 @@ and the files it covers. The seven categories are:
 Every category has its own color token, each with a light and a dark variant:
 `--flow-contract` and `--flow-contract-surface` through
 `--flow-structure` and `--flow-structure-surface`, defined for the day theme in `:root` and
-overridden in the dark theme. A widget carries `data-category="<category>"` and always renders its
+overridden in the dark theme. A decision carries `data-category="<category>"` and always renders its
 category label as text, so the color is never the only signal.
 
-A widget's id is a signature: the first 16 hex characters of a SHA-256 over its category, its
+A decision's id is a signature: the first 16 hex characters of a SHA-256 over its category, its
 sorted file paths, and those files' normalized diffs. The concept, summary, and rationale are
 display metadata and never part of it. Acceptance is keyed by that signature and persisted in
 `accepted.json`; a re-analysis that finds the same category, files, and diff keeps the same
 signature and therefore stays accepted, while any edit to those files yields a new signature and
-an unaccepted widget. A widget whose files leave the diff disappears, and its stale signature is
+an unaccepted decision. A decision whose files leave the diff disappears, and its stale signature is
 dropped from `accepted.json`. Every file left unnamed by the analyst is still shown, as a
-`structure` widget, so no changed file is ever hidden.
+`structure` decision, so no changed file is ever hidden.
 
 ### Steering and the decision board
 
@@ -1546,16 +1546,16 @@ never rewritten. Notes carry `new` until the implementation calls the Devboard M
 `flow_steering_ack` tool with the consumed ids, after which the server reports them `read`. The
 implementation reads only the lines it has not consumed, acknowledges the ids it acted on, and
 applies every direction before its next checkpoint; the tool appends each id once and returns the
-ids it wrote and skipped. Refusing a widget records the refusal as a steering note, and concluding
-a widget conversation appends its conclusion to the decision board and adds one steering note.
+ids it wrote and skipped. Refusing a decision records the refusal as a steering note, and concluding
+a decision conversation appends its conclusion to the decision board and adds one steering note.
 
 A merged session accepts no steering note: its tick returns before any acknowledgement, so
 `sendFlowSteering` answers a `flowError` naming the session and appends nothing. A `stopped`
 session still accepts a note, because a restarted implementation reads it at its next checkpoint;
 the panel and the `flow.steering.send` command disable the send only while `status` is `merged`.
 
-The decision board is `<session-dir>/decisions.md`, rendered read-only in the UI. Sections the
-server appends — a widget conclusion, for example — are timestamped and source-named, and only
+The decision board is `<session-dir>/decision-board.md`, rendered read-only in the UI. Sections the
+server appends — a decision conclusion, for example — are timestamped and source-named, and only
 ever append: they never edit, reflow, or remove an earlier section. An appended section is a
 record, not a vote, and the implementation must not rewrite the board.
 
@@ -1596,15 +1596,15 @@ the session directory and re-emits its complete state. A session that was runnin
 `stopped`, its pending question is cleared, and the server sends one `flowNotice` saying the Flow
 implementation stopped and that starting it again resumes it. The durable child ledger includes
 Flow's own peers: a live implementation (recorded with its worktree as the working directory), goal
-interview, change analyst, and widget conversation are written to the state file, so the
+interview, change analyst, and decision conversation are written to the state file, so the
 replacement proves and ends each one before anything can start another implementation in the same
 worktree. It never re-spawns a Flow agent on its own: no goal interview, implementation turn,
-change analysis, or widget conversation resumes automatically. Selecting `Start implementation`
+change analysis, or decision conversation resumes automatically. Selecting `Start implementation`
 re-spawns `/flow-implement` with the same session
-directory, and the agent reads the persisted goal, decisions, steering acks, checkpoints, and
-verification before continuing. A session that was idle stays idle. The replacement recomputes the
-diff and widgets from the worktree without spawning an analyst, so a restart can never lose review
-state or overwrite a newer widget list.
+directory, and the agent reads the persisted goal, decision board, decisions, steering acks, checkpoints,
+and verification before continuing. A session that was idle stays idle. The replacement recomputes the
+diff and decisions from the worktree without spawning an analyst, so a restart can never lose review
+state or overwrite a newer decision list.
 
 ### What Flow never does
 
@@ -1899,7 +1899,7 @@ stay in the sheet and the state payload but render no header badge. Below the ma
 one bounded two-column spine:
 `Platform`, `Delivery`, `Stack`, `External boundaries`, and `Shared kernels` in the facts column,
 and Commands, Testing, Quality gates, and Bounded contexts in the main column on the right. Every
-section is one panel widget carrying `data-testid="discover-card"` and `data-field`, with the same
+section is one panel decision carrying `data-testid="discover-card"` and `data-field`, with the same
 header, body, and chip, fact, or table content. Below 1240px viewport
 the columns collapse into one in reading order.
 Tables grow with the page; neither a panel nor a card shrinks below its rows, and none scrolls
@@ -1940,25 +1940,25 @@ second level while its table holds none. Every listed level states an exact test
 table (`data-testid="discover-quality-gates"`): each row names a required CI gate, and the gates
 are not repeated among the Delivery facts. Runtime, deployment, CI, and branching use compact
 `dt`/`dd` facts whose list values are comma-separated.
-Every section of the data sheet is one panel widget with the same header, body, and chip, fact,
+Every section of the data sheet is one panel decision with the same header, body, and chip, fact,
 or table content. The facts column holds `Platform`, `Delivery` (deployment, CI, and branching
 facts), `Stack`, `External boundaries`, and `Shared kernels`; the main column holds `Commands`,
 `Testing`, `Quality gates`, and `Bounded contexts`.
 `Bounded contexts` shows context rows with the name, responsibility, and entry points, then the
 dependency direction as a fact. No dependency graph is drawn.
 `External boundaries` (`data-field="external-boundaries"`) and `Shared kernels`
-(`data-field="shared-kernels"`) are compact chip widgets: one chip per external system
+(`data-field="shared-kernels"`) are compact chip decisions: one chip per external system
 (`data-testid="discover-external-boundaries"`) and one per kernel.
 An external boundary leaf recorded `unknown` states its reason there, a missing leaf says no
 external boundary was recorded, and the observed empty list renders `None detected.` as the
-widget's only line. The repository path of a bounded context is not rendered.
+decision's only line. The repository path of a bounded context is not rendered.
 External boundaries name only external systems — a remote API or service, a message broker, a
 database, or an identity provider the host integrates with across its own process and artifact.
 Language and runtime built-ins describe internal architecture, so `node:child_process`,
 `node:worker_threads`, and other concurrency primitives are never boundaries; a host that integrates
-with no external system shows `None detected.` in that widget instead of an invented entry or
+with no external system shows `None detected.` in that decision instead of an invented entry or
 `unknown`.
-`Stack` is a chip widget in the facts column; a chip whose package is installed
+`Stack` is a chip decision in the facts column; a chip whose package is installed
 under `node_modules/` becomes a link to the repository its manifest declares, and every other chip
 stays plain text. Stack chips and the Platform `languages` and `runtimes` facts name the
 technology without a version number, so a recorded `PostgreSQL 15` renders as `PostgreSQL` and a
@@ -4080,7 +4080,7 @@ from those headers and parses only the matching file, so one read does not cost 
   label list. It ensures each label before filing and returns the created number, URL, title, and
   labels. `issue_comment` appends one Markdown comment to an existing issue and returns the
   number that received it. Both use the shared forge client and its credential and timeout rules.
-- `flow_widgets_register` replaces one Flow session's `widgets.json` with the supplied widget list
+- `flow_decisions_register` replaces one Flow session's `decisions.json` with the supplied decision list
   and returns the recorded path and count. `flow_steering_ack` appends the consumed steering ids
   once each to `steering-ack.jsonl` and returns the written and already-recorded ids.
   `flow_checkpoint_record` appends one checkpoint to `checkpoints.jsonl` and returns its id and

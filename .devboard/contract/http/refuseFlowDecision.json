@@ -1,14 +1,14 @@
 {
-  "name": "refuseFlowWidget",
+  "name": "refuseFlowDecision",
   "method": "POST",
-  "path": "/flows/widget-refusals",
+  "path": "/flows/decision-refusals",
   "status": 202,
   "body": {
     "frames": [
       {
         "type": "flowError",
         "message": "No Flow session exists.",
-        "command": "refuseFlowWidget"
+        "command": "refuseFlowDecision"
       }
     ]
   }

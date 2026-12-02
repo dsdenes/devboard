@@ -44,7 +44,7 @@ function seedFlow(): void {
     sessionId: "session-1",
     status: "idle",
     goal: "Ship the diff view",
-    decisions: "",
+    decisionBoard: "",
     worktree: "/worktree",
     branch: "flow/diff",
     baseRevision: "abc123",
@@ -65,9 +65,9 @@ function seedFlow(): void {
         omitted: "binary",
       },
     ],
-    widgets: [
+    decisions: [
       {
-        id: "widget-1",
+        id: "decision-1",
         category: "structure",
         concept: "Move the diff rendering",
         summary: "The diff view changes renderer",
@@ -92,11 +92,11 @@ function seedFlow(): void {
   });
 }
 
-function openTab(kind: string, resourceId: string, title: string) {
+function openTab(kind: string, resourceId: string, title: string, onOpenTab?: (tab: unknown) => void) {
   return render(FlowMode, {
     props: {
       tab: { id: `${kind}:${resourceId}`, kind, resourceId, title },
-      openTab: () => {},
+      openTab: onOpenTab ?? (() => {}),
       closeTab: () => {},
     },
   });
@@ -165,6 +165,18 @@ test("a file tab shows one header, a GitHub-style unified diff, and a layout tog
   expect(view.container.querySelector(".split-diff-view")).toBeNull();
 });
 
+test("the decision board page shows the board and its decision list", async () => {
+  seedFlow();
+  flow.decisionBoard = "Sessions are stored on disk.";
+  const view = openTab("decision-board", "decision-board", "Decision board");
+  await tick();
+
+  expect(view.getByTestId("flow-decisions").textContent).toContain("Sessions are stored on disk.");
+  expect(view.getAllByTestId("flow-decision")).toHaveLength(1);
+  expect(view.container.textContent).toContain("Move the diff rendering");
+  expect(view.queryByText("Change decisions")).toBeNull();
+});
+
 test("an omitted file keeps its message and renders no diff body", async () => {
   seedFlow();
   const view = openFileTab(OMITTED_PATH);
@@ -175,21 +187,43 @@ test("an omitted file keeps its message and renders no diff body", async () => {
   expect(view.queryByTestId("flow-diff-layout")).toBeNull();
 });
 
-test("a widget detail keeps its right-side diff pane for every listed file", async () => {
+test("a decision detail shows one short description and swaps its right pane in place", async () => {
   seedFlow();
-  const view = openTab("widget", "widget-1", "Move the diff rendering");
+  const opened: unknown[] = [];
+  const view = openTab("decision", "decision-1", "Move the diff rendering", (tab) =>
+    opened.push(tab),
+  );
   await tick();
 
-  expect(view.getAllByTestId("flow-widget-file")).toHaveLength(2);
-  expect(view.getAllByTestId("flow-diff-header")).toHaveLength(2);
-  expect(view.getByText("Diff")).not.toBeNull();
-  expect(view.container.querySelector(".unified-diff-view")).not.toBeNull();
-  expect(view.getByTestId("flow-diff-omitted").textContent).toContain("binary");
-  expect(view.container.querySelectorAll(".split-fill").length).toBeGreaterThan(0);
+  // The concept is the sidebar's title; the detail repeats neither it nor a
+  // close control, and the right pane has no label of its own.
+  expect(view.queryByText("Move the diff rendering")).toBeNull();
+  expect(view.queryByTestId("close-flow-decision-detail")).toBeNull();
+  expect(view.queryByTestId("close-flow-diff")).toBeNull();
+  expect(view.queryByText("Diff")).toBeNull();
 
+  expect(view.container.textContent).toContain("The diff view changes renderer");
+  expect(view.container.textContent).toContain("Details");
+  expect(view.container.textContent).toContain("One renderer for every pane");
+
+  const files = view.getAllByTestId("flow-decision-file");
+  expect(files).toHaveLength(2);
+  expect(files[0]?.getAttribute("aria-current")).toBe("true");
+
+  // The first file is selected, so one diff is shown and the toggle works.
+  expect(view.getAllByTestId("flow-diff-header")).toHaveLength(1);
+  expect(view.container.querySelector(".unified-diff-view")).not.toBeNull();
   await fireEvent.click(view.getAllByTestId("flow-diff-layout")[0]!);
   await tick();
   expect(view.container.querySelector(".split-diff-view")).not.toBeNull();
+
+  // Selecting the omitted file swaps the pane and navigates nowhere.
+  await fireEvent.click(files[1]!);
+  await tick();
+  expect(opened).toHaveLength(0);
+  expect(view.getAllByTestId("flow-diff-header")).toHaveLength(1);
+  expect(view.getByTestId("flow-diff-omitted").textContent).toContain("binary");
+  expect(files[1]?.getAttribute("aria-current")).toBe("true");
 });
 
 // Keep the patch scoped to this file's lifetime.
@@ -197,13 +231,13 @@ afterEach(() => {
   HTMLCanvasElement.prototype.getContext = originalGetContext;
 });
 
-test("a conversation detail keeps its right-side diff pane for the widget's files", async () => {
+test("a conversation detail keeps its right-side diff pane for the decision's files", async () => {
   seedFlow();
-  flow.conversation = { widgetId: "widget-1", messages: [], activity: [], question: null };
-  const view = openTab("conversation", "widget-1", "Widget conversation");
+  flow.conversation = { decisionId: "decision-1", messages: [], activity: [], question: null };
+  const view = openTab("conversation", "decision-1", "Decision conversation");
   await tick();
 
-  expect(view.getByText("Widget diff")).not.toBeNull();
+  expect(view.getByText("Decision diff")).not.toBeNull();
   expect(view.getAllByTestId("flow-diff-header")).toHaveLength(2);
   expect(view.container.querySelector(".unified-diff-view")).not.toBeNull();
   expect(view.getByTestId("flow-diff-omitted").textContent).toContain("binary");

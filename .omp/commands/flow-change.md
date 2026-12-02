@@ -1,5 +1,5 @@
 ---
-description: Classify a Flow session's changed files into widgets via the harness prompt at .devboard/prompts/flow-change.md
+description: Classify a Flow session's changed files into decisions via the harness prompt at .devboard/prompts/flow-change.md
 argument-hint: "<session-dir>"
 ---
 
