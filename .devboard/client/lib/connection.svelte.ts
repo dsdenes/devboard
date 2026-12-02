@@ -1,7 +1,8 @@
 import { notifications } from "./notifications.svelte";
 import { slowUiAction, type SlowUiActionOrigin } from "./slow-ui-action";
 import { REST_OPERATIONS } from "./rest-map";
-import { answeringPid, readResource, replacementAnswers, restartServer } from "./rest-transport";
+import { RestartHandoff } from "./connection-restart.svelte";
+import { versionOf } from "./version-frame";
 import { mutationFor } from "./command-mutations";
 import type { Command } from "./rest-transport";
 import { frameQueryKey } from "./query-keys";
@@ -32,39 +33,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isVersionState(value: Record<string, unknown>): boolean {
-  return (
-    value.type === "versionState" &&
-    (value.running === null || typeof value.running === "string") &&
-    (value.installed === null || typeof value.installed === "string") &&
-    (value.latest === null || typeof value.latest === "string") &&
-    typeof value.stale === "boolean"
-  );
-}
-
-/** The replacement one `versionState` frame reports, with its shown reason. */
-type ReplacementState = NonNullable<VersionState["replacement"]>;
-
-/** The replacement a `versionState` frame reports, or `null` when it names none. */
-function replacementOf(message: Record<string, unknown>): ReplacementState | null {
-  if (!isObject(message.replacement)) return null;
-  const replacement = message.replacement;
-  return {
-    running:
-      replacement.running === null || typeof replacement.running === "string"
-        ? (replacement.running as string | null)
-        : null,
-    installed:
-      replacement.installed === null || typeof replacement.installed === "string"
-        ? (replacement.installed as string | null)
-        : null,
-    error:
-      typeof replacement.error === "string"
-        ? replacement.error
-        : "The replacement could not start.",
-  };
-}
-
 /**
  * A test double stands in for the transport when the test runtime installs a
  * WebSocket-shaped constructor with an `instances` array. Production never
@@ -91,12 +59,15 @@ function testSocketConstructor(): TestSocketConstructor | null {
 }
 
 /**
- * Owns the dashboard's connection state and every command dispatch.
+ * Owns the dashboard's transport lifecycle and every command dispatch.
  *
  * Reads are `createQuery` observers mounted by the surfaces that show the
  * resource, so this store has no scheduler and no request path of its own.
  * Commands go through the app root's mutations. A pushed frame is written into
- * the query cache before the stores project it.
+ * the query cache before the stores project it. Restart decisions belong to
+ * `RestartHandoff`, and a `versionState` frame's fields come from its pure
+ * projector; this store only stores what they answer and forwards their
+ * signals.
  */
 export class ConnectionStore {
   state = $state<ConnectionState>("connecting");
@@ -110,15 +81,6 @@ export class ConnectionStore {
    */
   versionRevision = $state(0);
   /**
-   * Bumped by every answer the restart request itself carries: an `error`
-   * frame naming the refusal, or a thrown transport failure. Those refusals
-   * never move `versionRevision` — no version frame follows them — so the
-   * reload control latches on this revision and leaves its busy word when the
-   * request's own answer arrives. A request nothing answers leaves the latch
-   * to its ceiling notice.
-   */
-  restartAnswerRevision = $state(0);
-  /**
    * Bumped by every refusal frame that names the command it refused. The REST
    * layer names the refused command in its `error` frame, so a control reads
    * the revision of the command it dispatched: its own refusal releases the
@@ -129,10 +91,15 @@ export class ConnectionStore {
   feedbackEnabled = $state(false);
   /** True once a version frame has stated whether reporting is available. */
   feedbackResolved = $state(false);
-  restarting = $state(false);
-  awaitingRestart = $state(false);
   upgradePending = $state(false);
   lastError = $state<string | null>(null);
+
+  /** The server-restart handoff; its fields are exposed below. */
+  private readonly restart = new RestartHandoff({
+    report: (message) => this.report(message),
+    reconnect: () => this.connect(),
+    resetActions: () => slowUiAction.reset(),
+  });
 
   private transport: TestSocket | undefined;
   private retryTimer: number | undefined;
@@ -140,12 +107,38 @@ export class ConnectionStore {
   private notifiedLoss = false;
   private handlers: Array<(message: Envelope) => void> = [];
   private openHandlers: Array<() => void> = [];
-  /** True while one replacement watch runs; a later frame joins it. */
-  private restartWatch = false;
-  /** The pid that answered before the restart; the replacement's differs. */
-  private restartPid: number | null = null;
   /** First open is the initial read; later opens are reconnects. */
   private hasOpened = false;
+
+  /** True from the restart request until its answer or the replacement frame. */
+  get restarting(): boolean {
+    return this.restart.restarting;
+  }
+
+  set restarting(value: boolean) {
+    this.restart.restarting = value;
+  }
+
+  /** True while the page waits for a replacement to answer. */
+  get awaitingRestart(): boolean {
+    return this.restart.awaitingRestart;
+  }
+
+  set awaitingRestart(value: boolean) {
+    this.restart.awaitingRestart = value;
+  }
+
+  /**
+   * Bumped by every answer the restart request itself carries: an `error`
+   * frame naming the refusal, or a thrown transport failure. Those refusals
+   * never move `versionRevision` — no version frame follows them — so the
+   * reload control latches on this revision and leaves its busy word when the
+   * request's own answer arrives. A request nothing answers leaves the latch
+   * to its ceiling notice.
+   */
+  get restartAnswerRevision(): number {
+    return this.restart.restartAnswerRevision;
+  }
 
   get open(): boolean {
     return this.state === "open";
@@ -257,7 +250,6 @@ export class ConnectionStore {
     if (requested !== "operator") return requested;
     if (typeof command !== "object" || command === null) return "refresh";
     const type = (command as Record<string, unknown>).type;
-    if (type === "restartServer") return "reconnect";
     return typeof type === "string" && POLL_COMMANDS[type] === true ? "refresh" : "operator";
   }
 
@@ -281,7 +273,7 @@ export class ConnectionStore {
         if (!isObject(message) || typeof message.type !== "string") return;
         const frame = message as Envelope;
         // A pushed frame is backend state: it lands in the same cache entry a
-        // fetch of its resource would, then reaches the stores.
+        // read of its resource would, then reaches the stores.
         const key = frameQueryKey(frame);
         if (key !== null) queryClient.setQueryData(key, frame);
         this.receiveFrame(frame);
@@ -291,7 +283,7 @@ export class ConnectionStore {
         this.state = "closed";
         slowUiAction.reset();
         if (this.awaitingRestart) {
-          this.startRestartWatch();
+          this.restart.startRestartWatch();
           return;
         }
         if (!this.disposed) this.retryTimer = window.setTimeout(() => this.connect(), RETRY_INTERVAL_MS);
@@ -363,42 +355,29 @@ export class ConnectionStore {
       // answer of the control that dispatched it and of no other control.
       this.refusals[message.command] = (this.refusals[message.command] ?? 0) + 1;
     }
-    if (isVersionState(message)) {
-      const replacement = replacementOf(message);
-      this.version = {
-        running: message.running as string | null,
-        installed: message.installed as string | null,
-        latest: message.latest as string | null,
-        stale: message.stale as boolean,
-        source: message.source === true,
-        replacement,
-      };
-      this.feedbackEnabled = message.feedbackEnabled === true;
+    const projection = versionOf(message);
+    if (projection !== null) {
+      this.version = projection.version;
+      this.feedbackEnabled = projection.feedbackEnabled;
       this.feedbackResolved = true;
       this.versionRevision += 1;
-      if (message.upgradePending === true) this.upgradePending = true;
-      if (message.restarting === true || message.serverRestarting === true) {
-        this.awaitingRestart = true;
-        this.restarting = true;
+      if (projection.upgradePending) this.upgradePending = true;
+      if (projection.restartRequested) {
         this.upgradePending = false;
         this.lastError = null;
-        this.startRestartWatch();
-      } else if (this.awaitingRestart && replacement !== null) {
+        this.restart.noticeRestarting();
+      } else if (this.awaitingRestart && projection.replacement !== null) {
         // The failure frame is the restart's other outcome: clearing the flags
         // ends the wait and lets a later poll read the version again.
-        this.awaitingRestart = false;
-        this.restarting = false;
-        this.report(replacement.error);
+        this.restart.fail(projection.replacement.error);
       }
       return;
     }
     if (message.type === "serverRestarting") {
       slowUiAction.reset();
-      this.awaitingRestart = true;
-      this.restarting = true;
       this.upgradePending = false;
       this.lastError = null;
-      this.startRestartWatch();
+      this.restart.noticeRestarting();
       return;
     }
     if (message.type === "upgradePending") {
@@ -415,127 +394,18 @@ export class ConnectionStore {
       return;
     }
     if (message.type === "error" && typeof message.message === "string") {
-      this.report(message.message);
+      this.restart.report(message.message);
     }
   }
 
+  /** Asks the server for a replacement; the handoff owns the rest. */
   requestRestart(): void {
-    if (this.restarting) return;
-    slowUiAction.reset();
-    this.restarting = true;
-    this.awaitingRestart = true;
-    this.restartPid = null;
-    void this.performRestart();
-  }
-
-  /**
-   * One operator restart: record the pid that answered, ask the server for the
-   * replacement, and watch for the handoff. The request's own answer settles
-   * the control: an `error` frame names a refusal, and a thrown transport
-   * failure names itself, so either one ends the busy word at once instead of
-   * leaving the page to infer an answer the answer already carried. Only an
-   * answer naming no failure starts the handoff watch, whose 30-second notice
-   * is the one a replacement that never answers shows.
-   */
-  private async performRestart(): Promise<void> {
-    this.restartPid = await answeringPid();
-    if (!this.restarting) return;
-    let frames: Envelope[];
-    try {
-      frames = await restartServer();
-    } catch (error) {
-      this.answerRestart(error instanceof Error ? error.message : String(error));
-      return;
-    }
-    const refusal = frames.find(
-      (frame) => frame.type === "error" && typeof frame.message === "string",
-    );
-    if (refusal !== undefined) {
-      this.answerRestart(refusal.message as string);
-      return;
-    }
-    this.restartAnswerRevision += 1;
-    this.startRestartWatch();
-  }
-
-  /** Settles one restart request whose answer names a failure. */
-  private answerRestart(message: string): void {
-    this.restarting = false;
-    this.awaitingRestart = false;
-    this.restartAnswerRevision += 1;
-    this.report(message);
-  }
-
-  /** Starts the handoff watch once; every later frame joins the running one. */
-  private startRestartWatch(): void {
-    if (this.restartWatch) return;
-    this.restartWatch = true;
-    void this.waitForRestart().finally(() => {
-      this.restartWatch = false;
-    });
-  }
-
-  /**
-   * Waits for the replacement to answer `/ready` under a pid other than the
-   * pre-restart one. `/ready` answers from whichever process holds the port,
-   * so an answer from the process being replaced is not the handoff: the watch
-   * reloads only once the answering pid changes. A version frame naming a
-   * replacement failure clears `restarting`, which ends the watch with no
-   * reload and reports the failure through the frame handler.
-   *
-   * The page has no socket, so a failure the server recorded after the last
-   * version poll would reach the page only on the next poll, which runs on the
-   * same 30 seconds as this deadline. Before the watch reports its timeout it
-   * reads `/version` once: a recorded failure is the outcome, and only a
-   * server that names none did not answer.
-   */
-  private async waitForRestart(): Promise<void> {
-    const before = this.restartPid ?? (await answeringPid());
-    this.restartPid = before;
-    const deadline = Date.now() + 30_000;
-    while (this.restarting && Date.now() < deadline) {
-      if (await replacementAnswers(before)) {
-        location.reload();
-        return;
-      }
-      const retry = Promise.withResolvers<void>();
-      setTimeout(retry.resolve, 250);
-      await retry.promise;
-    }
-    if (!this.restarting) return;
-    const failure = await this.recordedReplacementFailure();
-    if (!this.restarting) return;
-    this.report(failure ?? "The replacement did not answer within 30 seconds.");
-    this.connect();
-  }
-
-  /**
-   * The replacement failure the server holds, or `null` when it names none.
-   * A read that cannot reach the server reports no failure: the watch's own
-   * timeout is then the answer.
-   */
-  private async recordedReplacementFailure(): Promise<string | null> {
-    let frames: Envelope[];
-    try {
-      frames = await readResource({ type: "getVersion" });
-    } catch {
-      return null;
-    }
-    for (const frame of frames) {
-      if (!isVersionState(frame)) continue;
-      const replacement = replacementOf(frame);
-      if (replacement !== null) return replacement.error;
-    }
-    return null;
+    this.restart.requestRestart();
   }
 
   private report(message: string): void {
     this.lastError = message;
     notifications.push("Server", "error", message);
-    if (this.restarting) {
-      this.awaitingRestart = false;
-      this.restarting = false;
-    }
   }
 
   dispose(): void {
