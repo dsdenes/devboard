@@ -21,6 +21,11 @@ comment on, close, or reopen another issue.
 
 ## Inputs and paths
 
+- **Invocation.** Call each Devboard MCP tool by its mounted name with the arguments its schema
+  names and nothing else: `devboard_status` takes no arguments and is read once at session start.
+  Never run an `mcp__devboard_*` name through `--help`, a `2>&1` redirect, or a `head`/`jq` pipe,
+  and never wrap one in a shell probe: its schema is the whole contract, and a help or pipe form
+  burns a turn and teaches nothing.
 - **MCP routes.** A Devboard MCP tool mounts as `xd://mcp__devboard_` plus its catalog name with
   any leading `devboard_` dropped — `devboard_status` is `xd://mcp__devboard_status` — so never
   write `xd://<name>` and never repeat the prefix as `xd://mcp__devboard_devboard_<name>`. Copy
@@ -30,9 +35,7 @@ comment on, close, or reopen another issue.
   write that answers `No such tool` gets exactly one corrected attempt: copy a name from the
   `Mounted devices:` list in that same error or recompose it by this rule, and change nothing
   else. Never re-issue the identical call and never retry a variant whose `i` text is the only
-  difference. Devboard MCP tools are called by their mounted names with schema arguments —
-  `mcp__devboard_status` takes no arguments — so never run `--help`, shell redirection, or a
-  `head`/`jq` pipe against an `mcp__devboard_*` name.
+  difference.
 - Resolve the session's host and checkout state exactly once, before any forge read or write: make
   one argument-free `devboard_status` MCP call. Take `<REPO_DIR>` from its `repositoryRoot` — the
   checkout's worktree path — along with `harnessDirectory`, `stateDirectory`, and its `git`
