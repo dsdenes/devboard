@@ -268,6 +268,27 @@
         <Button
           bare
           class="sidebar-item"
+          aria-current={isActive("overview")}
+          data-command="open.goal.overview"
+          data-testid="open-implementation"
+          data-run-state={implementationRun()}
+          onclick={() => open("goal", "overview", "overview", "overview", "Implementation")}
+        >
+          <span class="sidebar-item__label">Implementation</span>
+          <span class="sidebar-item__meta">{goal.lifecycleActive ? stageWord : goal.running ? "manual" : "idle"}</span>
+          {#if implementationRun() !== "idle"}
+            <span
+              class="badge"
+              data-tone={runStateTone(implementationRun())}
+              data-testid="run-state-badge"
+            >
+              {implementationRun()}
+            </span>
+          {/if}
+        </Button>
+        <Button
+          bare
+          class="sidebar-item"
           aria-current={isActive("goal-document")}
           data-command="goal.document.open"
           onclick={() =>
@@ -300,31 +321,6 @@
           {#if goalSkills.skillsPrepActive}
             <span class="badge" data-tone={runStateTone("running")} data-testid="run-state-badge">
               running
-            </span>
-          {/if}
-        </Button>
-      </section>
-
-      <section class="sidebar-group" aria-label="Run">
-        <div class="sidebar-group__title">Run</div>
-        <Button
-          bare
-          class="sidebar-item"
-          aria-current={isActive("overview")}
-          data-command="open.goal.overview"
-          data-testid="open-implementation"
-          data-run-state={implementationRun()}
-          onclick={() => open("goal", "overview", "overview", "overview", "Implementation")}
-        >
-          <span class="sidebar-item__label">Implementation</span>
-          <span class="sidebar-item__meta">{goal.lifecycleActive ? stageWord : goal.running ? "manual" : "idle"}</span>
-          {#if implementationRun() !== "idle"}
-            <span
-              class="badge"
-              data-tone={runStateTone(implementationRun())}
-              data-testid="run-state-badge"
-            >
-              {implementationRun()}
             </span>
           {/if}
         </Button>
