@@ -353,6 +353,14 @@ fn flush_probe(directory: &Path, index: usize) -> Duration {
 /// defect, so the test skips there, the way the slice tests skip without a
 /// user manager. Each probe runs beside one save, so a loaded builder moves
 /// both readings together instead of deciding the verdict.
+///
+/// The best sample of each path is the reading that decides, never the median:
+/// a stall or a dirty-page window adds to a single sample, and under a shared
+/// CI host's load the two medians land in whatever the scheduler inflated in
+/// that window, so the medians of a save that never syncs and a flush that does
+/// can invert and fail a correct build. The cheapest save stays far below the
+/// cheapest flush unless the save itself syncs, which is the defect this test
+/// exists for.
 #[test]
 fn a_resource_save_does_not_wait_for_the_settings_flush() {
     let root = scratch("flush");
@@ -379,8 +387,8 @@ fn a_resource_save_does_not_wait_for_the_settings_flush() {
     }
     flushes.sort();
     saves.sort();
-    let flush = flushes[flushes.len() / 2];
-    let save = saves[saves.len() / 2];
+    let flush = flushes[0];
+    let save = saves[0];
     if flush < Duration::from_micros(500) {
         // A filesystem whose flush is free (tmpfs) cannot separate the two
         // paths at all.
@@ -389,7 +397,7 @@ fn a_resource_save_does_not_wait_for_the_settings_flush() {
     }
     assert!(
         save * 2 < flush,
-        "the median save takes {save:?} while the median flush of the same file \
+        "the best save takes {save:?} while the best flush of the same file \
          takes {flush:?}: the settings write must answer after its rename, not \
          after the disk. saves: {saves:?} flushes: {flushes:?}"
     );

@@ -21,6 +21,14 @@
  * is already gone cannot spawn. That attempt ran no test, so the whole suite
  * is retried once, the same rule `devboard release-suite` applies.
  *
+ * A working tree that changes while the suite runs is the other half of the
+ * same problem: every test that compares bytes compiled into its binary with
+ * bytes it reads from the checkout — the shipped prompts, the contract corpus,
+ * the `.omp` mirror — reports a divergence the source never had, because the
+ * two sides name different revisions. A commit or a checkout landing in the
+ * middle of a run therefore retries the whole suite once too, so the readings
+ * it reports belong to one tree.
+ *
  * Every child is bounded as well. A child that never finishes used to leave
  * this runner waiting forever, so the forge's `devboard-ci.yml` run stayed in
  * progress past every gate bound: the Release Train refused each attempt with
@@ -29,7 +37,7 @@
  * build starts rustc children) and reported as a failed binary, so the run
  * settles into a failure the gate can see and re-run.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 
@@ -63,8 +71,33 @@ const VANISHED_TREE = [
 
 let vanished = false;
 
+/// True when the checkout the suite reads moved under it: a different commit,
+/// or a different set of tracked changes.
+let moved = false;
+
 function noteRun(text) {
   if (VANISHED_TREE.some((marker) => marker.test(text))) vanished = true;
+}
+
+/// The tree a suite proves: the checked-out commit and its tracked changes.
+///
+/// A test that compares compiled bytes with bytes on disk reads one revision
+/// only while this identity holds. `git` may be absent (a source archive) and
+/// then there is no identity to compare, so the check is skipped rather than
+/// failing the run.
+function treeIdentity() {
+  const read = (args) => {
+    try {
+      const result = spawnSync("git", args, { encoding: "utf8" });
+      return result.status === 0 ? result.stdout.trim() : null;
+    } catch {
+      return null;
+    }
+  };
+  const head = read(["rev-parse", "HEAD"]);
+  const status = read(["status", "--porcelain", "--untracked-files=no"]);
+  if (head === null || status === null) return null;
+  return { head, status };
 }
 
 /// Kills a child and everything it started. The child leads its own process
@@ -169,6 +202,7 @@ function testBinaries(stdout) {
 
 async function main() {
   console.log(`concurrency: ${concurrency}`);
+  const before = treeIdentity();
 
   const build = await run(cargo, ["test", "--workspace", "--no-run", "--message-format=json"]);
   if (build.code !== 0) {
@@ -222,6 +256,18 @@ async function main() {
   process.stdout.write(doc.stdout);
   process.stderr.write(doc.stderr);
 
+  const after = treeIdentity();
+  if (
+    before !== null &&
+    after !== null &&
+    (before.head !== after.head || before.status !== after.status)
+  ) {
+    moved = true;
+    console.log(
+      `test-workspace: the tree moved under the suite, ${before.head} -> ${after.head}`,
+    );
+  }
+
   console.log(
     `test-workspace: ${executables.length} test binaries, concurrency ${concurrency}, ` +
       `${totals.passed} passed, ${totals.failed} failed, ${totals.ignored} ignored`,
@@ -235,10 +281,14 @@ async function main() {
 }
 
 const first = await main();
-if (first === 0 || !vanished) {
+if (first === 0 || !(vanished || moved)) {
   process.exitCode = first;
 } else {
-  console.error("test-workspace: the build tree vanished under the suite; retrying it whole");
+  const cause = vanished
+    ? "the build tree vanished under the suite"
+    : "the tree moved under the suite";
+  console.error(`test-workspace: ${cause}; retrying it whole`);
   vanished = false;
+  moved = false;
   process.exitCode = await main();
 }
