@@ -1,25 +1,24 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "tw-animate-css";
 
 /**
- * Tailwind's automatic source detection walks every file under the project
- * root, and the harness keeps generated trees there. `.tmp` alone reaches tens
- * of gigabytes of recursive `verify-install-*` copies, so scanning it grows the
- * build heap without bound and the client build never finishes. None of these
- * trees is a client source.
+ * The client bundle must be reproducible from the committed tree, so the
+ * scanner reads the client sources and nothing else.
  *
- * `crates/devboard/assets` is the client build itself, copied there by
- * `scripts/embed-client.mjs`. Scanning it feeds the previous bundle's classes
- * back into the next build, so every build and embed changes the CSS and its
- * content hash: the committed copy the release ships can never match a rebuild.
+ * Tailwind's automatic source detection walks every file under the project
+ * root. `.tmp` alone reaches tens of gigabytes, so scanning it grows the build
+ * heap without bound and the client build never finishes, and every other text
+ * file in the harness — Rust sources and their comments, prompts, and fixtures
+ * — contributes any word that happens to match a utility, so an unrelated
+ * comment edits the shipped CSS and its content hash. `crates/devboard/assets`
+ * is the client build itself, copied there by `scripts/embed-client.mjs`, and
+ * scanning it feeds the previous bundle's classes back into the next build.
+ * Disabling automatic detection and naming the client tree keeps one commit's
+ * bundle identical on every machine, which the CI embed check proves.
  */
-@source not "../.tmp";
-@source not "../.test-tmp";
-@source not "../target";
-@source not "../dist";
-@source not "../crates/devboard/assets";
-@source not "../contract/.work";
-@source not "../contract/.test-work";
+@source "./**/*.svelte";
+@source "./**/*.ts";
+@source not "./**/*.test.ts";
 
 :root,
 :root[data-theme="dark"] {
