@@ -500,6 +500,155 @@ async fn a_blocked_lane_parks_without_freezing_the_runtime() {
     .await;
 }
 
+/// A retry starts a new lane. The attempt that ended waiting must leave the
+/// lane list when that retry starts, and a stopped run must keep none, so the
+/// panel never reports a superseded attempt as work that is still retrying.
+#[tokio::test]
+async fn a_retrying_lane_leaves_when_its_retry_starts() {
+    let _guard = serial().lock().await;
+    let _stall = stall_guard(60);
+    let scratch = Scratch::new("lane-retrying");
+    let tracker_file = scratch.path().join("tracker.json");
+    std::fs::write(
+        &tracker_file,
+        serde_json::to_string(&json!([
+            {"number": 7, "title": "Epic seven", "url": "https://gitea.test/7"}
+        ]))
+        .expect("tracker JSON"),
+    )
+    .expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+    let command = stub_command(
+        &scratch,
+        &[
+            &format!("--fixture-tracker={}", tracker_file.display()),
+            "--no-close",
+            "--lane-delay-ms=100",
+        ],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "runStopped" && frame["status"] == "retrying",
+        25_000,
+    )
+    .await;
+
+    // The retry is a new lane: the snapshot published for it carries only that
+    // lane, never the attempt that waited.
+    let frames = collect_until(
+        &mut inbox,
+        |frame| frame["type"] == "runStarted" && frame["attempt"] == 2,
+        25_000,
+    )
+    .await;
+    let snapshot = frames
+        .iter()
+        .rev()
+        .find(|frame| frame["type"] == "laneState")
+        .expect("the retry publishes its lane snapshot");
+    assert!(
+        snapshot["lanes"].as_array().is_some_and(|lanes| {
+            lanes.len() == 1
+                && lanes[0]["status"] == "running"
+                && lanes.iter().all(|lane| lane["status"] != "retrying")
+        }),
+        "only the running retry is on screen: {snapshot:?}"
+    );
+    assert_eq!(snapshot["runningLanes"], 1);
+
+    app.command(&conn, Command::StopLifecycle).await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "lifecycleState" && frame["stage"] == "goal",
+        10_000,
+    )
+    .await;
+    let state = state_value(&scratch);
+    assert!(
+        state["lanes"]
+            .as_array()
+            .is_some_and(|lanes| lanes.iter().all(|lane| lane["status"] != "retrying")),
+        "a stopped run keeps no retrying row: {state:?}"
+    );
+}
+
+/// A stopped run's state can still carry a `retrying` row from an earlier
+/// attempt. Restoring it must not put that row back on screen or keep it in
+/// the durable state: nothing is working, so the panel shows no lane work.
+#[tokio::test]
+async fn a_stopped_run_restores_no_retrying_lane_rows() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("lane-restore");
+    prepare_repository(&scratch, None);
+    let state_dir = scratch.path().join("state");
+    let path = devboard::state::state_file(&state_dir, scratch.path());
+    std::fs::create_dir_all(path.parent().expect("the state directory path"))
+        .expect("state directory");
+    std::fs::write(
+        &path,
+        serde_json::to_string(&json!({
+            "version": 1,
+            "state": {
+                "lifecycle": {"stage": "goal", "pass": 1, "work": null, "paused": false},
+                "lastLifecycle": {"stage": "goal", "pass": 1, "work": null, "paused": false},
+                "lifecycleRunning": false,
+                "laneSequence": 1,
+                "lanes": [{
+                    "id": "lane-1",
+                    "kind": "implementation",
+                    "epic": {"number": 7, "title": "Epic seven", "url": "https://gitea.test/7"},
+                    "record": null,
+                    "attempt": 1,
+                    "status": "retrying",
+                    "activity": [],
+                    "question": null,
+                    "blocked": false,
+                    "failure": null,
+                    "retainUntil": null
+                }],
+                "epicStates": [],
+                "parkedEpics": [],
+                "knownEpics": [],
+                "maxLanes": 4
+            }
+        }))
+        .expect("state JSON"),
+    )
+    .expect("state written");
+
+    let app = app_with(&scratch, stub_command(&scratch, &[])).await;
+    let (conn, mut inbox) = connected(&app).await;
+    app.command(&conn, Command::GetGoal).await;
+    let frames = collect_until(&mut inbox, |frame| frame["type"] == "goal", 5_000).await;
+    assert!(
+        frames
+            .iter()
+            .filter(|frame| frame["type"] == "laneState")
+            .all(|frame| {
+                frame["lanes"]
+                    .as_array()
+                    .is_some_and(|lanes| lanes.iter().all(|lane| lane["status"] != "retrying"))
+            }),
+        "no snapshot carries the superseded retrying row: {frames:?}"
+    );
+
+    // The restore prune reaches the durable state on the next write.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let state = state_value(&scratch);
+    assert!(
+        state["lanes"]
+            .as_array()
+            .is_some_and(|lanes| lanes.iter().all(|lane| lane["status"] != "retrying")),
+        "the restored state drops the row: {state:?}"
+    );
+}
+
 /// The start gate reads `SKILL.md` through the same frontmatter rule as
 /// `GET /skills`, so the one prepared skill counts even when an editor saved it
 /// with a UTF-8 byte-order mark.

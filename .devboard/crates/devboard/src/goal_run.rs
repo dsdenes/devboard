@@ -1211,7 +1211,7 @@ impl GoalRun {
     }
 
     async fn resume_restored(self: &Arc<Self>, app: &Arc<App>) {
-        let (retained, resume_manual, resume_lifecycle) = {
+        let (retained, resume_manual, resume_lifecycle, pruned) = {
             let mut inner = lock(&self.inner);
             let resume_manual = inner.manual_run.is_some() || inner.manual_sequencing;
             inner.restored_paused_lifecycle = inner.lifecycle_running && inner.lifecycle.paused;
@@ -1233,8 +1233,18 @@ impl GoalRun {
                 .filter(|lane| lane.status().retained())
                 .cloned()
                 .collect();
-            (retained, resume_manual, resume_lifecycle)
+            // A stopped run resumes nothing, so a restored `retrying` row is
+            // superseded history rather than work the dashboard is doing.
+            let pruned = if inner.lifecycle_running {
+                false
+            } else {
+                drop_retrying_lane_rows(&mut inner, None)
+            };
+            (retained, resume_manual, resume_lifecycle, pruned)
         };
+        if pruned {
+            self.publish_lanes(app);
+        }
         for lane in retained {
             self.schedule_lane_removal(app, &lane);
         }
@@ -1547,6 +1557,25 @@ fn running_implementation_count(inner: &Inner) -> usize {
         .count()
 }
 
+/// Drops superseded `retrying` lane rows. A retry always starts a new lane, so
+/// the attempt that ended waiting is history once its retry starts, its epic
+/// closes, or the run stops. With an epic id, only that epic's rows go.
+fn drop_retrying_lane_rows(inner: &mut Inner, epic: Option<&str>) -> bool {
+    let before = inner.lanes.len();
+    inner.lanes.retain(|lane| {
+        if lane.status() != LaneStatus::Retrying {
+            return true;
+        }
+        match epic {
+            None => false,
+            Some(id) => lock(&lane.epic)
+                .as_ref()
+                .is_none_or(|current| current.id() != id),
+        }
+    });
+    inner.lanes.len() != before
+}
+
 fn parse_max_lanes(value: &Value) -> Option<u64> {
     value.as_u64().filter(|number| *number > 0)
 }
@@ -1561,7 +1590,14 @@ fn lane_snapshot(inner: &Inner) -> Value {
         .count();
     json!({
         "type": "laneState",
-        "lanes": inner.lanes.iter().map(|lane| lane.snapshot()).collect::<Vec<_>>(),
+        // A stopped run has no working lanes: a `retrying` row left in the
+        // durable state is a superseded attempt, not work in progress.
+        "lanes": inner
+            .lanes
+            .iter()
+            .filter(|lane| inner.lifecycle_running || lane.status() != LaneStatus::Retrying)
+            .map(|lane| lane.snapshot())
+            .collect::<Vec<_>>(),
         "openEpics": inner.known_epics.len(),
         "runningLanes": running,
     })
@@ -2457,6 +2493,9 @@ impl GoalRun {
             ));
             inner.lanes.push(Arc::clone(&lane));
             inner.live.insert(lane.id.clone(), Arc::clone(&lane));
+            // The retry replaces its predecessor row, so the list never shows
+            // the superseded attempt as still retrying.
+            drop_retrying_lane_rows(&mut inner, Some(id));
             lane
         };
         self.publish_lanes(app);
@@ -2530,6 +2569,9 @@ impl GoalRun {
                 }
                 inner.epic_states.remove(id);
                 inner.parked_epics.remove(id);
+                // The epic is closed: any earlier attempt waiting on it is
+                // history, never a lane that is still retrying.
+                drop_retrying_lane_rows(&mut inner, Some(id));
             }
             self.broadcast_lane_stopped(app, &lane, true, "closed");
             let others = lock(&self.inner)
@@ -2648,11 +2690,16 @@ impl GoalRun {
                 .cloned()
                 .collect()
         };
+        let mut pruned = false;
         for id in stale {
             self.clear_retry(&id);
             let mut inner = lock(&self.inner);
             inner.epic_states.remove(&id);
             inner.parked_epics.remove(&id);
+            pruned |= drop_retrying_lane_rows(&mut inner, Some(&id));
+        }
+        if pruned {
+            self.publish_lanes(app);
         }
         self.publish_stage(app);
     }
@@ -3030,6 +3077,8 @@ impl GoalRun {
             state.retry_token = state.retry_token.wrapping_add(1);
         }
         let live = !inner.live.is_empty();
+        // A stopped run retries nothing, so no row may claim it is retrying.
+        let pruned = drop_retrying_lane_rows(&mut inner, None);
         let lanes: Vec<Arc<Lane>> = inner.live.values().cloned().collect();
         drop(inner);
         for lane in lanes {
@@ -3041,7 +3090,7 @@ impl GoalRun {
         }
         lock(&self.inner).live.clear();
         self.wake_lifecycle();
-        live
+        live || pruned
     }
 
     fn clear_lane_state_silent(self: &Arc<Self>) {

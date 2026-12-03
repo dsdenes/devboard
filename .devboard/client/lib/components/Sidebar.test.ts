@@ -139,6 +139,7 @@ function resetStores(): void {
   goal.lifecycleSeen = false;
   goalSkills.skills = [];
   goal.lanes = [];
+  goal.runningLanes = 0;
   issues.snapshot = null;
   issues.agentActivity = {};
   goalDrafts.draftRuns = {};
@@ -610,6 +611,31 @@ test("the Goal lanes group keeps its lane tabs owned by one tablist", async () =
   expect(document.querySelector('[data-testid="lane-tab"]')?.getAttribute("aria-selected")).toBe(
     "true",
   );
+});
+
+test("the Goal lanes header counts running and retrying work", async () => {
+  const lane = (id: string, status: "running" | "retrying" | "closed") => ({
+    id,
+    kind: "implementation" as const,
+    epic: { number: Number(id.slice(-1)), title: `Epic ${id}`, url: "" },
+    record: null,
+    attempt: 1,
+    status,
+    activity: [],
+    question: null,
+  });
+  goal.lanes = [
+    lane("lane-1", "running"),
+    lane("lane-2", "running"),
+    lane("lane-3", "retrying"),
+    lane("lane-4", "closed"),
+  ];
+  goal.runningLanes = 2;
+  layout.mode = "goal";
+  mount();
+  await tick();
+  const title = document.querySelector('[data-testid="lane-tabs"] .sidebar-group__title');
+  expect(title?.textContent?.replace(/\s+/g, " ").trim()).toBe("Lanes 2 running · 1 retrying");
 });
 
 test("the Goal lane tablist keeps one roving tab stop and answers arrow, Home, and End", async () => {

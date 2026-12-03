@@ -49,6 +49,9 @@
         : `lane:${goal.lanes[0].id}`,
   );
   const issueQueue = $derived(queueCounts(issues.queue));
+  const retryingLanes = $derived(
+    goal.lanes.filter((lane) => lane.status === "retrying").length,
+  );
   const modeLabel = $derived(
     layout.mode === "goal"
       ? "Goal"
@@ -382,9 +385,7 @@
       <section class="sidebar-group" aria-label="Lanes" data-testid="lane-tabs">
         <div class="sidebar-group__title">
           <span>Lanes</span>
-          {#if goal.lanes.length > 0}
-            <span>{goal.runningLanes} running · {goal.lanes.length}</span>
-          {/if}
+          <span>{goal.runningLanes} running · {retryingLanes} retrying</span>
         </div>
         <!-- The lane tabs carry the roving tabindex, so the tablist itself is not a focus target. -->
         <!-- svelte-ignore a11y_interactive_supports_focus -->
