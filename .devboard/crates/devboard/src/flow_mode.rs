@@ -3704,10 +3704,10 @@ impl FlowMode {
                 inner.analyst_retry = None;
             }
         }
-        let _ = write_json(
-            &decisions_path,
-            &json!({"decisions": decisions_as_raw(&decisions)}),
-        );
+        // The file, the frame, and the rendered list carry the same decisions:
+        // the reconciled list with its ids and acceptance, so a reader of any
+        // one surface sees what the other two showed for this session state.
+        let _ = write_json(&decisions_path, &json!({"decisions": decisions}));
         self.persist();
         self.persist_artifacts();
         self.broadcast(json!({"type": "flowDecisions", "decisions": decisions}));
@@ -5814,10 +5814,103 @@ const DECISION_SUMMARY_CONNECTORS: [&str; 6] = [
     "while",
     "to avoid",
 ];
+/// Source suffixes that mark a token as a file name rather than a concept.
+const DECISION_PATH_EXTENSIONS: [&str; 18] = [
+    "rs", "ts", "tsx", "js", "jsx", "json", "md", "toml", "yaml", "yml", "svelte", "css", "html",
+    "py", "go", "lock", "sh", "txt",
+];
+
+/// True when `text` names a changed file instead of the behavior at stake.
+fn decision_text_names_a_path(text: &str) -> bool {
+    if text.contains('/') || text.contains('\\') {
+        return true;
+    }
+    text.split_whitespace().any(|raw| {
+        let token = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '.' && c != '-');
+        let token = token.trim_end_matches('.');
+        let Some((stem, extension)) = token.rsplit_once('.') else {
+            return false;
+        };
+        !stem.is_empty()
+            && DECISION_PATH_EXTENSIONS
+                .iter()
+                .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+    })
+}
+
+/// True when `text` carries a code identifier instead of prose.
+fn decision_text_names_an_identifier(text: &str) -> bool {
+    text.split_whitespace().any(|raw| {
+        if raw.contains('`') {
+            return true;
+        }
+        let token =
+            raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '_' && c != '(' && c != ')');
+        if token.contains('_') || token.contains("::") || token.contains('(') || token.contains(')')
+        {
+            return true;
+        }
+        let chars: Vec<char> = token.chars().collect();
+        chars.windows(3).any(|window| {
+            window[0].is_lowercase() && window[1].is_uppercase() && window[2].is_lowercase()
+        })
+    })
+}
+
+/// True when `text` quotes a diff count instead of describing the change.
+fn decision_text_has_diff_statistic(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    if ["insertions", "deletions", "files changed", "lines changed"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+    {
+        return true;
+    }
+    let bytes = text.as_bytes();
+    if bytes.iter().enumerate().any(|(index, byte)| {
+        matches!(*byte, b'+' | b'-') && bytes.get(index + 1).is_some_and(u8::is_ascii_digit)
+    }) {
+        return true;
+    }
+    let words: Vec<String> = lower
+        .split_whitespace()
+        .map(|word| {
+            word.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_string()
+        })
+        .collect();
+    words.windows(2).any(|pair| {
+        !pair[0].is_empty()
+            && pair[0].chars().all(|c| c.is_ascii_digit())
+            && matches!(
+                pair[1].as_str(),
+                "file"
+                    | "files"
+                    | "line"
+                    | "lines"
+                    | "insertion"
+                    | "insertions"
+                    | "deletion"
+                    | "deletions"
+            )
+    })
+}
+
+/// True when `text` is one sentence: no terminator followed by more text.
+fn decision_summary_is_one_sentence(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    !chars.iter().enumerate().any(|(index, ch)| {
+        matches!(ch, '.' | '!' | '?')
+            && chars
+                .get(index + 1)
+                .is_some_and(|next| next.is_whitespace())
+    })
+}
 
 /// True when `summary` is the one minimal description a decision carries: one
-/// line, one sentence, no elaboration. The line names what happens and the
-/// choice it asks for; anything longer is prose the developer must parse.
+/// line, one sentence, no elaboration. The line names the concept and the
+/// choice it asks for; a file path, a code identifier, or a diff count is an
+/// implementation detail the developer must not receive.
 fn decision_summary_is_minimal(summary: &str) -> bool {
     if summary.contains('\n') || summary.contains('\r') {
         return false;
@@ -5827,6 +5920,13 @@ fn decision_summary_is_minimal(summary: &str) -> bool {
         return false;
     }
     if text.split_whitespace().count() > DECISION_SUMMARY_MAX_WORDS {
+        return false;
+    }
+    if decision_text_names_a_path(text)
+        || decision_text_names_an_identifier(text)
+        || decision_text_has_diff_statistic(text)
+        || !decision_summary_is_one_sentence(text)
+    {
         return false;
     }
     let lower = text.to_lowercase();
@@ -5842,21 +5942,40 @@ fn decision_summary_is_minimal(summary: &str) -> bool {
     })
 }
 
+/// True when `concept` names the concept or behavior at stake rather than a
+/// file change.
+fn decision_concept_is_meaningful(concept: &str) -> bool {
+    let text = concept.trim();
+    !text.is_empty()
+        && !text.contains('\n')
+        && !text.contains('\r')
+        && text.chars().count() <= DECISION_SUMMARY_MAX_CHARS
+        && !decision_text_names_a_path(text)
+}
+
+/// Keeps every registered entry that can stand as a decision: a valid
+/// category, a concept, a minimal description, and files from the current
+/// diff. One malformed entry is dropped by itself, never the whole list: a
+/// verbose description must not collapse a concept grouping into one decision
+/// per file. `None` means no entry survived, so the diff has no classification.
 fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<RawDecision>> {
     let paths: HashSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
     let mut decisions: Vec<RawDecision> = Vec::new();
     for entry in raw {
         if !FLOW_CATEGORIES.contains(&entry.category.as_str()) {
-            return None;
+            continue;
         }
-        if entry.concept.trim().is_empty() || !decision_summary_is_minimal(&entry.summary) {
-            return None;
+        if !decision_concept_is_meaningful(&entry.concept) {
+            continue;
+        }
+        if !decision_summary_is_minimal(&entry.summary) {
+            continue;
         }
         if entry.files.is_empty() {
-            return None;
+            continue;
         }
         if !entry.files.iter().all(|path| paths.contains(path.as_str())) {
-            return None;
+            continue;
         }
         let mut seen: Vec<String> = Vec::new();
         for path in entry.files.iter() {
@@ -5871,7 +5990,11 @@ fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<Raw
             files: seen,
         });
     }
-    Some(decisions)
+    if decisions.is_empty() {
+        None
+    } else {
+        Some(decisions)
+    }
 }
 
 fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<FlowDecision> {
@@ -5886,6 +6009,14 @@ fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<
 
     for entry in raw {
         if !FLOW_CATEGORIES.contains(&entry.category.as_str()) {
+            continue;
+        }
+        // A restored list can predate this validation. A malformed entry is
+        // dropped alone, and the files it would have named still reach the
+        // board through the fallback below.
+        if !decision_concept_is_meaningful(&entry.concept)
+            || !decision_summary_is_minimal(&entry.summary)
+        {
             continue;
         }
         let paths: Vec<String> = entry
@@ -6095,8 +6226,32 @@ mod tests {
         assert!(session.decisions[0].accepted);
     }
 
+    fn test_file(path: &str, diff: &str) -> FlowFile {
+        FlowFile {
+            path: path.to_string(),
+            status: "modified".to_string(),
+            insertions: 1,
+            deletions: 0,
+            diff: diff.to_string(),
+            omitted: None,
+        }
+    }
+
+    fn idle_session() -> Session {
+        parse_session(
+            &json!({"worktree": "/worktree", "branch": "flow/id", "status": "idle"}),
+            "id",
+            &now_iso(),
+        )
+        .expect("a session")
+    }
+
     #[test]
     fn a_decision_summary_is_one_minimal_parseable_line() {
+        // The target form the flow prompt asks for.
+        assert!(decision_summary_is_minimal(
+            "Introduce a feature flag to control request exclusion from audit logs."
+        ));
         assert!(decision_summary_is_minimal(
             "Forge client: accept one shared HTTP client"
         ));
@@ -6115,29 +6270,121 @@ mod tests {
         ] {
             assert!(!decision_summary_is_minimal(prose), "{prose}");
         }
+        // A path, a code identifier, a diff count, or a second sentence is an
+        // implementation detail, not a decision.
+        for detail in [
+            "Accept the change in src/a.ts",
+            "Accept the flow_mode grouping",
+            "Accept the sessionDecisions shape",
+            "Accept the change (+12 -3)",
+            "Accept 3 files changed",
+            "Accept it. Then move on.",
+        ] {
+            assert!(!decision_summary_is_minimal(detail), "{detail}");
+        }
     }
 
     #[test]
-    fn registering_a_decision_rejects_a_prose_description() {
-        let files = vec![FlowFile {
-            path: "src/a.ts".to_string(),
-            status: "modified".to_string(),
-            insertions: 1,
-            deletions: 0,
-            diff: String::new(),
-            omitted: None,
-        }];
-        let decision = |summary: &str| RawDecision {
-            category: "structure".to_string(),
+    fn one_malformed_entry_keeps_the_valid_concept_and_its_files() {
+        let files = vec![
+            test_file("src/config.ts", "+flag\n"),
+            test_file("src/feature.ts", "+feature\n"),
+            test_file("src/feature.test.ts", "+test\n"),
+            test_file("README.md", "+docs\n"),
+        ];
+        let raw = vec![
+            RawDecision {
+                category: "contract".to_string(),
+                concept: "Feature flag".to_string(),
+                summary: "Introduce a feature flag to control request exclusion from audit logs."
+                    .to_string(),
+                // The same path twice never repeats in the kept decision.
+                files: vec![
+                    "src/config.ts".to_string(),
+                    "src/feature.ts".to_string(),
+                    "src/config.ts".to_string(),
+                    "src/feature.test.ts".to_string(),
+                ],
+            },
+            RawDecision {
+                category: "contract".to_string(),
+                concept: "Rollout docs".to_string(),
+                summary: "Document the flag because operators need the rollout order".to_string(),
+                files: vec!["README.md".to_string()],
+            },
+        ];
+        let validated = validate_decisions(&raw, &files).expect("the valid concept survives");
+        assert_eq!(validated.len(), 1);
+        assert_eq!(
+            validated[0].files,
+            vec![
+                "src/config.ts".to_string(),
+                "src/feature.ts".to_string(),
+                "src/feature.test.ts".to_string(),
+            ]
+        );
+        let decisions = reconcile(&validated, &files, &idle_session());
+        // The concept survives whole and the dropped entry's file is the only
+        // structure decision; no concept file is split off by itself.
+        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions[0].category, "contract");
+        let mut kept = decisions[0].files.clone();
+        kept.sort();
+        let mut expected = vec![
+            "src/config.ts".to_string(),
+            "src/feature.ts".to_string(),
+            "src/feature.test.ts".to_string(),
+        ];
+        expected.sort();
+        assert_eq!(kept, expected);
+        assert_eq!(decisions[1].category, "structure");
+        assert_eq!(decisions[1].files, vec!["README.md".to_string()]);
+    }
+
+    #[test]
+    fn a_list_with_no_valid_entry_is_no_classification() {
+        let files = vec![test_file("src/a.ts", "+a\n")];
+        let verbose = RawDecision {
+            category: "contract".to_string(),
             concept: "One grouping".to_string(),
-            summary: summary.to_string(),
+            summary: "Show one grouping because it fits".to_string(),
             files: vec!["src/a.ts".to_string()],
         };
-        assert!(validate_decisions(&[decision("Show one grouping")], &files).is_some());
-        assert!(
-            validate_decisions(&[decision("Show one grouping because it fits")], &files).is_none()
-        );
-        assert!(validate_decisions(&[decision("")], &files).is_none());
+        assert!(validate_decisions(&[verbose], &files).is_none());
+        let foreign = RawDecision {
+            category: "contract".to_string(),
+            concept: "One grouping".to_string(),
+            summary: "Show one grouping".to_string(),
+            files: vec!["src/other.ts".to_string()],
+        };
+        assert!(validate_decisions(&[foreign], &files).is_none());
+    }
+
+    #[test]
+    fn an_unchanged_accepted_decision_keeps_its_signature_and_acceptance() {
+        let files = vec![test_file("src/a.ts", "+a\n"), test_file("src/b.ts", "+b\n")];
+        let raw = vec![RawDecision {
+            category: "data".to_string(),
+            concept: "Stored configuration".to_string(),
+            summary: "Store the configuration in one typed record".to_string(),
+            files: vec!["src/a.ts".to_string(), "src/b.ts".to_string()],
+        }];
+        let mut session = idle_session();
+        let before = reconcile(&raw, &files, &session);
+        assert_eq!(before.len(), 1);
+        session.accepted = vec![before[0].id.clone()];
+        let again = reconcile(&raw, &files, &session);
+        assert_eq!(again[0].id, before[0].id);
+        assert!(again[0].accepted);
+
+        // An edit to any covered file is a new change and a new decision.
+        let edited = vec![
+            test_file("src/a.ts", "+a\n"),
+            test_file("src/b.ts", "+b changed\n"),
+        ];
+        let changed = reconcile(&raw, &edited, &session);
+        assert_ne!(changed[0].id, before[0].id);
+        assert!(!changed[0].accepted);
     }
 
     #[test]

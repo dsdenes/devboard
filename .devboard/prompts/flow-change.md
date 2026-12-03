@@ -24,18 +24,24 @@ describes. The served checkout does not contain it, so read the change there.
   `flow_decisions_register` with `sessionDir` set to `<session-dir>` and `decisions` set to the
   complete current list. The tool returns the recorded path and count. Nothing else is created,
   edited, or deleted.
+- Each decision is one concept, not one changed file. When several files express one concept —
+  configuration, feature code, tests, documentation — that decision's `files` lists every one of
+  them; a separately changed file is never itself a reason for another decision.
 - Each decision has exactly these fields:
   - `category` — exactly one of `contract`, `entity`, `naming`, `data`, `dependency`,
     `irreversible`, `structure`;
-  - `concept` — the decision or behavior at stake, in a short noun phrase;
+  - `concept` — a short noun phrase naming the concept or behavior at stake, never a file path,
+    a file name, or a file change;
   - `summary` — the whole description of the decision: one short sentence on one line naming the
-    object and the choice it asks for, as `<subject> <decision verb> <object>`, for example
+    concept and the choice it asks for, for example
+    `Introduce a feature flag to control request exclusion from audit logs.` or
     `Forge client: accept one shared HTTP client`. At most 120 characters and 15 words, with no
     elaboration: never `because`, `so that`, `in order to`, `which`, `while`, or `to avoid`, and
     never a file path, a code identifier, or a diff statistic;
-  - `files` — a non-empty list of paths taken verbatim from the `files` array in `request.json`.
+  - `files` — a non-empty list of paths taken verbatim from the `files` array in `request.json`,
+    with no path repeated inside one decision.
 - Every changed file in `request.json` MUST be named by at least one decision. Never name a file
-  that is not in `request.json`. A file may appear in more than one decision when distinct
+  that is not in `request.json`. A file may appear in more than one decision only when distinct
   concepts genuinely touch it; a file with no clearer concept belongs in a `structure` decision.
 - Never edit the worktree, any source file, `goal.md`, `decision-board.md`, `request.json`, or any
   other session file. Never run a command that modifies the repository, a branch, a commit, an

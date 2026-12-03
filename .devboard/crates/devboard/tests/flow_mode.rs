@@ -1364,6 +1364,107 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
     assert_eq!(session_frames(&reconnect.seen, "flowSnapshot").len(), 1);
 }
 
+/// One concept expressed by several changed files reaches the board as one
+/// decision carrying all of them. A malformed verbose entry beside it is
+/// dropped alone: it never collapses the concept into one decision per file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flow_concept_decisions_keep_every_file_of_one_concept() {
+    let _env = ENV_LOCK.lock().await;
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
+    let fixture = fixture_with_agent("concept-decisions", "--flow-analyst-concepts", |_, _| {});
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+
+    send(&app, &client.conn, Command::CreateFlowGoal { text: None }).await;
+    let question = client
+        .wait_for("the goal question", |frame| {
+            frame["type"] == "flowQuestion" && frame["target"] == "goal"
+        })
+        .await;
+    send(
+        &app,
+        &client.conn,
+        Command::FlowAnswer {
+            id: Some(question["id"].clone()),
+            value: Some(json!("Alpha")),
+            target: Some(json!("goal")),
+        },
+    )
+    .await;
+    client
+        .wait_for("flowGoalStopped", |frame| {
+            frame["type"] == "flowGoalStopped"
+        })
+        .await;
+
+    send(&app, &client.conn, Command::StartFlowImplementation).await;
+    let implementation = client
+        .wait_for("flowImplementationStarted", |frame| {
+            frame["type"] == "flowImplementationStarted"
+        })
+        .await;
+    let session_id = implementation["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_string();
+    client
+        .wait_for("flowStopped", |frame| frame["type"] == "flowStopped")
+        .await;
+
+    let frame = client
+        .wait_for("one concept decision", |frame| {
+            frame["type"] == "flowDecisions"
+                && frame["decisions"].as_array().is_some_and(|decisions| {
+                    decisions.len() == 1
+                        && decisions[0]["category"] == "contract"
+                        && decisions[0]["files"]
+                            .as_array()
+                            .is_some_and(|files| files.len() >= 2)
+                })
+        })
+        .await;
+    let decisions = frame["decisions"].as_array().expect("decisions").clone();
+    assert_eq!(
+        decisions.len(),
+        1,
+        "no per-file decision splits the concept"
+    );
+    assert_eq!(decisions[0]["concept"], "Request exclusion contract");
+    assert_eq!(
+        decisions[0]["summary"],
+        "Introduce a feature flag to control request exclusion from audit logs."
+    );
+    let files: Vec<&str> = decisions[0]["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(files.contains(&"src/app.txt"), "{files:?}");
+    assert!(files.contains(&"src/config.json"), "{files:?}");
+    assert_eq!(decisions[0]["accepted"], false);
+
+    // The frame, the rendered list, and decisions.json carry the same list.
+    let directory = session_directory(&fixture, &session_id);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let raw = std::fs::read_to_string(directory.join("decisions.json")).unwrap_or_default();
+        if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+            if value["decisions"]
+                .as_array()
+                .is_some_and(|stored| stored.as_slice() == decisions.as_slice())
+            {
+                break;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "decisions.json holds the decision the frame published: {raw}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// A classification whose turn returns no usable list is retried once on the
 /// same change set. The turn is the only producer of the review list, and the
 /// diff stops changing when the implementation does, so without the retry a

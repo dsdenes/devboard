@@ -399,6 +399,32 @@ impl Stub {
             self.log("flow-decisions 0");
             return Ok(());
         }
+        if self.arguments.contains("flow-analyst-concepts") {
+            // One concept covers every changed file, beside one malformed
+            // verbose entry. The server must keep the concept whole and drop
+            // only the invalid entry, never split the concept by file.
+            let mut decisions: Vec<Value> = Vec::new();
+            if !files.is_empty() {
+                decisions.push(json!({
+                    "category": "contract",
+                    "concept": "Request exclusion contract",
+                    "summary": "Introduce a feature flag to control request exclusion from audit logs.",
+                    "files": files.clone(),
+                }));
+                decisions.push(json!({
+                    "category": "structure",
+                    "concept": "Documentation",
+                    "summary": "Document the flag because operators need the rollout order",
+                    "files": [files[0].clone()],
+                }));
+            }
+            write_json_file(
+                &goal_dir.join("decisions.json"),
+                &json!({ "decisions": decisions }),
+            );
+            self.log(&format!("flow-decisions {}", decisions.len()));
+            return Ok(());
+        }
         let selected: Vec<&String> = if self.arguments.contains("flow-analyst-partial") {
             files.iter().take(1).collect()
         } else {

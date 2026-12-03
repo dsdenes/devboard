@@ -1511,7 +1511,7 @@ never committed and never written into the host.
 |`blockers.jsonl`|One JSON line per distinct `DEVBOARD-BLOCKED:` marker text an implementation printed.|
 |`session.json`|Machine state: ids, status, worktree, branch, base, decision board, decisions, checkpoints, PR. A checkpoint also carries the forge's `commitUrl` and `checksUrl` once the branch is pushed, and `ciUrl` when the forge reports a CI run for that commit; with no reported run the checks page is the verification link.|
 |`request.json`|Analyst input: goal, decision board, changed files and diffs, previous decisions.|
-|`decisions.json`|The complete decision list the change analyst registered through `flow_decisions_register`.|
+|`decisions.json`|The reconciled decision list: each decision's id, category, concept, description, files, and acceptance. The change analyst registers the raw list through `flow_decisions_register`; the server rewrites the file with the list it publishes.|
 
 `goal.md`, `decision-board.md`, `verification.json`, and `checkpoints.jsonl` are re-read on restore,
 so text a developer or agent changed while the server was down is the text the replacement uses.
@@ -1520,14 +1520,18 @@ accepted signatures, changed files, blockers, and the pull request.
 
 ### Decisions
 
-The change analyst groups every changed file into one or more decisions and registers the complete
-list through the Devboard MCP `flow_decisions_register` tool, which writes `decisions.json`. The prompt
-describes the complete classification and the tool returns the recorded path and count; no answer
-file is requested or parsed. Each decision has a fixed category, a concept, one minimal description,
-and the files it covers. The description is the whole decision: one line, one sentence, at most 120
-characters and 15 words, naming the object and the choice it asks for, with no elaboration
-(`because`, `so that`, `in order to`, `which`, `while`, `to avoid`) and no file path, code
-identifier, or diff statistic. The seven categories are:
+The change analyst groups every changed file into one or more concept decisions and registers the
+complete list through the Devboard MCP `flow_decisions_register` tool, which writes `decisions.json`.
+The prompt describes the complete classification and the tool returns the recorded path and count;
+no answer file is requested or parsed. A decision is one concept, not one changed file: every file
+that expresses the concept is listed in that decision, and a file appears in more than one decision
+only when distinct concepts genuinely touch it. Each decision has a fixed category, a concept naming
+the behavior at stake, one minimal description, and the files it covers. The description is the
+whole decision: one line, one sentence, at most 120 characters and 15 words, naming the concept and
+the choice it asks for, with no elaboration (`because`, `so that`, `in order to`, `which`, `while`,
+`to avoid`) and no file path, code identifier, or diff statistic. The server validates each entry: a
+malformed one is dropped alone while every valid concept decision keeps its complete file set, and
+only files no valid decision names fall back to structure decisions. The seven categories are:
 
 - `contract` — an interface another part of the system or an external caller depends on.
 - `entity` — the identity, lifecycle, or ownership of a domain object.
