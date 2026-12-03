@@ -1236,6 +1236,11 @@ entries are kept and one marker entry stating that earlier activity was trimmed 
 The total serialized state for one repository stays under 32 MiB with 20 concurrent lanes at
 full bounds.
 
+An open epic is an issue carrying the exact `devboard:goal-mode` label, the label `/epic-next`
+files and the Issues worker skips. During the label migration the tracker read also picks up an
+issue carrying `epic` ignoring case or the `devboard-epic` marker, so Goal mode adopts it instead
+of letting it fall between the two modes.
+
 A restored lifecycle that was advancing re-spawns every incomplete lane with the same id, kind,
 epic or record, attempt, recorded activity (as an exact prefix), and lifecycle position:
 implementation lanes receive `/implement-next-epic <epic>`, a generation lane receives
@@ -4185,10 +4190,12 @@ a refused unknown surface.
 
 Issues is the fourth mode in the activity rail, below Goal. Each dashboard controls exactly one
 repository: its own `REPO_DIR`. Starting Issues in one checkout's dashboard polls that checkout's
-origin open issues and starts one ACP agent for every open, unhandled issue in that same poll, up to
-thirty at once. Each issue without the exact `goal` label receives exactly
+origin open issues and starts one ACP agent for every open, unhandled issue Goal mode does not own,
+up to thirty at once. Each issue without the exact `goal` label receives exactly
 `/implement-issue <number>`; each `goal`-labeled issue receives exactly
-`/implement-goal-issue <number>`. A thirty-first ready issue waits in the queue and starts as soon
+`/implement-goal-issue <number>`. An issue carrying `devboard:goal-mode` belongs to Goal mode's
+epic lanes and gets no peer; during the label migration an `epic`-labeled or `devboard-epic`-marked
+issue is skipped the same way. A thirty-first ready issue waits in the queue and starts as soon
 as a running peer finishes; no peer waits for another to finish. A detached worker
 owns the poll loop, the peers, the ledger, the lock, and the activity for one repository, so it
 survives a dashboard restart and two repositories never share a worker. No systemd unit, timer, or
@@ -4258,11 +4265,15 @@ leaves the ledger, so a reopened one is eligible again. A poll with no unhandled
 no peer and publishes `idle`.
 
 The Open issues list and every row's state come from one forge read: the dashboard's own read of
-the origin's open issues. While a page is reading this resource, or a socket client is connected,
-it re-reads every 30 seconds (`DEVBOARD_ISSUES_SYNC_INTERVAL_MS`) and immediately on the first
-read, and publishes the result in the snapshot's `sync` field. A page's own poll is what makes it
-a reading client: the REST transport keeps no command socket, so a read within one sync interval
-plus one page poll is the demand, and the reads a page sends for the issue queue share one
+the origin's open issues. Goal mode's issues are excluded from that list and from its counts: an
+issue carrying the exact `devboard:goal-mode` label belongs to Goal mode's epic lanes, so the
+Issues worker starts no peer for it and the page hides it. While the label migration runs, an
+issue carrying `epic` ignoring case or the `devboard-epic` marker is Goal mode's too. While a page
+is reading this resource, or a socket client is connected, it re-reads every 30 seconds
+(`DEVBOARD_ISSUES_SYNC_INTERVAL_MS`) and immediately on the first read, and publishes the result
+in the snapshot's `sync` field. A page's own poll is what makes it a reading client: the REST
+transport keeps no command socket, so a read within one sync interval plus one page poll is the
+demand, and the reads a page sends for the issue queue share one
 tracker read per interval. That read is the only source of a row: no worker state file, stopped
 worker's memory, or ledger entry adds, removes, or re-states one. The `processing` label is the
 one forge state that marks a run in progress: a running worker ensures the label exists, adds it
@@ -4355,7 +4366,8 @@ issue through the repository's forge, and the emitted goal prompt closes it thro
 MCP `issue_close` tool with that issue number and `reason` `completed`. That tool records the
 closing run, so a finished goal run settles `succeeded` instead of being read as an operator's
 cancellation, and the prompt names no other tracker write. A GitLab goal issue is refused with
-that reason.
+that reason. A `devboard:goal-mode` issue is Goal mode's instead: the Issues worker skips it even
+when it also carries `goal`, and Goal mode's epic lanes implement it.
 
 ### Per-agent state, lifecycle, and history
 
@@ -4717,11 +4729,12 @@ failure and any created issue URL. A successful completion removes the draft fro
 the spec under `.devboard/goals/`, and the next Issues poll lists the new open issue with its
 `goal` badge.
 
-The Open issues list shows exactly the open issues one forge read returns, each with its `goal`
-badge and its `processing` state, so an issue closed in the forge disappears there without waiting
-for the worker and the worker's own poll can never add, remove, or restate a row. Every
-open, unhandled issue gets its own concurrent peer: non-goal issues are prompted with exactly
-`/implement-issue <number>`, goal issues with exactly `/implement-goal-issue <number>`. Each has its
+The Open issues list shows every open issue one forge read returns except Goal mode's, each with
+its `goal` badge and its `processing` state, so an issue closed in the forge disappears there
+without waiting for the worker and the worker's own poll can never add, remove, or restate a row.
+Every open, unhandled issue Goal mode does not own gets its own concurrent peer: non-goal issues
+are prompted with exactly `/implement-issue <number>`, goal issues with exactly
+`/implement-goal-issue <number>`. Each has its
 own run record, activity, and question slot. The snapshot publishes
 `agents: [{ runId, issueNumber, title, startedAt, question, acp }]`, so the Agents page, the
 Overview, and the Runs page address each agent by issue number and run id while several are
