@@ -355,33 +355,47 @@ Phase H.
 
 ## Phase F — Dedupe gate (before any write)
 
-An issue is an epic when it is open and either carries a label named `epic` ignoring case, or
-contains the marker `<!-- devboard-epic -->` in its body.
+An issue is Goal mode's epic when it is open and carries the exact label `devboard:goal-mode`.
+During the label migration, an open issue that carries `epic` ignoring case or the body marker
+`<!-- devboard-epic -->` is a legacy epic: it is still Goal mode's, and this run adopts it by
+adding `devboard:goal-mode` before the open set is used.
 
-1. List the repository's labels once — `<auth> gh label list --search epic --limit 100 --json
-   name`, or `<auth> glab label list --output json`. On Gitea, the read lane of Phase A step 3
-   with `<path>` set to `/labels?limit=100` lists them, each document carrying `name` and `id`.
-   The match is the whole label name being equal to `epic` ignoring case; a name that merely
-   contains it (`type::epic`) is not a match, and `--search` can return such near-misses, so
-   filter what comes back. Zero matches means the label does not exist: go to step 3.
-2. Label exists → list the open issues carrying it, passing the exact spelling the repository
-   stores (`Epic` when that is what it holds — GitLab label names are case-sensitive, and the
-   wrong case silently returns zero, which must not be read as "no epics"):
-   `<auth> gh issue list --label <name> --state open --json number,title,url --limit 100`, or
-   `<auth> glab issue list --label <name> --output json`. On Gitea, the same read lane with
-   `<path>` set to `/issues?state=open&type=issues&labels=<name>&limit=100`.
-3. No such label → search open issue bodies for the marker, scoped to the project:
-   `<auth> gh search issues --repo <project> --match body --state open 'devboard-epic' --json
+1. List the repository's label names — `<auth> gh label list --limit 1000 --json name`, or
+   `<auth> glab label list --output json`. On Gitea, the read lane of Phase A step 3 with
+   `<path>` set to `/labels?limit=100` lists them, each document carrying `name` and `id`.
+   The match is the whole label name equal to `devboard:goal-mode` ignoring case, and, for the
+   migration, the whole name equal to `epic` ignoring case. A name that merely contains one
+   (`type::epic`) is not a match; filter what comes back.
+2. For each exact label found, list the open issues carrying it, passing the spelling the
+   repository stores (`Epic` when that is what it holds — GitLab label names are
+   case-sensitive, and the wrong case silently returns zero, which must not be read as "no
+   epics"): `<auth> gh issue list --label <name> --state open --json
+   number,title,url,labels --limit 100`, or `<auth> glab issue list --label <name> --output
+   json`. On Gitea, the same read lane with `<path>` set to
+   `/issues?state=open&type=issues&labels=<name>&limit=100`.
+3. Always search open issue bodies for the legacy marker, scoped to the project: `<auth> gh
+   search issues --repo <project> --match body --state open 'devboard-epic' --json
    number,title,url --limit 100`, or `<auth> glab issue list --search devboard-epic --in
-   description --output json`. If the CLI cannot search issue bodies at all → halt: the predicate
-   is unverifiable. On Gitea, where no CLI searches, page the open issues with
-   `/issues?state=open&type=issues&limit=50&page=<n>` until a page comes back short, and apply the
-   marker predicate to each `body` in this session.
-4. Record every open epic URL. Open epics are exclusions, not a halt: skip any selected candidate
+   description --output json`. For a match that does not carry `labels` in that answer, read it
+   with `<auth> gh issue view <number> --json labels,body` or the equivalent GitLab read. If the
+   CLI cannot search issue bodies at all → halt: the migration predicate is unverifiable. On
+   Gitea, where no CLI searches, page the open issues with
+   `/issues?state=open&type=issues&limit=50&page=<n>` until a page comes back short, and apply
+   the marker predicate to each `body` in this session.
+4. Adopt every open legacy epic that does not carry `devboard:goal-mode`: create the label when
+   the repository lacks it, then add it to the issue. On GitHub, `<auth> gh label create
+   devboard:goal-mode --force --color 5319e7 --description "Goal mode owns this issue"` followed
+   by `<auth> gh issue edit <number> --add-label devboard:goal-mode`. On GitLab, `<auth> glab
+   label create --name devboard:goal-mode --color 5319e7 --description "Goal mode owns this
+   issue"` when absent, then `<auth> glab issue update <number> --label devboard:goal-mode`. On
+   Gitea, list `/labels`, create the label with `POST /labels` when absent, and add its `id`
+   with `POST /issues/<number>/labels`. A refused write is reported with the issue number and
+   the forge's reason, and the epic stays in the open set; the Issues worker never claims it.
+5. Record every open epic URL. Open epics are exclusions, not a halt: skip any selected candidate
    whose outcome duplicates, overlaps, or re-cuts one of them, and file the remaining candidates.
    Filing zero epics after these exclusions is a valid result. Never comment on an open issue,
-   relabel it, reassign it, close it, or reuse it.
-5. Duplicate goal → search first, then compare, for each selected candidate: fetch open issues
+   reassign it, close it, or reuse it.
+6. Duplicate goal → search first, then compare, for each selected candidate: fetch open issues
    matching the goal document's first heading and its filename stem (`<auth> gh issue list
    --search "<term>" --state open --json number,title,url,body --limit 100`, or `<auth> glab issue
    list --search <term> --in title --output json`, once per term), and skip that candidate when one
@@ -519,7 +533,6 @@ architectural record. No implementation detail is permitted.
 - **Stop conditions** — no attempt cap and no token, time, or cost budget: continue until the
   criteria are verified. Halt only for genuine ambiguity, a risky or irreversible operation, a
   missing prerequisite, or a blocked external dependency.
-- `<!-- devboard-epic -->` — the marker, alone on the final line.
 
 Before writing the body, read it as a product owner with no knowledge of the code. If a sentence
 only makes sense to an implementer, rewrite it as an observable outcome or remove it. Then scan
@@ -532,12 +545,14 @@ damage it; delete it afterwards. On Gitea that file is the API request document 
 object carrying `title`, `body`, and, when the repository has the label, its `id` under `labels`,
 so the body's newlines and quotes are JSON-escaped there rather than shell-escaped.
 
-Labels: `epic` — the exact case variant chosen in Phase F, or `epic` when the repository has none.
-If the label does not exist, create it with the CLI's defaults (`<auth> gh label create epic`, or
-`<auth> glab label create --name epic`). On Gitea, send the write lane of Phase A step 3 with
-`<path>` set to `/labels` and a request document carrying the exact name and a neutral colour of
-`ededed`, because that API requires a colour. Invent no description. Label creation rejected
-(permissions) → create the issue anyway, carrying the marker and no label, and say so in the reply.
+Labels: exactly `devboard:goal-mode`, the label Goal mode owns its issues by. If the label does
+not exist, create it with color `5319e7` and description `Goal mode owns this issue`:
+`<auth> gh label create devboard:goal-mode --force --color 5319e7 --description "Goal mode owns
+this issue"`, or `<auth> glab label create --name devboard:goal-mode --color 5319e7
+--description "Goal mode owns this issue"`. On Gitea, send the write lane of Phase A step 3 with
+`<path>` set to `/labels` and a request document carrying the exact name and colour `5319e7`.
+Label creation rejected (permissions) → halt: an unlabeled epic would be claimed by the Issues
+worker, so no issue is created.
 
 No other label, tracker milestone, assignee, project, type, or template may be set or invented;
 forge issue templates are not used, because the body contract above is fixed. On GitLab, never use
@@ -546,8 +561,9 @@ the native epic object and never pass `--epic`: the deliverable is a plain issue
 Create each epic non-interactively from the repository root, so the CLI — or the wrapper on
 Gitea — infers the project from `origin`:
 
-- `<auth> gh issue create --title <title> --body-file <file> --label <label>`
-- `<auth> glab issue create --title <title> --description-file <file> --label <label> --yes`
+- `<auth> gh issue create --title <title> --body-file <file> --label devboard:goal-mode`
+- `<auth> glab issue create --title <title> --description-file <file> --label
+  devboard:goal-mode --yes`
 - on Gitea, the write lane of Phase A step 3 with `<path>` set to `/issues` and its request file
   the document above; that API takes label ids rather than names, so the `id` Phase F's listing or
   the label creation returned is what its `labels` carries, and its response names the issue's

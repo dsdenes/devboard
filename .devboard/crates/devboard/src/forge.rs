@@ -6713,6 +6713,32 @@ pub fn has_processing_label(labels: &[String]) -> bool {
     labels.iter().any(|label| label == PROCESSING_LABEL)
 }
 
+/// The exact label Goal mode puts on every issue it owns. The Issues worker
+/// never starts a Goal-mode issue, so the Issues worker and Goal mode's epic
+/// lanes can run at the same time without claiming the same issue.
+pub const GOAL_MODE_LABEL: &str = "devboard:goal-mode";
+/// The label Goal mode put on epics before [`GOAL_MODE_LABEL`]. It is
+/// recognized only while an epic filed before the rename is adopted; a new
+/// epic never carries it.
+pub const LEGACY_EPIC_LABEL: &str = "epic";
+/// The body marker Goal mode put on an epic when the old label could not be
+/// created. It is recognized on the same one-time adoption path.
+pub const LEGACY_EPIC_MARKER: &str = "devboard-epic";
+
+/// True when Goal mode owns this issue.
+///
+/// The Issues worker hides such an issue and starts no peer for it. Goal
+/// mode's epic lanes implement it. The legacy label and marker keep an epic
+/// filed before the rename from falling between the two modes while Goal mode
+/// adopts it.
+pub fn is_goal_mode_issue(labels: &[String], body: &str) -> bool {
+    labels.iter().any(|label| label == GOAL_MODE_LABEL)
+        || labels
+            .iter()
+            .any(|label| label.eq_ignore_ascii_case(LEGACY_EPIC_LABEL))
+        || body.contains(LEGACY_EPIC_MARKER)
+}
+
 /// The identity every duplicate comparison uses: lowercase, whitespace
 /// collapsed, trimmed.
 pub fn normalize_issue_title(title: &str) -> String {

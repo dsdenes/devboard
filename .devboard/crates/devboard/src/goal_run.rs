@@ -4557,9 +4557,11 @@ fn git_detail(result: &crate::git::GitResult) -> String {
 // Tracker
 // ---------------------------------------------------------------------------
 
-/// Finds every open epic on the origin tracker. An issue is an epic when it is
-/// open and either carries the label `epic` ignoring case or contains the
-/// `devboard-epic` marker in its body.
+/// Finds every open epic on the origin tracker. An issue is Goal mode's when
+/// it is open and carries the exact `devboard:goal-mode` label. An epic filed
+/// before the label was renamed is still one while it carries `epic` ignoring
+/// case or the `devboard-epic` marker in its body, so it is adopted instead of
+/// falling between the two modes.
 async fn find_open_epics(repo_dir: &Path, timeout_ms: u64) -> Result<Vec<Epic>, String> {
     let deadline = now_millis() + timeout_ms;
     let remote = crate::git::run_git(
@@ -4637,13 +4639,7 @@ async fn gitea_epics(
         .map_err(|error| error.message)?;
     Ok(issues
         .into_iter()
-        .filter(|issue| {
-            issue
-                .labels
-                .iter()
-                .any(|label| label.to_lowercase() == "epic")
-                || issue.body.contains("devboard-epic")
-        })
+        .filter(|issue| forge::is_goal_mode_issue(&issue.labels, &issue.body))
         .map(|issue| Epic {
             number: issue.number,
             title: issue.title,
@@ -4699,27 +4695,40 @@ async fn github_epics(
     let labels = command_json(
         exec,
         cwd,
-        &[
-            "gh", "label", "list", "--search", "epic", "--limit", "100", "--json", "name",
-        ],
+        &["gh", "label", "list", "--limit", "1000", "--json", "name"],
         environment,
         timeout_ms,
         "list tracker labels",
     )
     .await?;
-    let label = labels
-        .as_array()
-        .and_then(|entries| {
-            entries.iter().find(|entry| {
-                entry
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|name| name.to_lowercase() == "epic")
-            })
-        })
-        .and_then(|entry| entry.get("name").and_then(Value::as_str))
-        .map(str::to_string);
-
+    let mut groups: Vec<Vec<Epic>> = Vec::new();
+    for wanted in [forge::GOAL_MODE_LABEL, forge::LEGACY_EPIC_LABEL] {
+        let Some(name) = stored_label(&labels, wanted) else {
+            continue;
+        };
+        let labelled = command_json(
+            exec,
+            cwd,
+            &[
+                "gh",
+                "issue",
+                "list",
+                "--label",
+                &name,
+                "--state",
+                "open",
+                "--json",
+                "number,title,url",
+                "--limit",
+                "100",
+            ],
+            environment,
+            timeout_ms,
+            "list open epics",
+        )
+        .await?;
+        groups.push(all_epics(&labelled));
+    }
     let body = command_json(
         exec,
         cwd,
@@ -4733,7 +4742,7 @@ async fn github_epics(
             "body",
             "--state",
             "open",
-            "devboard-epic",
+            forge::LEGACY_EPIC_MARKER,
             "--json",
             "number,title,url",
             "--limit",
@@ -4744,32 +4753,18 @@ async fn github_epics(
         "search open epics",
     )
     .await?;
-    let body_epics = all_epics(&body);
-    let Some(label) = label else {
-        return Ok(body_epics);
-    };
-    let labelled = command_json(
-        exec,
-        cwd,
-        &[
-            "gh",
-            "issue",
-            "list",
-            "--label",
-            &label,
-            "--state",
-            "open",
-            "--json",
-            "number,title,url",
-            "--limit",
-            "100",
-        ],
-        environment,
-        timeout_ms,
-        "list open epics",
-    )
-    .await?;
-    Ok(union_epics([all_epics(&labelled), body_epics]))
+    groups.push(all_epics(&body));
+    Ok(union_epics(groups))
+}
+
+/// The exact spelling the repository stores for `wanted`, ignoring case.
+fn stored_label(labels: &Value, wanted: &str) -> Option<String> {
+    labels.as_array().and_then(|entries| {
+        entries.iter().find_map(|entry| {
+            let name = entry.get("name").and_then(Value::as_str)?;
+            name.eq_ignore_ascii_case(wanted).then(|| name.to_string())
+        })
+    })
 }
 
 async fn gitlab_epics(
@@ -4787,19 +4782,24 @@ async fn gitlab_epics(
         "list tracker labels",
     )
     .await?;
-    let label = labels
-        .as_array()
-        .and_then(|entries| {
-            entries.iter().find(|entry| {
-                entry
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|name| name.to_lowercase() == "epic")
-            })
-        })
-        .and_then(|entry| entry.get("name").and_then(Value::as_str))
-        .map(str::to_string);
-
+    let mut groups: Vec<Vec<Epic>> = Vec::new();
+    for wanted in [forge::GOAL_MODE_LABEL, forge::LEGACY_EPIC_LABEL] {
+        let Some(name) = stored_label(&labels, wanted) else {
+            continue;
+        };
+        let labelled = command_json(
+            exec,
+            cwd,
+            &[
+                "glab", "issue", "list", "--label", &name, "--output", "json",
+            ],
+            environment,
+            timeout_ms,
+            "list open epics",
+        )
+        .await?;
+        groups.push(all_epics(&labelled));
+    }
     let body = command_json(
         exec,
         cwd,
@@ -4808,7 +4808,7 @@ async fn gitlab_epics(
             "issue",
             "list",
             "--search",
-            "devboard-epic",
+            forge::LEGACY_EPIC_MARKER,
             "--in",
             "description",
             "--output",
@@ -4819,22 +4819,8 @@ async fn gitlab_epics(
         "search open epics",
     )
     .await?;
-    let body_epics = all_epics(&body);
-    let Some(label) = label else {
-        return Ok(body_epics);
-    };
-    let labelled = command_json(
-        exec,
-        cwd,
-        &[
-            "glab", "issue", "list", "--label", &label, "--output", "json",
-        ],
-        environment,
-        timeout_ms,
-        "list open epics",
-    )
-    .await?;
-    Ok(union_epics([all_epics(&labelled), body_epics]))
+    groups.push(all_epics(&body));
+    Ok(union_epics(groups))
 }
 
 fn all_epics(value: &Value) -> Vec<Epic> {
@@ -4865,7 +4851,7 @@ fn all_epics(value: &Value) -> Vec<Epic> {
     epics
 }
 
-fn union_epics(groups: [Vec<Epic>; 2]) -> Vec<Epic> {
+fn union_epics(groups: Vec<Vec<Epic>>) -> Vec<Epic> {
     let mut merged: Vec<Epic> = Vec::new();
     for group in groups {
         for epic in group {

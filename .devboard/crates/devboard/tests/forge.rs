@@ -2543,6 +2543,18 @@ fn processing_labels_and_titles_normalize_for_duplicate_comparison() {
 }
 
 #[test]
+fn goal_mode_owns_its_label_and_the_legacy_epic_markers() {
+    assert_eq!(GOAL_MODE_LABEL, "devboard:goal-mode");
+    assert!(is_goal_mode_issue(&[GOAL_MODE_LABEL.to_string()], ""));
+    assert!(is_goal_mode_issue(&["Epic".to_string()], ""));
+    assert!(is_goal_mode_issue(&[], "<!-- devboard-epic -->"));
+    // A goal specification is the Issues worker's to implement; it is not a
+    // Goal-mode epic even when it also carries the goal label.
+    assert!(!is_goal_mode_issue(&["goal".to_string()], "A goal spec"));
+    assert!(!is_goal_mode_issue(&[], "An ordinary issue"));
+}
+
+#[test]
 fn draft_state_follows_every_gitea_wip_prefix_case_insensitively() {
     for title in [
         "WIP: x", "WIP:x", "wip: x", "WiP:x", "[WIP] x", "[wip] x", "[WiP]x",

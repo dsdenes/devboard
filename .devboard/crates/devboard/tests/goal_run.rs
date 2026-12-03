@@ -100,6 +100,16 @@ async fn tracker_issues(State(fixture): State<PathBuf>) -> Json<Value> {
         .filter_map(|entry| {
             let number = entry.get("number")?.as_i64()?;
             let title = entry.get("title")?.as_str()?;
+            // A fixture without labels is a current epic; one that names its
+            // labels or body is a legacy epic the migration still reads.
+            let labels = entry
+                .get("labels")
+                .cloned()
+                .unwrap_or_else(|| json!([{"name": "devboard:goal-mode"}]));
+            let body = entry
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or("An epic body.");
             Some(json!({
                 "number": number,
                 "title": title,
@@ -107,8 +117,8 @@ async fn tracker_issues(State(fixture): State<PathBuf>) -> Json<Value> {
                 "created_at": "2024-01-02T03:04:05Z",
                 "closed_at": Value::Null,
                 "state": "open",
-                "body": "devboard-epic",
-                "labels": [{"name": "epic"}],
+                "body": body,
+                "labels": labels,
             }))
         })
         .collect();
@@ -392,6 +402,55 @@ async fn lifecycle_starts_lanes_relays_activity_and_finishes() {
             .is_some_and(|lanes| lanes.iter().all(|lane| lane["status"] == "closed")),
         "every lane is closed: {state:?}"
     );
+}
+
+/// An epic filed before the label rename must not fall between the two modes:
+/// Goal mode still reads it, starts its lane, and adopts the new label in the
+/// implementation run.
+#[tokio::test]
+async fn lifecycle_reads_a_legacy_epic_before_adoption() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("legacy-epic");
+    let tracker_file = scratch.path().join("tracker.json");
+    std::fs::write(
+        &tracker_file,
+        serde_json::to_string(&json!([
+            {"number": 7, "title": "Legacy epic", "labels": [{"name": "epic"}]}
+        ]))
+        .expect("tracker JSON"),
+    )
+    .expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+    let command = stub_command(
+        &scratch,
+        &[&format!("--fixture-tracker={}", tracker_file.display())],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+
+    let frames = collect_until(
+        &mut inbox,
+        |frame| {
+            frame["type"] == "runStarted"
+                && frame["kind"] == "implementation"
+                && frame["title"] == "Legacy epic"
+        },
+        20_000,
+    )
+    .await;
+    assert!(
+        has_frame(&frames, |frame| {
+            frame["type"] == "runStarted"
+                && frame["kind"] == "implementation"
+                && frame["title"] == "Legacy epic"
+        }),
+        "the legacy epic starts a lane: {frames:?}"
+    );
+    app.command(&conn, Command::StopLifecycle).await;
 }
 
 /// Aborts the test binary when a lane deadlocks the runtime, so a regression

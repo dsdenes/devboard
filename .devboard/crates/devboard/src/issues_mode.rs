@@ -36,9 +36,21 @@ const ACTIVITY_PREVIEW_LINES: usize = 100;
 /// The bytes those lines may cost together; a page reads every two seconds.
 const ACTIVITY_PREVIEW_BYTES: usize = 16 * 1024;
 
-/// A goal issue carries the one label the goal lifecycle claims.
+/// A goal issue carries the exact label a goal specification claims. The
+/// Issues worker implements it with `/implement-goal-issue`.
 fn is_goal_issue(issue: &Issue) -> bool {
     issue.labels.iter().any(|label| label == GOAL_LABEL)
+}
+
+/// True when Goal mode owns this issue, so the Issues worker hides it and
+/// starts no peer for it. Goal mode's epic lanes implement it.
+fn is_goal_mode_issue(issue: &Issue) -> bool {
+    crate::forge::is_goal_mode_issue(&issue.labels, issue.body.as_deref().unwrap_or_default())
+}
+
+/// [`is_goal_mode_issue`] for a row the queue carries.
+fn is_goal_mode_queued(issue: &QueuedIssue) -> bool {
+    crate::forge::is_goal_mode_issue(&issue.labels, issue.body.as_deref().unwrap_or_default())
 }
 
 /// The command's grace, after which a worker the table proves is signalled.
@@ -1287,7 +1299,8 @@ fn is_queued(value: &Value) -> bool {
 }
 
 /// The Open issues list: the open issues the dashboard's own forge read
-/// returned, plus every issue a live worker reports it is processing.
+/// returned, plus every issue a live worker reports it is processing, minus
+/// every issue Goal mode owns.
 ///
 /// The dashboard reads the tracker on its own slower cadence, so a worker can
 /// start a run for an issue that read does not list yet: the Queue page then
@@ -1299,11 +1312,15 @@ fn is_queued(value: &Value) -> bool {
 fn queue_rows(open: Option<Vec<Issue>>, states: &[IssuesState]) -> Vec<QueuedIssue> {
     let mut rows: Vec<QueuedIssue> = open
         .unwrap_or_default()
-        .iter()
-        .map(|issue| QueuedIssue::from_issue(issue, None, None))
+        .into_iter()
+        .filter(|issue| !is_goal_mode_issue(issue))
+        .map(|issue| QueuedIssue::from_issue(&issue, None, None))
         .collect();
     for state in states {
         for issue in &state.queue {
+            if is_goal_mode_queued(issue) {
+                continue;
+            }
             if issue.agent_run_id.is_none() {
                 continue;
             }
@@ -4213,18 +4230,19 @@ impl IssuesBridge {
         published: Option<&IssuesState>,
         states: &[IssuesState],
     ) -> Vec<QueuedIssue> {
-        let queue = match published {
+        let mut queue = match published {
             Some(state) => state.queue.clone(),
             None => self.queue_for(states),
         };
+        // A worker publishes its full queue so prompt templates keep every
+        // open issue; the page never shows Goal mode's rows.
+        queue.retain(|row| !is_goal_mode_queued(row));
         let closed = operator_closed_numbers(&self.state_dir, &self.repo_dir);
         if closed.is_empty() {
             return queue;
         }
+        queue.retain(|row| !closed.contains(&row.number));
         queue
-            .into_iter()
-            .filter(|row| !closed.contains(&row.number))
-            .collect()
     }
 
     fn active_run_ids(&self, snapshot: &Value) -> Vec<String> {
@@ -6633,6 +6651,7 @@ impl IssuesWorker {
             .state
             .queue
             .iter()
+            .filter(|issue| !is_goal_mode_queued(issue))
             .filter(|issue| !issue.handled)
             .filter(|issue| {
                 !self
@@ -6948,6 +6967,11 @@ impl IssuesWorker {
                 break;
             }
             if issue.handled {
+                continue;
+            }
+            // Goal mode owns its epics. The Issues worker never claims one,
+            // so both modes can run against the same repository.
+            if is_goal_mode_queued(&issue) {
                 continue;
             }
             if let Some(until) = self.dismissed.get(&issue.number) {
@@ -8625,6 +8649,12 @@ mod tests {
         }
     }
 
+    fn issue_with_body(number: u64, labels: &[&str], body: &str) -> Issue {
+        let mut issue = issue(number, labels);
+        issue.body = Some(body.to_string());
+        issue
+    }
+
     /// A checkout whose `origin` names a Gitea repository, so the shared forge
     /// client resolves that forge instead of a real one.
     fn forge_checkout(label: &str, remote: &str) -> PathBuf {
@@ -10273,6 +10303,59 @@ mod tests {
             .push(QueuedIssue::from_issue(&issue(17, &["scout"]), None, None));
         let rows = queue_rows(Some(Vec::new()), std::slice::from_ref(&state));
         assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn goal_mode_issues_are_hidden_from_the_open_queue() {
+        let mut state = empty_state("acme/app", "repo", 1_000, "running");
+        state.queue.push(QueuedIssue::from_issue(
+            &issue(21, &[crate::forge::GOAL_MODE_LABEL]),
+            None,
+            Some("run-21".to_string()),
+        ));
+        let open = vec![
+            issue(17, &[]),
+            issue(18, &[GOAL_LABEL]),
+            issue(19, &[crate::forge::GOAL_MODE_LABEL]),
+            issue_with_body(20, &[], "<!-- devboard-epic -->"),
+            issue(22, &["epic"]),
+        ];
+        let rows = queue_rows(Some(open), std::slice::from_ref(&state));
+        assert_eq!(
+            rows.iter().map(|row| row.number).collect::<Vec<_>>(),
+            vec![17, 18],
+            "only the Issues worker's own issues stay in the queue"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_goal_mode_queued_issue_starts_no_peer() {
+        let (repo, state) = unit_root("goal-mode-skip");
+        let mut worker = worker(&repo, &state);
+        let current = issue(31, &[crate::forge::GOAL_MODE_LABEL]);
+        let legacy = issue(32, &["epic"]);
+        let marker = issue_with_body(33, &[], "<!-- devboard-epic -->");
+        worker.state.queue = vec![
+            worker.queued(&current),
+            worker.queued(&legacy),
+            worker.queued(&marker),
+        ];
+
+        worker.maybe_trigger().await;
+
+        assert!(worker.active.is_empty(), "Goal mode owns every row");
+        assert!(worker.runs.is_empty(), "no run is written");
+        assert_eq!(worker.state.lifecycle, "idle");
+        assert!(worker.state.last_error.is_none());
+    }
+
+    #[test]
+    fn a_goal_spec_keeps_its_goal_command() {
+        assert_eq!(
+            prompt_for(&issue(7, &[GOAL_LABEL])),
+            "/implement-goal-issue 7"
+        );
+        assert_eq!(prompt_for(&issue(8, &[])), "/implement-issue 8");
     }
 
     /// A control file's stamp must not come from the wall clock alone: a step
