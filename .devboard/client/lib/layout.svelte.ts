@@ -8,12 +8,23 @@ export interface WorkspaceTab {
   title: string;
 }
 
+/**
+ * The collapsed Flow menu groups and folders of one Flow session. Only the
+ * collapsed keys are stored: an absent key is expanded, which is also every
+ * group's and folder's state while no layout remembers this session.
+ */
+export interface FlowMenuState {
+  sessionId: string | null;
+  collapsed: string[];
+}
+
 interface LayoutSnapshot {
   version: 1;
   mode: Mode;
   theme: Theme;
   tabs: Record<Mode, WorkspaceTab[]>;
   activeTab: Record<Mode, string | null>;
+  flowMenu: FlowMenuState;
 }
 
 export const LAYOUT_KEY = "devboard.layout.v1";
@@ -40,6 +51,14 @@ export const FLOW_GOAL_TAB: WorkspaceTab = {
   kind: "flow-goal",
   resourceId: "flow-goal",
   title: "Goal",
+};
+
+/** The page that carries the session's pull request details and controls. */
+export const FLOW_PULL_REQUEST_TAB: WorkspaceTab = {
+  id: "pull-request",
+  kind: "pull-request",
+  resourceId: "pull-request",
+  title: "Pull request",
 };
 
 export const THEME_KEY = "devboard.theme";
@@ -146,6 +165,21 @@ function normalizeTab(mode: Mode, tab: WorkspaceTab): WorkspaceTab {
   return tab;
 }
 
+function defaultFlowMenu(): FlowMenuState {
+  return { sessionId: null, collapsed: [] };
+}
+
+function readFlowMenu(value: unknown): FlowMenuState {
+  if (typeof value !== "object" || value === null) return defaultFlowMenu();
+  const record = value as Record<string, unknown>;
+  return {
+    sessionId: typeof record.sessionId === "string" ? record.sessionId : null,
+    collapsed: Array.isArray(record.collapsed)
+      ? record.collapsed.filter((key): key is string => typeof key === "string")
+      : [],
+  };
+}
+
 function readSnapshot(): LayoutSnapshot | null {
   try {
     const raw = localStorage.getItem(LAYOUT_KEY);
@@ -179,6 +213,7 @@ function readSnapshot(): LayoutSnapshot | null {
       theme,
       tabs: nextTabs,
       activeTab: nextActive,
+      flowMenu: readFlowMenu(snapshot.flowMenu),
     };
   } catch {
     return null;
@@ -190,6 +225,8 @@ export class LayoutStore {
   theme = $state<Theme>("dark");
   tabs = $state<Record<Mode, WorkspaceTab[]>>(defaultTabs());
   activeTab = $state<Record<Mode, string | null>>(defaultActive());
+  /** The collapsed Flow menu groups and folders; expanded is the default. */
+  flowMenu = $state<FlowMenuState>(defaultFlowMenu());
   /** Bumping the epoch remounts PaneForge groups so stored split sizes are gone. */
   epoch = $state(0);
 
@@ -200,6 +237,7 @@ export class LayoutStore {
       this.theme = snapshot.theme;
       this.tabs = snapshot.tabs;
       this.activeTab = snapshot.activeTab;
+      this.flowMenu = snapshot.flowMenu;
     } else {
       try {
         const stored = localStorage.getItem(THEME_KEY);
@@ -217,6 +255,27 @@ export class LayoutStore {
 
   tab(mode: Mode, id: string): WorkspaceTab | null {
     return this.tabs[mode].find((tab) => tab.id === id) ?? null;
+  }
+
+  /**
+   * Whether one group or folder is collapsed for this Flow session. State
+   * saved for another session never applies: that session opens expanded.
+   */
+  flowMenuCollapsed(sessionId: string | null, key: string): boolean {
+    return this.flowMenu.sessionId === sessionId && this.flowMenu.collapsed.includes(key);
+  }
+
+  /** Toggles one group or folder and saves the layout for this session. */
+  toggleFlowMenu(sessionId: string | null, key: string): void {
+    const collapsed =
+      this.flowMenu.sessionId === sessionId ? this.flowMenu.collapsed : [];
+    this.flowMenu = {
+      sessionId,
+      collapsed: collapsed.includes(key)
+        ? collapsed.filter((entry) => entry !== key)
+        : [...collapsed, key],
+    };
+    this.persist();
   }
 
   setMode(mode: Mode): void {
@@ -283,6 +342,7 @@ export class LayoutStore {
     this.mode = "goal";
     this.tabs = defaultTabs();
     this.activeTab = defaultActive();
+    this.flowMenu = defaultFlowMenu();
     this.setTheme("dark");
     this.epoch += 1;
   }
@@ -294,6 +354,7 @@ export class LayoutStore {
       theme: this.theme,
       tabs: this.tabs,
       activeTab: this.activeTab,
+      flowMenu: this.flowMenu,
     };
   }
 

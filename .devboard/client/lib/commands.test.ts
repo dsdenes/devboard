@@ -101,10 +101,12 @@ test("every workspace tab is reachable under a title that names its mode", () =>
   ]);
 });
 
-test("Flow offers exactly the Implementation, Flow goal, and History pages", () => {
+test("Flow offers exactly the Implementation, Decision board, Goal, History, and Pull request pages", () => {
   const ids = new Set(buildCommands(context).map((command) => command.id));
 
   expect(ids.has("open.flow.implementation")).toBe(true);
+  expect(ids.has("open.flow.decision-board")).toBe(true);
+  expect(ids.has("open.flow.pull-request")).toBe(true);
   expect(ids.has("open.flow.flow-goal")).toBe(true);
   expect(ids.has("open.flow.history")).toBe(true);
   for (const removed of [
@@ -129,6 +131,8 @@ test("every Flow page command opens a surface this revision renders", () => {
 
   expect(tabs.map((tab) => [tab.id, tab.kind])).toEqual([
     ["implementation", "implementation"],
+    ["decision-board", "decision-board"],
+    ["pull-request", "pull-request"],
     ["flow-goal", "flow-goal"],
     ["history", "history"],
   ]);

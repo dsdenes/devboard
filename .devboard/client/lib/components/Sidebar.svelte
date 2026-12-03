@@ -27,7 +27,10 @@
   import { statusTone } from "../status-tone";
   import { layout } from "../layout.svelte";
   import type { WorkspaceTab } from "../layout.svelte";
-  import type { DiscoverSkillState, DiscoverTab, Lane, Mode } from "../types";
+  import type { DiscoverSkillState, DiscoverTab, FlowCheckpoint, FlowFile, Lane, Mode } from "../types";
+  import FlowChangedFilesGroup from "./FlowChangedFilesGroup.svelte";
+  import FlowCommitsGroup from "./FlowCommitsGroup.svelte";
+  import FlowPullRequestGroup from "./FlowPullRequestGroup.svelte";
 
   interface Props {
     openTab: (mode: Mode, tab: WorkspaceTab) => void;
@@ -203,6 +206,19 @@
 
   function open(mode: Mode, id: string, kind: string, resourceId: string, title: string): void {
     openTab(mode, { id, kind, resourceId, title });
+  }
+
+  /** The Flow menu's file, commit, and pull request rows open their pages. */
+  function openFlowFile(file: FlowFile): void {
+    open("flow", `file:${file.path}`, "file", file.path, "File diff");
+  }
+
+  function openFlowCheckpoint(entry: FlowCheckpoint): void {
+    open("flow", `checkpoint:${entry.id}`, "checkpoint", entry.id, `${entry.commit} ${entry.summary}`);
+  }
+
+  function openFlowPullRequest(): void {
+    open("flow", "pull-request", "pull-request", "pull-request", "Pull request");
   }
 
   /** Opens a lane and keeps focus on its tab, so focus and selection move together. */
@@ -534,6 +550,9 @@
         {:else}
           <p class="sidebar-empty">No decisions yet.</p>
         {/each}
+        <FlowChangedFilesGroup openFile={openFlowFile} />
+        <FlowCommitsGroup openCheckpoint={openFlowCheckpoint} />
+        <FlowPullRequestGroup openPullRequest={openFlowPullRequest} />
         <Button
           bare
           class="sidebar-item"

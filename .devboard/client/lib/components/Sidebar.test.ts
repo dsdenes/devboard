@@ -145,6 +145,7 @@ function resetStores(): void {
   goalDrafts.draftRuns = {};
   goalDrafts.drafts = [];
   flow.status = "none";
+  flow.sessionId = null;
   flow.decisionBoard = "";
   flow.decisions = [];
   flow.files = [];
@@ -152,6 +153,7 @@ function resetStores(): void {
   flow.blockers = [];
   flow.question = null;
   flow.pr = null;
+  layout.flowMenu = { sessionId: null, collapsed: [] };
   agents.snapshots = {};
   delivery.reset();
   saveFeedback.dismiss();
@@ -892,8 +894,9 @@ test("the Issues entries read only the issues snapshot and draft runs", async ()
   expect(drafts()?.getAttribute("data-run-state")).toBe("failed");
 });
 
-test("Flow mode lists the Decision board with its decisions beside the goal and history", async () => {
+test("Flow mode orders the board and its decisions before the three new groups", async () => {
   layout.mode = "flow";
+  flow.sessionId = "flow-1";
   flow.status = "running";
   flow.question = null;
   flow.decisions = [
@@ -905,9 +908,6 @@ test("Flow mode lists the Decision board with its decisions beside the goal and 
       files: [],
       accepted: false,
     },
-  ];
-  flow.files = [
-    { path: "src/a.ts", status: "modified", insertions: 2, deletions: 1, diff: "" },
   ];
   flow.blockers = [
     { id: "b1", timestamp: "2026-11-01T00:00:00.000Z", text: "Blocked", dismissed: false },
@@ -922,9 +922,34 @@ test("Flow mode lists the Decision board with its decisions beside the goal and 
     "Implementation",
     "Decision board",
     "The decision concept",
+    "Changed files",
+    "Commits",
+    "Pull request",
+    "Pull request",
     "Goal",
     "History",
   ]);
+
+  const headers = [
+    ...document.querySelectorAll(
+      '[data-testid="flow-files-group-header"], [data-testid="flow-commits-group-header"], [data-testid="flow-pr-group-header"]',
+    ),
+  ];
+  expect(headers.map((header) => header.getAttribute("data-testid"))).toEqual([
+    "flow-files-group-header",
+    "flow-commits-group-header",
+    "flow-pr-group-header",
+  ]);
+  const decisionRow = document.querySelector('[data-command="flow.decision.open.w1"]');
+  const goalRow = document.querySelector('[data-command="open.flow.flow-goal"]');
+  expect(
+    (decisionRow as Node).compareDocumentPosition(headers[0] as Node) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    (headers[2] as Node).compareDocumentPosition(goalRow as Node) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 
   const implementation = document.querySelector(
     '[data-command="open.flow.implementation"][data-run-state]',
@@ -934,8 +959,6 @@ test("Flow mode lists the Decision board with its decisions beside the goal and 
   for (const removed of [
     "open.flow.overview",
     "open.flow.steering",
-    "flow.file.open.src/a.ts",
-    "flow.checkpoint.open.cp-0",
     "flow.blocker.open.b1",
   ]) {
     expect(document.querySelector(`[data-command="${removed}"]`)).toBeNull();
@@ -947,24 +970,177 @@ test("Flow mode lists the Decision board with its decisions beside the goal and 
   expect(badgeText(implementation as Element)).toBe("answer");
 });
 
-test("Flow keeps the pull request off the sidebar", async () => {
+test("Changed files is a folder tree whose file rows carry one status letter", async () => {
   layout.mode = "flow";
-  layout.activeTab.flow = "flow-goal";
+  flow.sessionId = "flow-tree";
+  flow.files = [
+    { path: "src/a.ts", status: "modified", insertions: 2, deletions: 1, diff: "" },
+    { path: "src/lib/deep/file.ts", status: "added", insertions: 4, deletions: 0, diff: "" },
+    { path: "docs/readme.md", status: "deleted", insertions: 0, deletions: 3, diff: "" },
+    { path: "root.txt", status: "renamed", insertions: 1, deletions: 1, diff: "" },
+  ];
+  mount();
+  await tick();
+
+  const rows = [
+    ...document.querySelectorAll(
+      '[data-testid="flow-files-tree"] [data-testid="flow-file-tree-folder"], [data-testid="flow-files-tree"] [data-testid="flow-file-tree-file"]',
+    ),
+  ];
+  expect(rows.map((row) => row.getAttribute("data-path"))).toEqual([
+    "docs",
+    "docs/readme.md",
+    "src",
+    "src/lib",
+    "src/lib/deep",
+    "src/lib/deep/file.ts",
+    "src/a.ts",
+    "root.txt",
+  ]);
+
+  const files = [
+    ...document.querySelectorAll('[data-testid="flow-file-tree-file"]'),
+  ].map((row) => [
+    row.getAttribute("data-path"),
+    row.querySelector(".sidebar-item__label")?.textContent?.trim(),
+    row.querySelector(".badge")?.textContent?.trim(),
+  ]);
+  expect(files).toEqual([
+    ["docs/readme.md", "readme.md", "D"],
+    ["src/lib/deep/file.ts", "file.ts", "A"],
+    ["src/a.ts", "a.ts", "M"],
+    ["root.txt", "root.txt", "R"],
+  ]);
+
+  const header = document.querySelector('[data-testid="flow-files-group-header"]');
+  expect(header?.getAttribute("aria-expanded")).toBe("true");
+  expect(header?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe("4");
+
+  const src = () =>
+    document.querySelector('[data-testid="flow-file-tree-folder"][data-path="src"]');
+  await fireEvent.click(src() as Element);
+  await tick();
+  expect(src()?.getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelector('[data-path="src/a.ts"]')).toBeNull();
+  expect(document.querySelector('[data-path="src/lib/deep/file.ts"]')).toBeNull();
+  expect(document.querySelector('[data-path="docs/readme.md"]')).not.toBeNull();
+
+  await fireEvent.click(src() as Element);
+  await tick();
+  expect(src()?.getAttribute("aria-expanded")).toBe("true");
+  expect(document.querySelector('[data-path="src/a.ts"]')).not.toBeNull();
+  expect(document.querySelector('[data-path="src/lib/deep/file.ts"]')).not.toBeNull();
+});
+
+test("the Changed files group collapses and expands from its header", async () => {
+  layout.mode = "flow";
+  flow.sessionId = "flow-collapse";
+  flow.files = [{ path: "src/a.ts", status: "modified", insertions: 1, deletions: 0, diff: "" }];
+  mount();
+  await tick();
+
+  const header = () => document.querySelector('[data-testid="flow-files-group-header"]');
+  expect(header()?.getAttribute("aria-expanded")).toBe("true");
+  await fireEvent.click(header() as Element);
+  await tick();
+  expect(header()?.getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelector('[data-testid="flow-files-tree"]')).toBeNull();
+  expect(document.querySelector('[data-path="src/a.ts"]')).toBeNull();
+  // A collapsed group keeps its header and its count.
+  expect(header()?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe("1");
+
+  await fireEvent.click(header() as Element);
+  await tick();
+  expect(header()?.getAttribute("aria-expanded")).toBe("true");
+  expect(document.querySelector('[data-path="src/a.ts"]')).not.toBeNull();
+});
+
+test("the Commits group carries the commit count, rows, and its toggle", async () => {
+  layout.mode = "flow";
+  flow.sessionId = "flow-commits";
+  flow.checkpoints = [
+    {
+      id: "cp-1",
+      timestamp: "2026-11-01T01:00:00.000Z",
+      summary: "One checkpoint summary",
+      files: 1,
+      commit: "abcdef1",
+      verification: "passed",
+    },
+  ];
+  mount();
+  await tick();
+
+  const header = () => document.querySelector('[data-testid="flow-commits-group-header"]');
+  expect(header()?.getAttribute("aria-expanded")).toBe("true");
+  expect(header()?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe("1");
+  const row = document.querySelector('[data-testid="flow-commit-row"]');
+  expect(row?.textContent).toContain("abcdef1");
+  expect(row?.textContent).toContain("One checkpoint summary");
+  expect(row?.querySelector(".badge")?.textContent?.trim()).toBe("passed");
+
+  await fireEvent.click(header() as Element);
+  await tick();
+  expect(header()?.getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelector('[data-testid="flow-commit-row"]')).toBeNull();
+});
+
+test("the Pull request group holds one row that opens the pull request page", async () => {
+  layout.mode = "flow";
+  flow.sessionId = "flow-pr";
+  flow.status = "stopped";
   flow.pr = {
     forge: "github",
     number: 2348,
     url: "https://github.com/dsdenes/devboard/pull/2348",
-    state: "live",
+    state: "draft",
   };
+  const opened: Array<[string, string]> = [];
+  render(Sidebar, {
+    props: { openTab: (mode, tab) => opened.push([mode, tab.id]) },
+  });
+  await tick();
+
+  const header = () => document.querySelector('[data-testid="flow-pr-group-header"]');
+  const row = () => document.querySelector('[data-testid="flow-pr-row"]');
+  expect(header()?.getAttribute("aria-expanded")).toBe("true");
+  expect(row()?.textContent?.trim()).toBe("#2348 draft");
+  await fireEvent.click(row() as Element);
+  expect(opened).toEqual([["flow", "pull-request"]]);
+
+  await fireEvent.click(header() as Element);
+  await tick();
+  expect(header()?.getAttribute("aria-expanded")).toBe("false");
+  expect(row()).toBeNull();
+
+  flow.pr = null;
+  await fireEvent.click(header() as Element);
+  await tick();
+  expect(row()?.textContent?.trim()).toBe("Pull request");
+});
+
+test("no Flow session shows the three groups with zero counts and their empty texts", async () => {
+  layout.mode = "flow";
+  flow.sessionId = null;
+  flow.files = [];
+  flow.checkpoints = [];
+  flow.pr = null;
   mount();
   await tick();
 
-  expect(document.querySelector('[data-testid="flow-pr-row"]')).toBeNull();
-  expect(document.querySelector('[data-testid="open-flow-pr"]')).toBeNull();
-  const labels = [
-    ...document.querySelectorAll('.sidebar-group[aria-label="Flow surfaces"] .sidebar-item__label'),
-  ].map((entry) => entry.textContent?.trim());
-  expect(labels).toEqual(["Implementation", "Decision board", "Goal", "History"]);
+  for (const [testid, count] of [
+    ["flow-files-group-header", "0"],
+    ["flow-commits-group-header", "0"],
+  ] as const) {
+    const header = document.querySelector(`[data-testid="${testid}"]`);
+    expect(header?.getAttribute("aria-expanded")).toBe("true");
+    expect(header?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe(count);
+  }
+  expect(document.body.textContent).toContain("No changed files.");
+  expect(document.body.textContent).toContain("No commits.");
+  expect(document.querySelector('[data-testid="flow-pr-row"]')?.textContent?.trim()).toBe(
+    "Pull request",
+  );
 });
 
 test("each background-agent entry follows its own lifecycle and no Discover run", async () => {

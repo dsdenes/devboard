@@ -399,6 +399,20 @@ kbd {
   margin-left: 10px;
 }
 
+/* A Flow menu group header (Changed files, Commits, Pull request): the row is
+   its own collapse toggle, so the label and count sit beside its chevron. */
+.sidebar-item--group {
+  font-weight: 600;
+}
+
+/* The chevron one group header or folder row shows for its collapsed state. */
+.sidebar-item__toggle {
+  color: var(--muted-foreground);
+  flex: 0 0 auto;
+  font-size: 10px;
+  width: 10px;
+}
+
 .sidebar-item[aria-current="true"] {
   background: var(--accent-surface);
   border-color: var(--border-strong);

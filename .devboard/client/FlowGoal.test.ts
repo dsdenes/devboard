@@ -100,9 +100,7 @@ test("the implementation page keeps the goal off its own page", () => {
     question: { id: "gq", message: "Which scope?", options: [] },
   };
 
-  render(FlowImplementation, {
-    props: { openFile: () => {}, openCheckpoint: () => {} },
-  });
+  render(FlowImplementation);
 
   const text = document.body.textContent ?? "";
   expect(text).not.toContain("A goal the implementation page must never show.");

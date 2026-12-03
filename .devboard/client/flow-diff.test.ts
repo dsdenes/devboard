@@ -168,6 +168,26 @@ test("a file tab shows one header, a GitHub-style unified diff, and a layout tog
   expect(view.container.querySelector(".split-diff-view")).toBeNull();
 });
 
+test("closing the file diff returns to the Implementation page", async () => {
+  seedFlow();
+  const opened: unknown[] = [];
+  const closed: unknown[] = [];
+  render(FlowMode, {
+    props: {
+      tab: { id: `file:${TEXT_PATH}`, kind: "file", resourceId: TEXT_PATH, title: "File diff" },
+      openTab: (tab: unknown) => opened.push(tab),
+      closeTab: (tab: unknown) => closed.push(tab),
+    },
+  });
+  await tick();
+
+  await fireEvent.click(document.querySelector('[data-testid="close-flow-diff"]') as Element);
+  expect(closed).toHaveLength(1);
+  expect(opened).toEqual([
+    { id: "implementation", kind: "implementation", resourceId: "implementation", title: "Implementation" },
+  ]);
+});
+
 test("the decision board page shows the board and its decision list", async () => {
   seedFlow();
   flow.decisionBoard = "Sessions are stored on disk.";

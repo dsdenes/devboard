@@ -34,9 +34,7 @@ afterEach(() => {
 });
 
 function mount(): void {
-  render(FlowImplementation, {
-    props: { openFile: () => {}, openCheckpoint: () => {} },
-  });
+  render(FlowImplementation);
 }
 
 test("the implementation page stacks the stream over the tracker and never shows the goal", () => {
@@ -74,7 +72,7 @@ test("the implementation page stacks the stream over the tracker and never shows
   expect(document.querySelector('[data-testid="flow-goal-active"]')).toBeNull();
 });
 
-test("the tracker starts with steering and keeps files and commits; blockers sit above the stream", () => {
+test("the tracker keeps only steering and the pending question; files, commits, and the pull request moved to the menu", () => {
   flow.decisionBoard = "The decision board text.";
   flow.steering = [
     { id: "n1", timestamp: "2026-11-01T00:00:00.000Z", source: "developer", text: "Steer left", status: "new" },
@@ -103,6 +101,12 @@ test("the tracker starts with steering and keeps files and commits; blockers sit
       verification: "passed",
     },
   ];
+  flow.pr = {
+    forge: "github",
+    number: 2348,
+    url: "https://github.com/dsdenes/devboard/pull/2348",
+    state: "live",
+  };
   flow.blockers = [
     { id: "b1", timestamp: "2026-11-01T02:00:00.000Z", text: "An open blocker", dismissed: false },
     { id: "b2", timestamp: "2026-11-01T03:00:00.000Z", text: "A dismissed blocker", dismissed: true },
@@ -127,13 +131,56 @@ test("the tracker starts with steering and keeps files and commits; blockers sit
   const text = tracker?.textContent ?? "";
   expect(text).toContain("Steer left");
   expect(text).toContain("developer");
-  expect(text).toContain("src/a.ts");
-  expect(text).toContain("+2/-1");
-  expect(text).toContain("One checkpoint summary");
-  expect(text).toContain("passed");
+  expect(text).not.toContain("src/a.ts");
+  expect(text).not.toContain("+2/-1");
+  expect(text).not.toContain("One checkpoint summary");
+  expect(text).not.toContain("passed");
+  expect(text).not.toContain("#2348");
   expect(blockers?.textContent ?? "").toContain("An open blocker");
   expect(blockers?.textContent ?? "").not.toContain("A dismissed blocker");
   expect(document.querySelectorAll('[data-testid="flow-blocker"]').length).toBe(1);
+});
+
+test("the implementation page renders none of the three removed sections", () => {
+  flow.status = "stopped";
+  flow.files = [
+    { path: "src/a.ts", status: "modified", insertions: 2, deletions: 1, diff: "" },
+  ];
+  flow.checkpoints = [
+    {
+      id: "cp-1",
+      timestamp: "2026-11-01T01:00:00.000Z",
+      summary: "One checkpoint summary",
+      files: 1,
+      commit: "abcdef123456",
+      verification: "passed",
+    },
+  ];
+  flow.pr = {
+    forge: "github",
+    number: 2348,
+    url: "https://github.com/dsdenes/devboard/pull/2348",
+    state: "live",
+  };
+
+  mount();
+
+  for (const testid of [
+    "flow-files-section",
+    "flow-checkpoints-section",
+    "flow-pr-section",
+    "flow-pr",
+    "flow-pr-link",
+    "retry-flow-pr",
+    "mark-flow-pr-ready",
+    "merge-flow-pr",
+  ]) {
+    expect(document.querySelector(`[data-testid="${testid}"]`)).toBeNull();
+  }
+  const pageText = document.body.textContent ?? "";
+  for (const removed of ["Changed files", "Commits", "Pull request", "No changed files.", "No commits.", "No pull request yet."]) {
+    expect(pageText).not.toContain(removed);
+  }
 });
 
 test("the tracker shows its empty states without decision or blocker surfaces", () => {
@@ -142,9 +189,9 @@ test("the tracker shows its empty states without decision or blocker surfaces", 
   const text = document.body.textContent ?? "";
   expect(text).toContain("No activity yet.");
   expect(text).toContain("No steering notes yet.");
-  expect(text).toContain("No changed files.");
-  expect(text).toContain("No commits.");
-  expect(text).toContain("No pull request yet.");
+  expect(text).not.toContain("No changed files.");
+  expect(text).not.toContain("No commits.");
+  expect(text).not.toContain("No pull request yet.");
   expect(text).not.toContain("No decisions");
   expect(text).not.toContain("No blockers.");
   expect(document.querySelector('[data-testid="flow-blockers"]')).toBeNull();
@@ -152,14 +199,8 @@ test("the tracker shows its empty states without decision or blocker surfaces", 
   expect(document.querySelector('[data-testid="flow-decisions-list"]')).toBeNull();
 });
 
-test("the pull request keeps its inline surface and verification is gone", () => {
+test("verification is not on the implementation page", () => {
   flow.status = "stopped";
-  flow.pr = {
-    forge: "github",
-    number: 2348,
-    url: "https://github.com/dsdenes/devboard/pull/2348",
-    state: "live",
-  };
   flow.verification = {
     command: "bun test",
     status: "passed",
@@ -169,16 +210,6 @@ test("the pull request keeps its inline surface and verification is gone", () =>
 
   mount();
 
-  const pr = document.querySelector('[data-testid="flow-pr"]');
-  expect(pr?.textContent).toContain("github");
-  expect(pr?.textContent).toContain("#2348");
-  expect(pr?.textContent).toContain("live");
-  expect(
-    (document.querySelector('[data-testid="flow-pr-link"]') as HTMLAnchorElement).href,
-  ).toBe("https://github.com/dsdenes/devboard/pull/2348");
-  expect(document.querySelector('[data-testid="retry-flow-pr"]')).not.toBeNull();
-  expect(document.querySelector('[data-testid="mark-flow-pr-ready"]')).not.toBeNull();
-  expect(document.querySelector('[data-testid="merge-flow-pr"]')).not.toBeNull();
   expect(document.querySelector('[data-testid="flow-verification"]')).toBeNull();
   expect(document.body.textContent ?? "").not.toContain("bun test");
 });

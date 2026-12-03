@@ -1,20 +1,9 @@
 <script lang="ts">
   import { flow } from "./lib/flow.svelte";
-  import { isHttpUrl } from "./lib/flow-presentation";
-  import { verificationTone } from "./lib/status-tone";
-  import type { FlowCheckpoint, FlowFile } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import FlowQuestion from "./lib/components/FlowQuestion.svelte";
   import IssuesAgentLog from "./lib/components/IssuesAgentLog.svelte";
-  import Button from "./lib/components/ui/button.svelte";
-
-  interface Props {
-    openFile: (file: FlowFile) => void;
-    openCheckpoint: (entry: FlowCheckpoint) => void;
-  }
-
-  let { openFile, openCheckpoint }: Props = $props();
 
   const pendingSteering = $derived(flow.steering.filter((note) => note.status === "new").length);
   const openBlockers = $derived(flow.blockers.filter((blocker) => !blocker.dismissed));
@@ -191,129 +180,5 @@
       </section>
     {/if}
 
-    <section class="panel" data-testid="flow-files-section">
-      <div class="panel__header">
-        <h2 class="panel__title">Changed files</h2>
-        <span class="muted">{flow.files.length}</span>
-      </div>
-      <div class="panel__body panel__body--flush">
-        {#each flow.files as file (file.path)}
-          <Button
-            bare
-            type="button"
-            class="sidebar-item"
-            data-testid="flow-file"
-            data-path={file.path}
-            data-status={file.status}
-            data-command={`flow.file.open.${file.path}`}
-            onclick={() => openFile(file)}
-          >
-            <code class="sidebar-item__label">{file.path}</code>
-            <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
-              {file.status}
-            </span>
-            <span class="mono muted">+{file.insertions}/-{file.deletions}</span>
-          </Button>
-        {:else}
-          <p class="empty">No changed files.</p>
-        {/each}
-      </div>
-    </section>
-
-    <section class="panel" data-testid="flow-checkpoints-section">
-      <div class="panel__header">
-        <h2 class="panel__title">Commits</h2>
-        <span class="muted">{flow.checkpoints.length}</span>
-      </div>
-      <div class="panel__body panel__body--flush">
-        {#each flow.checkpoints as entry (entry.id)}
-          <Button
-            bare
-            type="button"
-            class="sidebar-item"
-            data-testid="flow-checkpoint"
-            data-command={`flow.checkpoint.open.${entry.id}`}
-            onclick={() => openCheckpoint(entry)}
-          >
-            <span class="sidebar-item__label">
-              <span class="mono muted">{entry.commit}</span>
-              {entry.summary}
-            </span>
-            <span class="badge" data-tone={verificationTone(entry.verification)}>
-              {entry.verification}
-            </span>
-          </Button>
-        {:else}
-          <p class="empty">No commits.</p>
-        {/each}
-      </div>
-    </section>
-
-    <section class="panel" data-testid="flow-pr-section">
-      <div class="panel__header">
-        <h2 class="panel__title">Pull request</h2>
-        <div class="row-sm">
-          <CommandButton
-            variant="secondary"
-            label="Retry PR"
-            evidence={() => flow.pr}
-            command={() => flow.retryPr()}
-            data-command="flow.pr.retry"
-            data-testid="retry-flow-pr"
-            disabled={flow.prError === null}
-          >
-            Retry PR
-          </CommandButton>
-          <CommandButton
-            variant="secondary"
-            label="Mark ready"
-            evidence={() => flow.pr?.state}
-            command={() => flow.markPrReady()}
-            data-command="flow.pr.ready"
-            data-testid="mark-flow-pr-ready"
-            title={flow.readyDisabled ? "Only a stopped session with a draft PR can be marked ready." : undefined}
-            disabled={flow.readyDisabled}
-          >
-            Mark ready
-          </CommandButton>
-          <CommandButton
-            variant="default"
-            label="Merge"
-            evidence={() => flow.pr?.state}
-            command={() => flow.mergePr()}
-            data-command="flow.pr.merge"
-            data-testid="merge-flow-pr"
-            title={flow.mergeDisabled ? "Only a stopped session with a live PR can be merged." : undefined}
-            disabled={flow.mergeDisabled}
-          >
-            Merge
-          </CommandButton>
-        </div>
-      </div>
-      <div class="panel__body">
-        {#if flow.pr === null}
-          <p class="empty">No pull request yet.</p>
-        {:else}
-          <p class="row-sm" data-testid="flow-pr" data-state={flow.pr.state}>
-            <span class="muted">Forge</span><span>{flow.pr.forge}</span>
-            <span class="muted">Number</span><span class="mono">#{flow.pr.number}</span>
-            <span class="muted">State</span><span>{flow.pr.state}</span>
-            {#if isHttpUrl(flow.pr.url)}
-              <a href={flow.pr.url} target="_blank" rel="noopener noreferrer" data-testid="flow-pr-link">
-                {flow.pr.url}
-              </a>
-            {/if}
-          </p>
-        {/if}
-        {#if flow.prError !== null}
-          <p class="message" data-severity="error" data-testid="flow-pr-error" role="alert">
-            {flow.prError}
-          </p>
-        {/if}
-        {#if flow.status === "merged" && flow.leftover !== null}
-          <p class="muted" data-testid="flow-leftover">{flow.leftover}</p>
-        {/if}
-      </div>
-    </section>
   </div>
 </div>

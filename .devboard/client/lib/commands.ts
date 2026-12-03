@@ -14,8 +14,10 @@ import type { DiscoverStore } from "./discover.svelte";
 import type { IssuesStore } from "./issues.svelte";
 import type { GoalDraftsStore } from "./goal-drafts.svelte";
 import {
+  FLOW_DECISION_BOARD_TAB,
   FLOW_GOAL_TAB,
   FLOW_IMPLEMENTATION_TAB,
+  FLOW_PULL_REQUEST_TAB,
   type LayoutStore,
   type WorkspaceTab,
 } from "./layout.svelte";
@@ -243,6 +245,8 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
       ],
     ),
     ["flow", FLOW_IMPLEMENTATION_TAB],
+    ["flow", FLOW_DECISION_BOARD_TAB],
+    ["flow", FLOW_PULL_REQUEST_TAB],
     ["flow", FLOW_GOAL_TAB],
     ["flow", { id: "history", kind: "history", resourceId: "history", title: "History" }],
     ["discover", { id: "warnings", kind: "warnings", resourceId: "warnings", title: "Warnings" }],

@@ -360,3 +360,32 @@ test("the Issues indicator lands on Overview from another surface", () => {
   ]);
   expect(store.activeTab.issues).toBe("overview");
 });
+
+test("saves each Flow session's collapsed groups and folders with the layout", () => {
+  const storage = installStorage();
+  const store = new LayoutStore();
+  store.toggleFlowMenu("session-a", "group:files");
+  store.toggleFlowMenu("session-a", "folder:src/lib");
+
+  const stored = JSON.parse(storage.getItem(LAYOUT_KEY) ?? "{}") as {
+    flowMenu?: { sessionId?: string | null; collapsed?: string[] };
+  };
+  expect(stored.flowMenu).toEqual({
+    sessionId: "session-a",
+    collapsed: ["group:files", "folder:src/lib"],
+  });
+
+  const reloaded = new LayoutStore();
+  expect(reloaded.flowMenuCollapsed("session-a", "group:files")).toBe(true);
+  expect(reloaded.flowMenuCollapsed("session-a", "folder:src/lib")).toBe(true);
+  expect(reloaded.flowMenuCollapsed("session-a", "group:commits")).toBe(false);
+
+  reloaded.toggleFlowMenu("session-a", "group:files");
+  expect(reloaded.flowMenuCollapsed("session-a", "group:files")).toBe(false);
+
+  // Another session opens expanded, and its first toggle starts its own state.
+  expect(reloaded.flowMenuCollapsed("session-b", "folder:src/lib")).toBe(false);
+  reloaded.toggleFlowMenu("session-b", "group:pull-request");
+  expect(reloaded.flowMenuCollapsed("session-b", "group:pull-request")).toBe(true);
+  expect(reloaded.flowMenuCollapsed("session-a", "folder:src/lib")).toBe(false);
+});

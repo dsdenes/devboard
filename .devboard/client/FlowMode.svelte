@@ -5,9 +5,9 @@
   import { flow } from "./lib/flow.svelte";
   import { isHttpUrl } from "./lib/flow-presentation";
   import { createCommandBusy } from "./lib/command-busy.svelte";
-  import { layout } from "./lib/layout.svelte";
+  import { FLOW_IMPLEMENTATION_TAB, layout } from "./lib/layout.svelte";
   import type { WorkspaceTab } from "./lib/layout.svelte";
-  import type { FlowCheckpoint, FlowConversation, FlowFile, FlowDecision } from "./lib/types";
+  import type { FlowConversation, FlowFile, FlowDecision } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import CommandNotice from "./lib/components/CommandNotice.svelte";
@@ -17,6 +17,7 @@
   import FlowDecisions from "./lib/components/FlowDecisions.svelte";
   import FlowGoal from "./FlowGoal.svelte";
   import FlowImplementation from "./FlowImplementation.svelte";
+  import FlowPullRequest from "./lib/components/FlowPullRequest.svelte";
   import FlowQuestion from "./lib/components/FlowQuestion.svelte";
   import Button from "./lib/components/ui/button.svelte";
 
@@ -95,13 +96,10 @@
     selectedFiles = { ...selectedFiles, [entry.id]: file.path };
   }
 
-  function openCheckpoint(entry: FlowCheckpoint): void {
-    openTab({
-      id: `checkpoint:${entry.id}`,
-      kind: "checkpoint",
-      resourceId: entry.id,
-      title: `${entry.commit} ${entry.summary}`,
-    });
+  /** Closing a diff returns the operator to the Implementation page. */
+  function closeDiff(detail: WorkspaceTab): void {
+    closeTab(detail);
+    openTab({ ...FLOW_IMPLEMENTATION_TAB });
   }
 
   const conversationSendPending = createCommandBusy({
@@ -400,7 +398,7 @@
   {#if tab === null}
     <p class="empty">No tab is open. Choose a surface from the sidebar.</p>
   {:else if tab.kind === "implementation"}
-    <FlowImplementation {openFile} {openCheckpoint} />
+    <FlowImplementation />
   {:else if tab.kind === "decision-board"}
     <div class="scroll-column">
       <DecisionBoard board={flow.decisionBoard} restoring={flow.restoring} />
@@ -408,6 +406,8 @@
     </div>
   {:else if tab.kind === "flow-goal"}
     <FlowGoal />
+  {:else if tab.kind === "pull-request"}
+    <FlowPullRequest />
   {:else if tab.kind === "history"}
     <div class="scroll-column">
       <section class="panel" data-testid="flow-history">
@@ -459,7 +459,7 @@
             variant="outline"
             data-command={`tab.close.flow.${tab.id}`}
             data-testid="close-flow-diff"
-            onclick={() => closeTab(tab)}
+            onclick={() => closeDiff(tab)}
           >
             Close diff
           </Button>
