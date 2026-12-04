@@ -993,12 +993,14 @@ impl App {
             Command::GetGoal => {
                 let app = self.arc_self();
                 let max_lanes = crate::goal_run::max_lanes(&app);
-                match crate::goal::read_goal(&self.config().goal_file).await {
+                let answered = match crate::goal::read_goal(&self.config().goal_file).await {
                     Ok(text) => {
-                        conn.send(json!({"type": "goal", "text": text, "maxLanes": max_lanes}))
+                        conn.send(json!({"type": "goal", "text": text, "maxLanes": max_lanes}));
+                        true
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                         conn.send(json!({"type": "goal", "text": "", "maxLanes": max_lanes}));
+                        true
                     }
                     Err(error) => {
                         conn.send(json!({
@@ -1008,10 +1010,16 @@ impl App {
                                 self.config().goal_file.display()
                             ),
                         }));
+                        false
                     }
+                };
+                // An unreadable document is the command's whole answer: a
+                // replayed run frame would report a state the failed read
+                // never established.
+                if answered {
+                    crate::goal_authoring::replay(&app, conn);
+                    crate::goal_run::replay(&app, conn);
                 }
-                crate::goal_authoring::replay(&app, conn);
-                crate::goal_run::replay(&app, conn);
                 Ok(())
             }
             Command::ListRecords => match crate::records::read_records(&self.config().adrs_dir) {
