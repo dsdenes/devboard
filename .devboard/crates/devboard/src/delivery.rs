@@ -2400,24 +2400,9 @@ async fn run_maintenance_peer(
     let (peer, _events) = crate::acp::AcpConnection::connect(options)
         .await
         .map_err(|error| error.message)?;
-    let instructions = concat!(
-        "Maintain one agent-opened pull request. Read the request document once; it names the ",
-        "pull request, the branch, the base, the worktree, the failing required checks, and the ",
-        "unanswered review comments. Work only in the named worktree. Never merge the pull ",
-        "request, never force-push, and never rewrite a published commit. When a required check ",
-        "failed, read its failing job and step from the check detail, change the implementation, ",
-        "run the change's checks, and commit the fix. When the request conflicts with its base, ",
-        "integrate the base in the worktree and resolve every conflict. For each new review ",
-        "comment answer once and briefly with at most 600 bytes in `reply`; mark `resolved` true ",
-        "when you implemented it or explicitly refused it with one concrete safety or correctness ",
-        "reason, and leave `reply` null and `resolved` false when you cannot answer it. Write ",
-        "`result.json` beside the request as {\"changed\":bool,\"addressedCheck\":string|null,",
-        "\"comments\":[{\"id\":number,\"reply\":string|null,\"resolved\":bool}]}. Commit every ",
-        "implementation change in the worktree; the worker pushes it once."
-    );
-    let prompt = format!(
-        "{instructions}\n\nRequest directory: {}",
-        directory.display()
+    let prompt = crate::prompt::render(
+        crate::prompt::PR_MAINTENANCE,
+        &[("directory", &directory.display().to_string())],
     );
     peer.run(&prompt).await.map_err(|error| error.message)?;
     peer.close();

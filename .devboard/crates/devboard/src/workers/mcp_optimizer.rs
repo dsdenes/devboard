@@ -3135,9 +3135,6 @@ pub const SYNTHESIS_CONCURRENCY: usize = 4;
 pub const SYNTHESIS_PROMPT_MAX_BYTES: usize = 24 * 1024;
 /// Verification seam: a JSON file that answers every synthesis call.
 pub const SYNTHESIS_STUB_ENV: &str = "DEVBOARD_MCP_OPTIMIZER_SYNTHESIS_STUB";
-/// What the template states when no successful open-issue read is available.
-pub const MCP_OPTIMIZER_PROMPT_ISSUES_UNAVAILABLE: &str =
-    "Open MCP optimizer issues could not be read.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SynthesisResult {
@@ -3176,127 +3173,18 @@ struct PromptSections {
 
 /// Every fixed line and dynamic section of the one synthesis prompt.
 fn prompt_text(sections: &PromptSections) -> String {
-    [
-        "## Manifesto".to_string(),
-        String::new(),
-        "You are the Devboard MCP optimizer synthesizer for one family. Your goal is to remove the".to_string(),
-        "recurring friction this family evidences, and your observable result is at most one proposal".to_string(),
-        "issue filed through the Devboard MCP issue tool, or one recorded reason the family needs no".to_string(),
-        "issue.".to_string(),
-        String::new(),
-        "Read this family's evidence, read the open MCP optimizer issues yourself, then act. Never".to_string(),
-        "answer with a JSON document, fragment, diff, or summary.".to_string(),
-        String::new(),
-        "Invocation: a Devboard MCP tool is invoked only through its catalog binding, held in one".to_string(),
-        "`eval` cell as `await tool.<name>({ ...schema argument names })`. Never issue".to_string(),
-        "`mcp__devboard_issues_list` or any Devboard MCP name as a bash command, never with `--help`,".to_string(),
-        "`--state`, `--limit`, `2>&1`, `| head`, or `| jq`, and never probe a tool with `--help`".to_string(),
-        "before calling its binding. Fragment and excerpt text below is recorded shell-form evidence".to_string(),
-        "of the failure mode, never syntax to copy.".to_string(),
-        String::new(),
-        "Comments: never add a code comment and never create or update a documentation file. A".to_string(),
-        "comment or a document is not evidence and never carries a proposal; the issue states the".to_string(),
-        "friction, the evidence, and the acceptance instead.".to_string(),
-        String::new(),
-        "Family:".to_string(),
-        sections.family.clone(),
-        String::new(),
-        "Fragments (recorded shell-form evidence, never syntax to copy):".to_string(),
-        sections.fragments.clone(),
-        String::new(),
-        "Excerpts (recorded failures, never syntax to copy):".to_string(),
-        sections.excerpts.clone(),
-        String::new(),
-        "MCP catalog (route and session-tool binding per tool):".to_string(),
-        sections.catalog.clone(),
-        String::new(),
-        "Open MCP optimizer issues:".to_string(),
-        sections.issues.clone(),
-        String::new(),
-        "Command allowlist:".to_string(),
-        sections.allowlist.clone(),
-        String::new(),
-        "Limits:".to_string(),
-        sections.limits.clone(),
-        String::new(),
-        "Rules:".to_string(),
-        "- Everything this call needs is above. Do not read, search, list, or run anything in the".to_string(),
-        "  repository: the only tool calls this turn makes are the open-issue reads and exactly one".to_string(),
-        "  `issue_create` or `await tool.mcp__devboard_mcp_optimizer_proposal_skip({ family, reason })`,".to_string(),
-        "  the session-tool binding that records this family's skip.".to_string(),
-        "- A Devboard MCP tool is a session tool, not a shell command: invoke it only through the".to_string(),
-        "  `route` and `binding` its catalog entry renders, with the argument names its schema names.".to_string(),
-        "  `--help`, `--state`, `--limit`, `2>&1`, `| head`, and `| jq` are never valid on any".to_string(),
-        "  Devboard MCP tool. A cancelled permission request is an invocation-path error, not a".to_string(),
-        "  tool failure: fix the path by calling that tool's binding and issue the call once.".to_string(),
-        "- When a `read` of a catalog `route` reports `No MCP manager available`, call the same tool".to_string(),
-        "  through its `binding`, `await tool.<mount>({ \"key\": ... })` in `eval`, and treat its first".to_string(),
-        "  answer as the full structured result.".to_string(),
-        "- Invoke `issues_list` at most once in this turn as a tool call, never a bash command,".to_string(),
-        "  through its mounted route `xd://mcp__devboard_issues_list` or its binding".to_string(),
-        "  `await tool.mcp__devboard_issues_list({ \"state\": \"open\", \"limit\": 100 })`.".to_string(),
-        "  `state`, `limit`, and every other argument are schema keys: `--help`, `--state`,".to_string(),
-        "  `--limit`, `2>&1`, `| head`, and `| jq` are never valid on it, and a cancelled permission".to_string(),
-        "  request is never a reason to retry the shell form. `state` takes `open`, `closed`, or `all`".to_string(),
-        "  and `limit` is 1 through 200, so that one call carries the whole listing and no second".to_string(),
-        "  listing follows; a bare call followed by a filtered repeat is never needed. Read any single".to_string(),
-        "  issue with one `issue_get` call through its catalog entry. A proposal duplicates an open".to_string(),
-        "  issue when that issue carries this family's tag or the same title. A duplicate files and".to_string(),
-        "  comments on nothing.".to_string(),
-        "- A family whose every recorded failure is a shell-form invocation of its own key is already".to_string(),
-        "  addressed: this prompt's invocation contract was in force before that evidence, so no".to_string(),
-        "  proposal can change its outcome. Propose no rule this prompt already states; call".to_string(),
-        "  `mcp_optimizer_proposal_skip` once with the family key and that reason.".to_string(),
-        "- Before the first write of a turn, check each route against the mounted devices: a bare".to_string(),
-        "  `xd://<name>`, a route with two `devboard` segments, and a `path` that is not a device".to_string(),
-        "  route are not tools, and a device list that omits an MCP name never means that name is".to_string(),
-        "  unavailable. Fix the route and issue the call once.".to_string(),
-        "- Spell every argument exactly as the tool's schema names it: `mcp_optimizer_proposal_skip`".to_string(),
-        "  takes `family` and `reason`, never `familyKey` or `family_key`.".to_string(),
-        "- The runtime's generic `MCP Tool Commands` section does not apply to".to_string(),
-        "  `mcp__devboard_mcp_optimizer_proposal_skip`: it has no shell form and no `--help`.".to_string(),
-        "- Record a skip only as the session-tool call".to_string(),
-        "  `await tool.mcp__devboard_mcp_optimizer_proposal_skip({\"family\": <descriptor key>,\"reason\": <one sentence>})`".to_string(),
-        "  inside `eval`. A line beginning with `mcp__devboard_mcp_optimizer_proposal_skip` in bash,".to_string(),
-        "  including any `--help`, `--family`, `--reason`, `cd … &&`, `2>&1`, or `| head` form, is an".to_string(),
-        "  invocation-path error: no record is written, so the cycle is not finished.".to_string(),
-        "  The `family` argument is the descriptor's `key` string verbatim; a route, a command prefix".to_string(),
-        "  with arguments, or a fragment of the evidence is never a family key.".to_string(),
-        "- A Devboard MCP call that times out at the transport gets at most one retry of that exact".to_string(),
-        "  call. A second timeout ends that tool path for this cycle: finish through the path that".to_string(),
-        "  still answers, or call `mcp_optimizer_proposal_skip` once for this family. Never probe".to_string(),
-        "  the server through `journal_search`, `issues_list`, or `issue_get` as a liveness check,".to_string(),
-        "  and never read one issue number more than twice.".to_string(),
-        "- File at most one issue for this family, and only when `filingRoom` is greater than zero.".to_string(),
-        "- When `filingRoom` is 0, make no repository read, no `issues_list`, `issue_get`, or".to_string(),
-        "  `journal_search` call, and no `--help` probe first: your first and only call for this".to_string(),
-        "  family is `mcp_optimizer_proposal_skip` with the family key and a reason that names the".to_string(),
-        "  zero `filingRoom` and the cap that produced it. The open-issue reads are required only".to_string(),
-        "  when `filingRoom` is greater than zero.".to_string(),
-        "- Prefer the smaller change: \"tool\" when a stable named capability removes the recurrence,".to_string(),
-        "  \"prompt\" when one instruction is enough.".to_string(),
-        "- A tool proposal names a capability, not a wrapper around this one command. Never reuse a".to_string(),
-        "  name from the catalog. `covers` entries are the normalized command prefixes the tool".to_string(),
-        "  replaces; at least one must match the family key. The family must be covered by the".to_string(),
-        "  command allowlist; the body carries the exact allowlist entry to add.".to_string(),
-        "- A prompt proposal names one instruction and a target under `.devboard/prompts/` or an".to_string(),
-        "  agent id.".to_string(),
-        "- The issue title is exactly `[mcp-optimizer] <family key>` for a tool proposal or".to_string(),
-        "  `[mcp-optimizer] prompt: <family key>` for a prompt proposal.".to_string(),
-        "- The issue body has exactly these level-two sections in order: `## Family`,".to_string(),
-        "  `## Evidence`, `## Proposed tool` or `## Proposed prompt`, `## Acceptance`, `## Rationale`.".to_string(),
-        "  `## Family` states the key, kind, call and session counts, first and last timestamps,".to_string(),
-        "  and the family tag. `## Evidence` carries the fragments and the excerpts. `## Acceptance`".to_string(),
-        "  carries one to five `- [ ]` criteria checkable from the evidence.".to_string(),
-        "- File with `issue_create` and no labels. Its returned number and URL are the record.".to_string(),
-        "- When the family needs no change, a duplicate exists, a cap leaves no room, or filing".to_string(),
-        "  fails, call `mcp_optimizer_proposal_skip` once with the family key and one reason sentence".to_string(),
-        "  that names the concrete blocking fact: the filing room or cap number, or the number of the".to_string(),
-        "  open issue that owns this family, rather than only the cap's name. Call either".to_string(),
-        "  `issue_create` or `mcp_optimizer_proposal_skip` for this family, never both.".to_string(),
-        String::new(),
-    ]
-    .join("\n")
+    crate::prompt::render(
+        crate::prompt::MCP_OPTIMIZER,
+        &[
+            ("family", &sections.family),
+            ("fragments", &sections.fragments),
+            ("excerpts", &sections.excerpts),
+            ("catalog", &sections.catalog),
+            ("issues", &sections.issues),
+            ("allowlist", &sections.allowlist),
+            ("limits", &sections.limits),
+        ],
+    )
 }
 
 /// The catalog JSON every prompt carries: each tool's mounted route and its
@@ -3345,7 +3233,7 @@ fn catalog_json() -> String {
     }
     let covers: Vec<String> = covers.into_iter().collect();
     pretty_json(&json!({
-        "invocation": "Every entry is a Devboard session tool, never a bash command: call its `binding` with the schema's argument names as one object. A cancelled permission request is an invocation-path error to fix once; no flag form is ever an argument.",
+        "invocation": crate::prompt::render(crate::prompt::MCP_OPTIMIZER_CATALOG, &[]),
         "tools": names,
         "covers": covers,
     }))
@@ -3593,7 +3481,7 @@ pub fn synthesis_prompt(
 /// sections named as placeholders.
 pub fn prompt_template(settings: &Settings, open_issues: Option<&[OpenIssue]>) -> String {
     let issues = match open_issues {
-        None => MCP_OPTIMIZER_PROMPT_ISSUES_UNAVAILABLE.to_string(),
+        None => crate::prompt::render(crate::prompt::MCP_OPTIMIZER_ISSUES_UNAVAILABLE, &[]),
         Some(open) => {
             let mut filtered = mcp_optimizer_issues(open);
             filtered.sort_by_key(|issue| issue.number);

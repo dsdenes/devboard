@@ -458,10 +458,8 @@ pub fn next_activity(update: &Value, stream: Option<&ActivityStream>) -> Option<
 pub fn agent_prompt(adrs_dir: &str, file: &str) -> String {
     let trimmed = adrs_dir.trim_end_matches(['/', '\\']);
     let path = format!("{trimmed}/{file}");
-    format!(
-        "/adr-resolve {path}\n\nResolve only {path}.\nDo not open, read, or resolve any other \
-         record. Stop as soon as this record's `status` is no longer `proposed` or `draft`."
-    )
+    let instructions = crate::prompt::render(crate::prompt::ADR_RESOLVE_SINGLE, &[("path", &path)]);
+    format!("/adr-resolve {path}\n\n{instructions}")
 }
 
 /// A minimal ACP client over one child process.

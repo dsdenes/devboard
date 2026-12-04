@@ -2906,24 +2906,10 @@ fn skills_prompt(goal_file: &Path) -> String {
 fn revision_prompt(goal_file: &Path, request: Option<&str>) -> String {
     let goal = goal_file.to_string_lossy();
     let guidance = request.map(str::trim).unwrap_or("");
-    let mut lines = vec![
-        "## Manifesto".to_string(),
-        String::new(),
-        format!(
-            "Your goal is to revise the project goal at {goal} with the developer, and the observable"
-        ),
-        "result is that file holding the complete revised goal text.".to_string(),
-        String::new(),
-        format!("Revise the goal in {goal}."),
-        "Ask the developer any questions you need, one at a time.".to_string(),
-        "When the revision is complete, write the complete revised goal text to that file and end the turn."
-            .to_string(),
-    ];
-    if !guidance.is_empty() {
-        lines.push(String::new());
-        lines.push(format!("Guidance: {guidance}"));
-    }
-    lines.join("\n")
+    crate::prompt::render(
+        crate::prompt::GOAL_REVISION,
+        &[("goal", &goal), ("guidance", guidance)],
+    )
 }
 
 async fn read_goal_snapshot(path: &Path) -> std::io::Result<Option<String>> {
