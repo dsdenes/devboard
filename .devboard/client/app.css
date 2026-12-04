@@ -1485,6 +1485,32 @@ kbd {
   overflow: auto;
 }
 
+/* One layout control for a multi-file stack: a single commit cannot offer one
+   switch per file header when every switch changes the same layout. */
+.flow-diff-toolbar {
+  align-items: center;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px;
+}
+
+/* A commit stacks every file at its own natural height inside the page's one
+   scrolling column, instead of nesting a second vertical scroller. */
+.flow-commit-changes {
+  flex: 0 0 auto;
+}
+
+.flow-commit-changes .panel__body {
+  overflow: visible;
+}
+
+.flow-commit-changes .flow-diff {
+  height: auto;
+  max-width: 100%;
+}
+
 /* A decision stacks its description above the selected file's diff: both
    surfaces use the full content width, and the diff alone scrolls sideways
    when a line is wider than the viewport. */
@@ -1804,6 +1830,55 @@ kbd {
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
+}
+
+/* Flow Overview hosts one stage at a time in the same column the stream
+   used. The skills drop-down stays compact above the stream. */
+.flow-overview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.flow-skills {
+  flex: 0 0 auto;
+}
+
+.flow-skills__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.flow-skills__name {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.flow-readiness {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.flow-readiness-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.flow-readiness-row__header,
+.flow-readiness-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* Flow implementation: one column. The stream owns the top third of the

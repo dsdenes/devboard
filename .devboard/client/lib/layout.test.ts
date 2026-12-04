@@ -217,18 +217,18 @@ test("restores a persisted Complexity page", () => {
   expect(store.activeTab.devboard).toBe("complexity");
 });
 
-test("a fresh Flow mode opens on Implementation", () => {
+test("a fresh Flow mode opens on Overview", () => {
   const store = new LayoutStore();
 
   expect(store.tabs.flow).toEqual([
-    { id: "implementation", kind: "implementation", resourceId: "implementation", title: "Implementation" },
+    { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
   ]);
-  expect(store.activeTab.flow).toBe("implementation");
+  expect(store.activeTab.flow).toBe("overview");
 });
 
-test("an Overview or Steering Flow tab restores as Implementation", () => {
+test("an Implementation or Steering Flow tab restores as Overview", () => {
   for (const stored of [
-    { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
+    { id: "implementation", kind: "implementation", resourceId: "implementation", title: "Implementation" },
     { id: "steering", kind: "steering", resourceId: "steering", title: "Steering" },
   ]) {
     const storage = installStorage();
@@ -246,9 +246,9 @@ test("an Overview or Steering Flow tab restores as Implementation", () => {
     const store = new LayoutStore();
 
     expect(store.tabs.flow).toEqual([
-      { id: "implementation", kind: "implementation", resourceId: "implementation", title: "Implementation" },
+      { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
     ]);
-    expect(store.activeTab.flow).toBe("implementation");
+    expect(store.activeTab.flow).toBe("overview");
   }
 });
 

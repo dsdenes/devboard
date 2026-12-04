@@ -443,7 +443,7 @@ pub static ROUTES: &[Route] = &[
         "retryFlowPr",
         POST,
         "/flows/pull-request-retries",
-        [],
+        [body_field!("number", "number")],
         202,
         true
     ),
@@ -451,7 +451,7 @@ pub static ROUTES: &[Route] = &[
         "markFlowPrReady",
         PATCH,
         "/flows/pull-requests",
-        [],
+        [body_field!("number", "number")],
         200,
         false
     ),
@@ -459,7 +459,7 @@ pub static ROUTES: &[Route] = &[
         "mergeFlowPr",
         POST,
         "/flows/pull-request-merges",
-        [],
+        [body_field!("number", "number")],
         202,
         true
     ),

@@ -178,6 +178,8 @@
         "verification": null,
         "blockers": [],
         "pr": null,
+        "prs": [],
+        "skills": [],
         "prError": null,
         "leftover": null,
         "question": null,

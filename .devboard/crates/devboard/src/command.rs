@@ -128,9 +128,15 @@ pub enum Command {
     SetFlowSurgicalChange {
         enabled: Option<Value>,
     },
-    RetryFlowPr,
-    MarkFlowPrReady,
-    MergeFlowPr,
+    RetryFlowPr {
+        number: Option<Value>,
+    },
+    MarkFlowPrReady {
+        number: Option<Value>,
+    },
+    MergeFlowPr {
+        number: Option<Value>,
+    },
     SendFlowSteering {
         text: Option<Value>,
     },
@@ -291,9 +297,9 @@ impl Command {
             Self::StartFlowImplementation => "startFlowImplementation",
             Self::StopFlowImplementation => "stopFlowImplementation",
             Self::SetFlowSurgicalChange { .. } => "setFlowSurgicalChange",
-            Self::RetryFlowPr => "retryFlowPr",
-            Self::MarkFlowPrReady => "markFlowPrReady",
-            Self::MergeFlowPr => "mergeFlowPr",
+            Self::RetryFlowPr { .. } => "retryFlowPr",
+            Self::MarkFlowPrReady { .. } => "markFlowPrReady",
+            Self::MergeFlowPr { .. } => "mergeFlowPr",
             Self::SendFlowSteering { .. } => "sendFlowSteering",
             Self::AcceptFlowDecision { .. } => "acceptFlowDecision",
             Self::RefuseFlowDecision { .. } => "refuseFlowDecision",
@@ -492,9 +498,15 @@ pub fn command_from_json(text: &str) -> Option<Command> {
         "setFlowSurgicalChange" => Command::SetFlowSurgicalChange {
             enabled: field("enabled"),
         },
-        "retryFlowPr" => Command::RetryFlowPr,
-        "markFlowPrReady" => Command::MarkFlowPrReady,
-        "mergeFlowPr" => Command::MergeFlowPr,
+        "retryFlowPr" => Command::RetryFlowPr {
+            number: field("number"),
+        },
+        "markFlowPrReady" => Command::MarkFlowPrReady {
+            number: field("number"),
+        },
+        "mergeFlowPr" => Command::MergeFlowPr {
+            number: field("number"),
+        },
         "sendFlowSteering" => Command::SendFlowSteering {
             text: field("text"),
         },

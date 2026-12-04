@@ -3,6 +3,7 @@
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
   import CommandButton from "./lib/components/CommandButton.svelte";
   import FlowQuestion from "./lib/components/FlowQuestion.svelte";
+  import FlowSkills from "./lib/components/FlowSkills.svelte";
   import IssuesAgentLog from "./lib/components/IssuesAgentLog.svelte";
 
   const pendingSteering = $derived(flow.steering.filter((note) => note.status === "new").length);
@@ -23,7 +24,7 @@
 <div class="flow-implementation" data-testid="flow-implementation" data-status={flow.status}>
   <AgentActivityBar
     identity="flow:implementation"
-    label="Flow implementation"
+    label="Flow overview"
     status={overviewBarState}
     activity={flow.activity}
     startedAt={overviewBarStartedAt}
@@ -102,6 +103,8 @@
       </div>
     </section>
   {/if}
+
+  <FlowSkills />
 
   <section class="panel flow-implementation__stream" data-testid="flow-stream-pane">
     <div class="panel__header">

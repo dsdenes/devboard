@@ -510,6 +510,51 @@
             }
           },
           {
+            "name": "flow_pr_record",
+            "title": "Record a Flow pull request",
+            "description": "Appends one pull request the implementation created for its own stack to the session's pull-request log and returns the recorded identity. The server holds the recorded stack and creates no request of its own.",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sessionDir": {
+                  "type": "string"
+                },
+                "number": {
+                  "type": "integer"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "forge": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "live"
+                  ]
+                },
+                "head": {
+                  "type": "string"
+                },
+                "base": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sessionDir",
+                "number",
+                "url",
+                "title"
+              ]
+            }
+          },
+          {
             "name": "flow_steering_ack",
             "title": "Acknowledge Flow steering",
             "description": "Records the steering-note ids this implementation turn consumed, once each, in the session's acknowledgement log and returns the ids it wrote and the ids already recorded.",

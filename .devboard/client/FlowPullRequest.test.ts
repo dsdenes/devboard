@@ -112,7 +112,7 @@ test("the three controls keep their enabled, disabled, and dispatch rules", asyn
     );
 
     await fireEvent.click(button("mark-flow-pr-ready"));
-    expect(sent).toEqual([{ type: "markFlowPrReady" }]);
+    expect(sent).toEqual([{ type: "markFlowPrReady", number: 2348 }]);
 
     // Merge needs a stopped session with a live pull request.
     flow.pr = {
@@ -123,13 +123,13 @@ test("the three controls keep their enabled, disabled, and dispatch rules", asyn
     };
     await tick();
     await fireEvent.click(button("merge-flow-pr"));
-    expect(sent.at(-1)).toEqual({ type: "mergeFlowPr" });
+    expect(sent.at(-1)).toEqual({ type: "mergeFlowPr", number: 2348 });
 
     // Retry opens only with a pull request error and shows that error.
     flow.prError = "The forge refused the request.";
     await tick();
     await fireEvent.click(button("retry-flow-pr"));
-    expect(sent.at(-1)).toEqual({ type: "retryFlowPr" });
+    expect(sent.at(-1)).toEqual({ type: "retryFlowPr", number: 2348 });
     expect(document.querySelector('[data-testid="flow-pr-error"]')?.textContent?.trim()).toBe(
       "The forge refused the request.",
     );

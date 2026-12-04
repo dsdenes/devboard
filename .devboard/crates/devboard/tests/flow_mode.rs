@@ -256,6 +256,16 @@ fn fixture_with(label: &str, seed: impl FnOnce(&Path, &Path)) -> Fixture {
 }
 
 fn fixture_with_agent(label: &str, agent_extra: &str, seed: impl FnOnce(&Path, &Path)) -> Fixture {
+    fixture_with_agent_env(label, agent_extra, false, "github", seed)
+}
+
+fn fixture_with_agent_env(
+    label: &str,
+    agent_extra: &str,
+    stacking: bool,
+    kind: &str,
+    seed: impl FnOnce(&Path, &Path),
+) -> Fixture {
     let scratch = Scratch::new(label);
     let repo = scratch.path().join("repo");
     std::fs::create_dir_all(repo.join("src")).expect("a repository");
@@ -287,6 +297,11 @@ fn fixture_with_agent(label: &str, agent_extra: &str, seed: impl FnOnce(&Path, &
     // selection reaches the network.
     std::env::set_var("DEVBOARD_FLOW_FORGE", "stub");
     std::env::set_var("DEVBOARD_FLOW_FORGE_LOG", &forge_log);
+    std::env::set_var("DEVBOARD_FLOW_FORGE_KIND", kind);
+    std::env::set_var(
+        "DEVBOARD_FLOW_FORGE_STACK",
+        if stacking { "1" } else { "0" },
+    );
     std::env::set_var("DEVBOARD_FLOW_WATCH_MS", "100");
     std::env::set_var("DEVBOARD_OPENCODE_GO_USAGE_BASE_URL", "http://127.0.0.1:9");
     std::env::set_var("DEVBOARD_OPENROUTER_USAGE_BASE_URL", "http://127.0.0.1:9");
@@ -835,6 +850,25 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
         .await;
     let checkpoint = &checkpoint_frame["checkpoints"][0];
     assert_eq!(checkpoint["command"], json!("bun test"));
+    let files = checkpoint["files"]
+        .as_array()
+        .expect("the commit's own changed files");
+    assert_eq!(files.len(), 2, "{files:?}");
+    let app_file = files
+        .iter()
+        .find(|file| file["path"] == "src/app.txt")
+        .expect("the first commit's new app file");
+    assert_eq!(app_file["status"], json!("added"));
+    assert!(
+        app_file["diff"]
+            .as_str()
+            .is_some_and(|diff| diff.contains("+version 1")),
+        "{app_file:?}"
+    );
+    assert!(
+        files.iter().any(|file| file["path"] == "src/config.json"),
+        "{files:?}"
+    );
     assert_eq!(
         checkpoint["output"],
         json!("0 failing tests: fixture verification passed\n")
@@ -1172,7 +1206,12 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
     assert_eq!(closed["decisionId"], first_id.as_str());
 
     // --- marking the draft ready drives the injected forge
-    send(&app, &client.conn, Command::MarkFlowPrReady).await;
+    send(
+        &app,
+        &client.conn,
+        Command::MarkFlowPrReady { number: None },
+    )
+    .await;
     let live = client
         .wait_for("a live pull request", |frame| {
             frame["type"] == "flowPr" && frame["pr"]["state"] == "live"
@@ -1422,7 +1461,7 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
         })
         .await;
 
-    send(&app, &client.conn, Command::RetryFlowPr).await;
+    send(&app, &client.conn, Command::RetryFlowPr { number: None }).await;
     client
         .wait_for("the retry refusal", |frame| {
             frame["type"] == "flowError"
@@ -1756,7 +1795,12 @@ async fn a_forge_transition_refuses_a_tip_the_push_never_reached() {
         Some(unpushed.as_str())
     );
 
-    send(&app, &client.conn, Command::MarkFlowPrReady).await;
+    send(
+        &app,
+        &client.conn,
+        Command::MarkFlowPrReady { number: None },
+    )
+    .await;
     let refused = client
         .wait_for("the unpushed mark-ready refusal", |frame| {
             frame["type"] == "flowError"
@@ -1773,13 +1817,18 @@ async fn a_forge_transition_refuses_a_tip_the_push_never_reached() {
 
     // --- the retry publishes the tip, and the same command then proceeds
     std::fs::remove_file(&hook).expect("the hook is removed");
-    send(&app, &client.conn, Command::RetryFlowPr).await;
+    send(&app, &client.conn, Command::RetryFlowPr { number: None }).await;
     assert_eq!(
         remote_tip(&origin, &branch),
         Some(unpushed.clone()),
         "the retry pushed the worktree tip"
     );
-    send(&app, &client.conn, Command::MarkFlowPrReady).await;
+    send(
+        &app,
+        &client.conn,
+        Command::MarkFlowPrReady { number: None },
+    )
+    .await;
     client
         .wait_for("a live pull request", |frame| {
             frame["type"] == "flowPr" && frame["pr"]["state"] == "live"
@@ -1810,7 +1859,7 @@ async fn a_forge_transition_refuses_a_tip_the_push_never_reached() {
         "the refused push left the remote branch behind"
     );
 
-    send(&app, &client.conn, Command::MergeFlowPr).await;
+    send(&app, &client.conn, Command::MergeFlowPr { number: None }).await;
     let refused = client
         .wait_for("the unpushed merge refusal", |frame| {
             frame["type"] == "flowError"
@@ -1829,13 +1878,13 @@ async fn a_forge_transition_refuses_a_tip_the_push_never_reached() {
     );
 
     std::fs::remove_file(&hook).expect("the hook is removed");
-    send(&app, &client.conn, Command::RetryFlowPr).await;
+    send(&app, &client.conn, Command::RetryFlowPr { number: None }).await;
     assert_eq!(
         remote_tip(&origin, &branch),
         Some(second.clone()),
         "the retry pushed the worktree tip"
     );
-    send(&app, &client.conn, Command::MergeFlowPr).await;
+    send(&app, &client.conn, Command::MergeFlowPr { number: None }).await;
     client
         .wait_for("a merged pull request", |frame| {
             frame["type"] == "flowPr" && frame["pr"]["state"] == "merged"
@@ -2026,7 +2075,12 @@ async fn a_merged_session_refuses_a_steering_note() {
             frame["type"] == "flowPr" && frame["pr"]["state"] == "draft"
         })
         .await;
-    send(&app, &client.conn, Command::MarkFlowPrReady).await;
+    send(
+        &app,
+        &client.conn,
+        Command::MarkFlowPrReady { number: None },
+    )
+    .await;
     client
         .wait_for("a live pull request", |frame| {
             frame["type"] == "flowPr" && frame["pr"]["state"] == "live"
@@ -2060,7 +2114,7 @@ async fn a_merged_session_refuses_a_steering_note() {
         .count();
     assert_eq!(before, 1);
 
-    send(&app, &client.conn, Command::MergeFlowPr).await;
+    send(&app, &client.conn, Command::MergeFlowPr { number: None }).await;
     client
         .wait_for("the merged snapshot", |frame| {
             frame["type"] == "flowSnapshot" && frame["status"] == "merged"
@@ -2242,6 +2296,7 @@ async fn a_gitlab_commit_reads_its_ci_run_from_its_pipelines() {
         host: "gitlab.test".to_string(),
         project: "acme/fixture".to_string(),
         base_url: None,
+        stacking: false,
     };
     let url = forge
         .ci_run_url(scratch.path(), &target, "abc1234deadbeef")
@@ -2275,6 +2330,7 @@ async fn a_gitlab_checkpoint_keeps_the_draft_prefix_until_the_ready_call() {
         host: "gitlab.test".to_string(),
         project: "acme/fixture".to_string(),
         base_url: None,
+        stacking: false,
     };
     let input = ForgePrInput {
         cwd: scratch.path().to_path_buf(),
@@ -2673,4 +2729,155 @@ async fn a_goal_interview_never_expires_while_idle() {
             frame["type"] == "flowGoalStopped"
         })
         .await;
+}
+
+/// Starts a Flow goal and answers its one interview question, leaving the
+/// session ready for an implementation start.
+async fn complete_goal_interview(app: &Arc<App>, client: &mut Client) -> String {
+    send(app, &client.conn, Command::CreateFlowGoal { text: None }).await;
+    let snapshot = client
+        .wait_for("a goal session", |frame| {
+            frame["type"] == "flowSnapshot" && frame["sessionId"].is_string()
+        })
+        .await;
+    let session_id = snapshot["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_string();
+    let question = client
+        .wait_for("the goal question", |frame| {
+            frame["type"] == "flowQuestion" && frame["target"] == "goal"
+        })
+        .await;
+    send(
+        app,
+        &client.conn,
+        Command::FlowAnswer {
+            id: Some(question["id"].clone()),
+            value: Some(json!("Alpha")),
+            target: Some(json!("goal")),
+        },
+    )
+    .await;
+    client
+        .wait_for("the completed goal", |frame| {
+            frame["type"] == "flowGoalStopped" && frame["completed"] == true
+        })
+        .await;
+    session_id
+}
+
+/// A GitHub stack belongs to the implementation: two recorded requests reach
+/// the readiness view, the server creates none of its own, and the list
+/// survives a dashboard restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flow_records_and_restores_a_stacked_github_pull_request_list() {
+    let _env = ENV_LOCK.lock().await;
+    let fixture = fixture_with_agent_env("stacked-prs", "--flow-prs=2", true, "github", |_, _| {});
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    let session_id = complete_goal_interview(&app, &mut client).await;
+
+    send(&app, &client.conn, Command::StartFlowImplementation).await;
+    let rows = client
+        .wait_for("two readiness rows read from the forge", |frame| {
+            frame["type"] == "flowPrs"
+                && frame["prs"].as_array().is_some_and(|prs| {
+                    prs.len() == 2
+                        && prs.iter().all(|pr| pr["mergeable"] == "mergeable")
+                        && prs[0]["checks"] == "failed"
+                        && prs[1]["checks"] == "passed"
+                })
+        })
+        .await;
+    let prs = rows["prs"].as_array().expect("rows").clone();
+    assert_eq!(prs[0]["number"], json!(7));
+    assert_eq!(prs[1]["number"], json!(8));
+    assert_eq!(prs[0]["failingChecks"], json!(["unit tests"]));
+    assert_eq!(prs[1]["state"], json!("draft"));
+    assert!(
+        !forge_operations(&fixture.forge_log).contains(&"createDraft".to_string()),
+        "the server creates no second pull request for the agent's stack"
+    );
+
+    let stopped = fixture.stop();
+    drop(client);
+    let app = stopped.start();
+    let mut client = Client::connect(&app).await;
+    devboard::flow_mode::replay(&app, &client.conn);
+    let restored = client
+        .wait_for("the restored stack", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"] == session_id.as_str()
+                && frame["prs"].as_array().is_some_and(|prs| prs.len() == 2)
+        })
+        .await;
+    assert_eq!(restored["prs"][0]["number"], json!(7));
+    assert_eq!(restored["prs"][1]["number"], json!(8));
+}
+
+/// A GitHub origin without `gh stack` reports one concrete blocker and never
+/// falls back to a single server-created request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flow_missing_gh_stack_is_a_blocker_not_a_single_pull_request() {
+    let _env = ENV_LOCK.lock().await;
+    let fixture = fixture_with_agent_env(
+        "missing-gh-stack",
+        "--flow-missing-gh-stack",
+        true,
+        "github",
+        |_, _| {},
+    );
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    complete_goal_interview(&app, &mut client).await;
+
+    send(&app, &client.conn, Command::StartFlowImplementation).await;
+    client
+        .wait_for("the gh stack blocker", |frame| {
+            frame["type"] == "flowBlockers"
+                && frame["blockers"].as_array().is_some_and(|blockers| {
+                    blockers.iter().any(|blocker| {
+                        blocker["text"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("gh stack"))
+                    })
+                })
+        })
+        .await;
+    let snapshot = client
+        .wait_for("a stackless session", |frame| {
+            frame["type"] == "flowSnapshot" && frame["status"] == "stopped"
+        })
+        .await;
+    assert_eq!(snapshot["prs"], json!([]));
+    assert!(
+        !forge_operations(&fixture.forge_log).contains(&"createDraft".to_string()),
+        "no silent single pull request is created"
+    );
+}
+
+/// A GitLab origin keeps the server-owned single pull request and its
+/// readiness row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flow_gitlab_keeps_one_server_created_pull_request() {
+    let _env = ENV_LOCK.lock().await;
+    let fixture = fixture_with_agent_env("gitlab-single-pr", "", false, "gitlab", |_, _| {});
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    complete_goal_interview(&app, &mut client).await;
+
+    send(&app, &client.conn, Command::StartFlowImplementation).await;
+    let row = client
+        .wait_for("the server's single pull request", |frame| {
+            frame["type"] == "flowPrs"
+                && frame["prs"].as_array().is_some_and(|prs| {
+                    prs.len() == 1
+                        && prs[0]["number"] == json!(7)
+                        && prs[0]["mergeable"] == "mergeable"
+                })
+        })
+        .await;
+    assert_eq!(row["prs"][0]["forge"], json!("gitlab"));
+    assert!(forge_operations(&fixture.forge_log).contains(&"createDraft".to_string()));
 }

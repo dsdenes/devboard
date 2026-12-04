@@ -899,6 +899,8 @@ test("Flow mode orders the board and its decisions before the three new groups",
   flow.sessionId = "flow-1";
   flow.status = "running";
   flow.question = null;
+  flow.pr = null;
+  flow.prs = [];
   flow.decisions = [
     {
       id: "w1",
@@ -919,7 +921,7 @@ test("Flow mode orders the board and its decisions before the three new groups",
     ...document.querySelectorAll('.sidebar-group[aria-label="Flow surfaces"] .sidebar-item__label'),
   ].map((entry) => entry.textContent?.trim());
   expect(labels).toEqual([
-    "Implementation",
+    "Overview",
     "Decision board",
     "The decision concept",
     "Changed files",
@@ -952,12 +954,12 @@ test("Flow mode orders the board and its decisions before the three new groups",
   ).toBeTruthy();
 
   const implementation = document.querySelector(
-    '[data-command="open.flow.implementation"][data-run-state]',
+    '[data-command="open.flow.overview"][data-run-state]',
   );
   expect(implementation?.getAttribute("data-run-state")).toBe("running");
 
   for (const removed of [
-    "open.flow.overview",
+    "open.flow.implementation",
     "open.flow.steering",
     "flow.blocker.open.b1",
   ]) {
@@ -1122,7 +1124,7 @@ test("the Commits group carries the commit count, rows, and its toggle", async (
       id: "cp-1",
       timestamp: "2026-11-01T01:00:00.000Z",
       summary: "One checkpoint summary",
-      files: 1,
+      files: [],
       commit: "abcdef1",
       verification: "passed",
     },
@@ -1163,9 +1165,9 @@ test("the Pull request group holds one row that opens the pull request page", as
   const header = () => document.querySelector('[data-testid="flow-pr-group-header"]');
   const row = () => document.querySelector('[data-testid="flow-pr-row"]');
   expect(header()?.getAttribute("aria-expanded")).toBe("true");
-  expect(row()?.textContent?.trim()).toBe("#2348 draft");
+  expect(row()?.textContent?.trim()).toBe("#2348 draft pending");
   await fireEvent.click(row() as Element);
-  expect(opened).toEqual([["flow", "pull-request"]]);
+  expect(opened).toEqual([["flow", "pull-request:2348"]]);
 
   await fireEvent.click(header() as Element);
   await tick();

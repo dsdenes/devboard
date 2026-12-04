@@ -126,6 +126,12 @@ export class FlowStore {
   verification = $state<FlowVerification | null>(null);
   blockers = $state<FlowBlocker[]>([]);
   pr = $state<FlowPr | null>(null);
+  /** Every recorded request of the session, ordered bottom to top. */
+  prs = $state<FlowPr[]>([]);
+  /** The loadable skill names the Overview's drop-down lists. */
+  skills = $state<string[]>([]);
+  /** The request the Pull request page shows; the top row when unset. */
+  selectedPr = $state<number | null>(null);
   prError = $state<string | null>(null);
   leftover = $state<string | null>(null);
   question = $state<RunQuestion | null>(null);
@@ -205,12 +211,37 @@ export class FlowStore {
     return this.restoring || this.status === "running";
   }
 
+  /** Every request this session holds, falling back to the older single field. */
+  get pullRequests(): FlowPr[] {
+    if (this.prs.length > 0) return this.prs;
+    return this.pr === null ? [] : [this.pr];
+  }
+
+  /** The one page the Overview renders: goal, run, or merge readiness. */
+  get stage(): 1 | 2 | 3 {
+    if (this.pullRequests.length > 0) return 3;
+    return this.goal.trim().length > 0 ? 2 : 1;
+  }
+
+  get activePr(): FlowPr | null {
+    const list = this.pullRequests;
+    return list.find((pr) => pr.number === this.selectedPr) ?? list[list.length - 1] ?? null;
+  }
+
+  readyDisabledFor(pr: FlowPr): boolean {
+    return !(this.status === "stopped" && pr.state === "draft");
+  }
+
+  mergeDisabledFor(pr: FlowPr): boolean {
+    return !(this.status === "stopped" && pr.state === "live");
+  }
+
   get readyDisabled(): boolean {
-    return !(this.status === "stopped" && this.pr?.state === "draft");
+    return this.activePr === null || this.readyDisabledFor(this.activePr);
   }
 
   get mergeDisabled(): boolean {
-    return !(this.status === "stopped" && this.pr?.state === "live");
+    return this.activePr === null || this.mergeDisabledFor(this.activePr);
   }
 
   /** A merged session never ticks again, so a note sent to it is never read. */
@@ -280,6 +311,19 @@ export class FlowStore {
     this.verification = message.verification;
     this.blockers = message.blockers;
     this.pr = message.pr;
+    this.prs =
+      message.prs !== undefined && message.prs.length > 0
+        ? message.prs
+        : message.pr !== null
+          ? [message.pr]
+          : [];
+    if (
+      this.selectedPr !== null &&
+      !this.prs.some((pr) => pr.number === this.selectedPr)
+    ) {
+      this.selectedPr = null;
+    }
+    this.skills = message.skills ?? [];
     this.prError = message.prError;
     this.leftover = message.leftover;
     this.question = message.question;
@@ -505,16 +549,31 @@ export class FlowStore {
     connection.send({ type: "closeFlowDecision" });
   }
 
-  retryPr(): void {
-    connection.send({ type: "retryFlowPr" });
+  selectPr(number: number): void {
+    this.selectedPr = number;
   }
 
-  markPrReady(): void {
-    connection.send({ type: "markFlowPrReady" });
+  retryPr(number?: number): void {
+    const target = number ?? this.activePr?.number;
+    connection.send(
+      target === undefined ? { type: "retryFlowPr" } : { type: "retryFlowPr", number: target },
+    );
   }
 
-  mergePr(): void {
-    connection.send({ type: "mergeFlowPr" });
+  markPrReady(number?: number): void {
+    const target = number ?? this.activePr?.number;
+    connection.send(
+      target === undefined
+        ? { type: "markFlowPrReady" }
+        : { type: "markFlowPrReady", number: target },
+    );
+  }
+
+  mergePr(number?: number): void {
+    const target = number ?? this.activePr?.number;
+    connection.send(
+      target === undefined ? { type: "mergeFlowPr" } : { type: "mergeFlowPr", number: target },
+    );
   }
 
   handleEvent(message: Message): void {
@@ -642,8 +701,26 @@ export class FlowStore {
       this.blockers = message.blockers as FlowBlocker[];
       return;
     }
+    if (type === "flowPrs" && Array.isArray(message.prs)) {
+      this.prs = message.prs as FlowPr[];
+      if (
+        this.selectedPr !== null &&
+        !this.prs.some((pr) => pr.number === this.selectedPr)
+      ) {
+        this.selectedPr = null;
+      }
+      return;
+    }
     if (type === "flowPr") {
       this.pr = (message.pr ?? null) as FlowPr | null;
+      if (this.pr !== null) {
+        const index = this.prs.findIndex((row) => row.number === this.pr?.number);
+        if (index >= 0) {
+          this.prs = this.prs.map((row, at) => (at === index ? (this.pr as FlowPr) : row));
+        } else {
+          this.prs = [...this.prs, this.pr];
+        }
+      }
       return;
     }
     if (type === "flowConversationStarted" && typeof message.decisionId === "string") {

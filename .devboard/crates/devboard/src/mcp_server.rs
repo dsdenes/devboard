@@ -747,6 +747,7 @@ fn mutating_tool(name: &str) -> bool {
             | "discover_significance_stage"
             | "discover_skill_stage"
             | "flow_checkpoint_record"
+            | "flow_pr_record"
             | "flow_control"
             | "flow_steering_ack"
             | "flow_verification_record"
@@ -1121,6 +1122,7 @@ async fn dispatch(
         "discover_skill_stage" => stage_discover_skill(context, args),
         "entry_point" => pick_entry_point(context, args),
         "flow_checkpoint_record" => record_flow_checkpoint(context, args),
+        "flow_pr_record" => record_flow_pull_request(context, args),
         "flow_control" => flow_control(context, args).await,
         "flow_steering_ack" => acknowledge_flow_steering(context, args),
         "flow_verification_record" => record_flow_verification(context, args),
@@ -1974,6 +1976,49 @@ fn record_flow_checkpoint(
     )
     .map_err(|error| error.to_string())?;
     Ok(json!({"path": path.to_string_lossy(), "id": id, "commit": commit, "summary": summary}))
+}
+
+fn record_flow_pull_request(
+    context: &McpContext,
+    args: &Map<String, Value>,
+) -> Result<Value, String> {
+    let directory = flow_session_directory(context, args.get("sessionDir"))?;
+    let number = args
+        .get("number")
+        .and_then(Value::as_f64)
+        .filter(|number| number.is_finite() && number.fract() == 0.0 && *number > 0.0)
+        .map(|number| number as u64)
+        .ok_or_else(|| "number must be a positive pull-request number.".to_string())?;
+    let url = non_empty(args.get("url"), "url")?;
+    let title = non_empty(args.get("title"), "title")?;
+    let forge = match args.get("forge").and_then(Value::as_str) {
+        Some(value) if !value.trim().is_empty() => value.trim().to_string(),
+        _ => "github".to_string(),
+    };
+    let state = match args.get("state").and_then(Value::as_str) {
+        Some("live") => "live",
+        _ => "draft",
+    };
+    let head = optional_text(args.get("head"), "head")?;
+    let base = match optional_text(args.get("base"), "base")? {
+        base if base.is_empty() => "main".to_string(),
+        base => base,
+    };
+    let path = directory.join("pull-requests.jsonl");
+    append_line(
+        &path,
+        &json!({
+            "number": number,
+            "url": url,
+            "title": title,
+            "forge": forge,
+            "state": state,
+            "head": head,
+            "base": base,
+        }),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(json!({"path": path.to_string_lossy(), "number": number, "url": url, "title": title}))
 }
 
 fn record_flow_verification(

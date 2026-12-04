@@ -97,20 +97,21 @@ test("every workspace tab is reachable under a title that names its mode", () =>
 
   expect(overviews).toEqual([
     ["open.issues.overview", "Open Issues: Overview"],
+    ["open.flow.overview", "Open Flow: Overview"],
     ["discover.tab.overview", "Open Discover: Overview"],
   ]);
 });
 
-test("Flow offers exactly the Implementation, Decision board, Goal, History, and Pull request pages", () => {
+test("Flow offers exactly the Overview, Decision board, Goal, History, and Pull request pages", () => {
   const ids = new Set(buildCommands(context).map((command) => command.id));
 
-  expect(ids.has("open.flow.implementation")).toBe(true);
+  expect(ids.has("open.flow.overview")).toBe(true);
   expect(ids.has("open.flow.decision-board")).toBe(true);
   expect(ids.has("open.flow.pull-request")).toBe(true);
   expect(ids.has("open.flow.flow-goal")).toBe(true);
   expect(ids.has("open.flow.history")).toBe(true);
   for (const removed of [
-    "open.flow.overview",
+    "open.flow.implementation",
     "open.flow.decisions",
     "open.flow.steering",
   ]) {
@@ -130,7 +131,7 @@ test("every Flow page command opens a surface this revision renders", () => {
   }
 
   expect(tabs.map((tab) => [tab.id, tab.kind])).toEqual([
-    ["implementation", "implementation"],
+    ["overview", "overview"],
     ["decision-board", "decision-board"],
     ["pull-request", "pull-request"],
     ["flow-goal", "flow-goal"],
@@ -138,7 +139,7 @@ test("every Flow page command opens a surface this revision renders", () => {
   ]);
 });
 
-test("Focus Flow steering opens Implementation and focuses the inline composer", () => {
+test("Focus Flow steering opens Overview and focuses the inline composer", () => {
   const calls: string[] = [];
   const recording = {
     ...context,
@@ -149,7 +150,7 @@ test("Focus Flow steering opens Implementation and focuses the inline composer",
 
   command?.run();
 
-  expect(calls).toEqual(["open implementation", "focus flow #flow-steering-text"]);
+  expect(calls).toEqual(["open overview", "focus flow #flow-steering-text"]);
 });
 
 test("registers every Discover page once, keeping the sidebar ids", () => {

@@ -23,15 +23,128 @@ pub struct ForgeTarget {
     pub host: String,
     pub project: String,
     pub base_url: Option<String>,
+    /// A GitHub origin where the implementation agent owns the stack: the
+    /// server creates and pushes no pull request of its own.
+    pub stacking: bool,
 }
 
 /// One PR/MR as the forge reports it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForgePrState {
     pub number: u64,
     pub url: String,
     pub state: String,
     pub draft: bool,
+    pub title: String,
+    /// `mergeable`, `conflicting`, or `unknown`.
+    pub mergeable: String,
+    /// `passed`, `failed`, `pending`, `none`, or `unknown`.
+    pub checks: String,
+    pub failing_checks: Vec<String>,
+    pub pending_checks: Vec<String>,
+}
+
+/// The aggregate check verdict of one pull request.
+fn checks_verdict(failing: &[String], pending: &[String], total: usize) -> String {
+    if !failing.is_empty() {
+        "failed".to_string()
+    } else if !pending.is_empty() {
+        "pending".to_string()
+    } else if total > 0 {
+        "passed".to_string()
+    } else {
+        "none".to_string()
+    }
+}
+
+/// One GitHub `statusCheckRollup` entry's bucket.
+fn github_rollup_state(entry: &Value) -> &'static str {
+    let status = entry
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    if !status.is_empty() && status != "COMPLETED" {
+        return "pending";
+    }
+    let conclusion = entry
+        .get("conclusion")
+        .and_then(Value::as_str)
+        .or_else(|| entry.get("state").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    match conclusion.as_str() {
+        "SUCCESS" | "NEUTRAL" | "SKIPPED" | "PASS" | "PASSED" => "passed",
+        "FAILURE" | "FAILED" | "CANCELLED" | "TIMED_OUT" | "ACTION_REQUIRED" | "ERROR"
+        | "STARTUP_FAILURE" => "failed",
+        "PENDING" | "QUEUED" | "IN_PROGRESS" | "WAITING" | "EXPECTED" => "pending",
+        _ => "unknown",
+    }
+}
+
+fn github_check_name(entry: &Value) -> String {
+    entry
+        .get("name")
+        .and_then(Value::as_str)
+        .or_else(|| entry.get("context").and_then(Value::as_str))
+        .unwrap_or("check")
+        .to_string()
+}
+
+/// Reads one GitHub `gh pr view` document into the state Flow renders.
+fn github_pr_state(value: &Value, fallback_number: u64) -> ForgePrState {
+    let mergeable = match value.get("mergeable").and_then(Value::as_str) {
+        Some("CONFLICTING") => "conflicting",
+        Some("MERGEABLE") => "mergeable",
+        _ => match value.get("mergeStateStatus").and_then(Value::as_str) {
+            Some("DIRTY") => "conflicting",
+            Some("CLEAN") | Some("HAS_HOOKS") | Some("UNSTABLE") => "mergeable",
+            _ => "unknown",
+        },
+    };
+    let mut failing = Vec::new();
+    let mut pending = Vec::new();
+    let mut total = 0usize;
+    for entry in value
+        .get("statusCheckRollup")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+    {
+        total += 1;
+        match github_rollup_state(&entry) {
+            "failed" => failing.push(github_check_name(&entry)),
+            "pending" => pending.push(github_check_name(&entry)),
+            _ => {}
+        }
+    }
+    let state = match value.get("state").and_then(Value::as_str) {
+        Some("MERGED") => "merged",
+        Some("CLOSED") => "closed",
+        _ => "open",
+    };
+    ForgePrState {
+        number: value
+            .get("number")
+            .and_then(Value::as_u64)
+            .unwrap_or(fallback_number),
+        url: value
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        state: state.to_string(),
+        draft: value.get("isDraft").and_then(Value::as_bool) == Some(true),
+        title: value
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        mergeable: mergeable.to_string(),
+        checks: checks_verdict(&failing, &pending, total),
+        failing_checks: failing,
+        pending_checks: pending,
+    }
 }
 
 /// One create or update request.
@@ -397,6 +510,8 @@ impl FlowForge for CommandFlowForge {
                     url: pull.url,
                     state: "open".to_string(),
                     draft: true,
+                    title: pull.title.clone(),
+                    ..Default::default()
                 });
             }
             let (command, args) = if input.target.forge == "github" {
@@ -452,6 +567,7 @@ impl FlowForge for CommandFlowForge {
                 url,
                 state: "open".to_string(),
                 draft: true,
+                ..Default::default()
             })
         })
     }
@@ -660,11 +776,69 @@ impl FlowForge for CommandFlowForge {
                 )
                 .await
                 .map_err(|error| error.message)?;
+                let document = crate::forge::gitea_json(
+                    &gitea,
+                    &format!("{}/pulls/{number}", crate::forge::repo_path(&gitea)),
+                    None,
+                    &self.transport,
+                    &self.call_options(),
+                )
+                .await
+                .map_err(|error| error.message)?;
+                let mergeable = if document.get("mergeable").and_then(Value::as_bool) == Some(false)
+                {
+                    "conflicting"
+                } else if document.get("mergeable").and_then(Value::as_bool) == Some(true) {
+                    "mergeable"
+                } else {
+                    "unknown"
+                };
+                let head = document
+                    .pointer("/head/sha")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let mut failing = Vec::new();
+                let mut pending = Vec::new();
+                let mut total = 0usize;
+                if !head.is_empty() {
+                    if let Ok(statuses) = crate::forge::gitea_json(
+                        &gitea,
+                        &format!(
+                            "{}/commits/{head}/statuses",
+                            crate::forge::repo_path(&gitea)
+                        ),
+                        None,
+                        &self.transport,
+                        &self.call_options(),
+                    )
+                    .await
+                    {
+                        for row in statuses.as_array().cloned().unwrap_or_default() {
+                            total += 1;
+                            let name = row
+                                .get("context")
+                                .and_then(Value::as_str)
+                                .or_else(|| row.get("description").and_then(Value::as_str))
+                                .unwrap_or("status")
+                                .to_string();
+                            match github_rollup_state(&row) {
+                                "failed" => failing.push(name),
+                                "pending" => pending.push(name),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
                 return Ok(ForgePrState {
                     number: pull.number.max(0) as u64,
                     url: pull.url,
                     state: pull.state.as_str().to_string(),
                     draft: pull.draft,
+                    title: pull.title,
+                    mergeable: mergeable.to_string(),
+                    checks: checks_verdict(&failing, &pending, total),
+                    failing_checks: failing,
+                    pending_checks: pending,
                 });
             }
             let (command, args) = if target.forge == "github" {
@@ -675,7 +849,8 @@ impl FlowForge for CommandFlowForge {
                         "view".to_string(),
                         number.to_string(),
                         "--json".to_string(),
-                        "number,url,state,isDraft".to_string(),
+                        "number,url,state,isDraft,title,mergeable,mergeStateStatus,statusCheckRollup"
+                            .to_string(),
                     ],
                 )
             } else {
@@ -700,6 +875,15 @@ impl FlowForge for CommandFlowForge {
                 .ok_or_else(|| {
                     "Could not read the pull request: unexpected forge output.".to_string()
                 })?;
+            if target.forge == "github" {
+                let state = github_pr_state(&parsed, number);
+                if state.url.is_empty() {
+                    return Err(
+                        "Could not read the pull request: unexpected forge output.".to_string()
+                    );
+                }
+                return Ok(state);
+            }
             let state = normalized_forge_state(parsed.get("state"));
             let url = parsed
                 .get("url")
@@ -710,11 +894,53 @@ impl FlowForge for CommandFlowForge {
             };
             let draft = parsed.get("isDraft").and_then(Value::as_bool) == Some(true)
                 || parsed.get("draft").and_then(Value::as_bool) == Some(true);
+            let mergeable = match parsed
+                .get("detailed_merge_status")
+                .and_then(Value::as_str)
+                .or_else(|| parsed.get("merge_status").and_then(Value::as_str))
+            {
+                Some("mergeable") | Some("can_be_merged") => "mergeable",
+                Some("conflict") | Some("cannot_be_merged") => "conflicting",
+                _ => "unknown",
+            };
+            let pipeline = parsed
+                .get("head_pipeline")
+                .and_then(|pipeline| pipeline.get("status"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let checks = match pipeline {
+                "success" => "passed",
+                "failed" | "canceled" => "failed",
+                "running" | "pending" | "created" | "waiting_for_resource" | "preparing" => {
+                    "pending"
+                }
+                "" | "skipped" => "none",
+                _ => "unknown",
+            };
+            let failing = if checks == "failed" {
+                vec!["pipeline".to_string()]
+            } else {
+                Vec::new()
+            };
+            let pending = if checks == "pending" {
+                vec!["pipeline".to_string()]
+            } else {
+                Vec::new()
+            };
             Ok(ForgePrState {
                 number,
                 url: url.to_string(),
                 state: state.to_string(),
                 draft,
+                title: parsed
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                mergeable: mergeable.to_string(),
+                checks: checks.to_string(),
+                failing_checks: failing,
+                pending_checks: pending,
             })
         })
     }
@@ -894,6 +1120,26 @@ impl StubForge {
         self.inner.lock().unwrap_or_else(|error| error.into_inner())
     }
 
+    /// The readiness a recorded corpus PR reports for its number: odd numbers
+    /// carry one failing check, even numbers pass, and no read is green when
+    /// the state itself is unknown.
+    fn readiness(mut state: ForgePrState) -> ForgePrState {
+        if state.title.is_empty() {
+            state.title = format!("Pull request #{}", state.number);
+        }
+        state.mergeable = "mergeable".to_string();
+        if state.number % 2 == 1 {
+            state.checks = "failed".to_string();
+            state.failing_checks = vec!["unit tests".to_string()];
+            state.pending_checks = Vec::new();
+        } else {
+            state.checks = "passed".to_string();
+            state.failing_checks = Vec::new();
+            state.pending_checks = Vec::new();
+        }
+        state
+    }
+
     fn target_json(target: &ForgeTarget) -> Value {
         let mut object = Map::new();
         object.insert("forge".into(), Value::String(target.forge.clone()));
@@ -928,9 +1174,11 @@ impl FlowForge for StubForge {
                 url,
                 state: "open".to_string(),
                 draft: true,
+                title: input.title.clone(),
+                ..Default::default()
             };
             self.lock().pr = Some(state.clone());
-            Ok(state)
+            Ok(Self::readiness(state))
         })
     }
 
@@ -957,8 +1205,17 @@ impl FlowForge for StubForge {
                 "number": number,
                 "input": { "cwd": cwd.to_string_lossy(), "target": Self::target_json(target) },
             }));
-            if let Some(pr) = self.lock().pr.as_mut() {
-                pr.draft = false;
+            let mut inner = self.lock();
+            match inner.pr.as_mut() {
+                Some(pr) if pr.number == number => pr.draft = false,
+                _ => {
+                    inner.pr = Some(ForgePrState {
+                        number,
+                        state: "open".to_string(),
+                        draft: false,
+                        ..Default::default()
+                    })
+                }
             }
             Ok(())
         })
@@ -980,9 +1237,20 @@ impl FlowForge for StubForge {
                     "method": "merge",
                 },
             }));
-            if let Some(pr) = self.lock().pr.as_mut() {
-                pr.state = "merged".to_string();
-                pr.draft = false;
+            let mut inner = self.lock();
+            match inner.pr.as_mut() {
+                Some(pr) if pr.number == number => {
+                    pr.state = "merged".to_string();
+                    pr.draft = false;
+                }
+                _ => {
+                    inner.pr = Some(ForgePrState {
+                        number,
+                        state: "merged".to_string(),
+                        draft: false,
+                        ..Default::default()
+                    })
+                }
             }
             Ok(())
         })
@@ -1000,10 +1268,14 @@ impl FlowForge for StubForge {
                 "number": number,
                 "input": { "cwd": cwd.to_string_lossy(), "target": Self::target_json(target) },
             }));
-            match self.lock().pr.clone() {
-                Some(pr) => Ok(pr),
-                None => Err("No pull request exists.".to_string()),
-            }
+            let known = self.lock().pr.clone().filter(|pr| pr.number == number);
+            let state = known.unwrap_or_else(|| ForgePrState {
+                number,
+                state: "open".to_string(),
+                draft: true,
+                ..Default::default()
+            });
+            Ok(Self::readiness(state))
         })
     }
 
@@ -1059,6 +1331,7 @@ pub(crate) fn stub_flow_target() -> Option<ForgeTarget> {
         host: "forge.test".to_string(),
         project: "acme/fixture".to_string(),
         base_url: None,
+        stacking: std::env::var("DEVBOARD_FLOW_FORGE_STACK").ok().as_deref() == Some("1"),
     })
 }
 
@@ -1085,6 +1358,7 @@ pub fn classify_origin(remote: &str, environment: &HashMap<String, String>) -> O
         None
     };
     Some(ForgeTarget {
+        stacking: parsed.forge == crate::forge::Forge::GitHub,
         forge: parsed.forge.as_str().to_string(),
         host: parsed.host,
         project: parsed.project,
@@ -1176,6 +1450,7 @@ mod tests {
             host: "github.com".to_string(),
             project: "acme/fixture".to_string(),
             base_url: None,
+            stacking: false,
         };
         assert_eq!(
             commit_web_url(&github, "abc123").as_deref(),
@@ -1191,6 +1466,7 @@ mod tests {
             host: "gitlab.example".to_string(),
             project: "group/sub/repo".to_string(),
             base_url: None,
+            stacking: false,
         };
         assert_eq!(
             commit_web_url(&gitlab, "abc123").as_deref(),
@@ -1206,6 +1482,7 @@ mod tests {
             host: "gitea.example".to_string(),
             project: "owner/name".to_string(),
             base_url: Some("http://gitea.example:3000/prefix/".to_string()),
+            stacking: false,
         };
         assert_eq!(
             commit_web_url(&gitea, "abc123").as_deref(),

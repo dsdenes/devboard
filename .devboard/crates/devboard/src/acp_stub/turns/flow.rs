@@ -308,6 +308,50 @@ impl Stub {
             }
         }
 
+        if self.arguments.contains("flow-missing-gh-stack") {
+            let message =
+                "DEVBOARD-BLOCKED: the gh stack extension is not installed, so no stacked draft pull request can be created";
+            self.log("flow-missing-gh-stack");
+            self.stream(message);
+            let _ = fs::create_dir_all(&goal_dir);
+            append_json_line(
+                &goal_dir.join("blockers.jsonl"),
+                &json!({
+                    "id": "blocker-gh-stack",
+                    "timestamp": iso_now(),
+                    "text": message.trim_start_matches("DEVBOARD-BLOCKED: "),
+                }),
+            );
+        } else if let Some(count) = self.number_argument("flow-prs") {
+            let count = if count.is_finite() {
+                count.max(0.0) as u64
+            } else {
+                0
+            };
+            if count > 0 {
+                let _ = fs::create_dir_all(&goal_dir);
+                for index in 1..=count {
+                    let number = 6 + index;
+                    let branch = format!("flow-stack-{index}");
+                    let _ = flow_git(&self.cwd, &["branch", &branch]);
+                    append_json_line(
+                        &goal_dir.join("pull-requests.jsonl"),
+                        &json!({
+                            "number": number,
+                            "url": format!("https://forge.test/acme/fixture/pull/{number}"),
+                            "title": format!("Stacked pull request {index}"),
+                            "forge": "github",
+                            "state": "draft",
+                            "head": branch,
+                            "base": "main",
+                        }),
+                    );
+                    self.log(&format!("flow-pr {number} {branch}"));
+                }
+                self.stream(&format!("Recorded {count} stacked draft pull requests"));
+            }
+        }
+
         if self.arguments.contains("flow-blocked") {
             let message = "DEVBOARD-BLOCKED: the fixture cannot continue past this checkpoint";
             self.log("flow-blocked");
