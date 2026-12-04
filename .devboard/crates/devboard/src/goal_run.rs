@@ -2888,7 +2888,8 @@ impl GoalRun {
         self.admission.hold().await;
         self.add_lane(app, Arc::clone(&lane));
         self.publish_stage(app);
-        self.continue_generation_lane(app, &lane, before, pass).await;
+        self.continue_generation_lane(app, &lane, before, pass)
+            .await;
         self.wake_lifecycle();
     }
 
@@ -3487,7 +3488,8 @@ impl GoalRun {
                     let pass = lock(&self.inner).generation_pass.max(1);
                     let lane = Arc::clone(&lane);
                     tokio::spawn(async move {
-                        this.continue_generation_lane(&app, &lane, before, pass).await;
+                        this.continue_generation_lane(&app, &lane, before, pass)
+                            .await;
                         lock(&this.inner).generation_active = false;
                         this.reconcile_lanes(&app);
                         this.wake_lifecycle();
