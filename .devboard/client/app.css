@@ -404,6 +404,18 @@ kbd {
   font-weight: 600;
 }
 
+/* A group header also carries a trailing action, so its label keeps the
+   header's weight even though the row's own text lives in a child button. */
+.sidebar-item--group > .sidebar-item__action {
+  font-weight: 600;
+}
+
+/* A directory row in the Changed files tree: muted, so the tree's structure
+   reads apart from the changed files and from the menu entries around it. */
+.sidebar-item--folder {
+  color: var(--muted-foreground);
+}
+
 /* The chevron one group header or folder row shows for its collapsed state. */
 .sidebar-item__toggle {
   color: var(--muted-foreground);
@@ -445,6 +457,25 @@ kbd {
 
 .sidebar-item--row > .sidebar-item__action:hover {
   background: var(--secondary);
+}
+
+/* A group header carries one trailing control (expand or collapse every folder
+   beneath it): a compact icon button that keeps the header's geometry. */
+.sidebar-item__expansion {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  padding: 4px;
+}
+
+.sidebar-item__expansion:hover {
+  background: var(--secondary);
+  color: var(--accent);
 }
 
 .sidebar-item__external {
