@@ -33,7 +33,9 @@ use crate::flow_forge::{
     CommandFlowForge, FlowForge, ForgePrInput, ForgeTarget, COMMAND_TIMEOUT_MS,
 };
 use crate::git::{run_git, GitResult};
-use crate::git_diff::{diff_files, normalize_diff, parse_status_z, untracked_file};
+use crate::git_diff::{
+    commit_diff_files, diff_files, normalize_diff, parse_status_z, untracked_file,
+};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -135,7 +137,12 @@ pub struct FlowCheckpoint {
     pub id: String,
     pub timestamp: String,
     pub summary: String,
-    pub files: u64,
+    /// The commit's own changed files, from its parent to the commit itself.
+    ///
+    /// An older stored session names a file count here; that count is accepted
+    /// on read and replaced by the commit's real file set on the next tick.
+    #[serde(default, deserialize_with = "checkpoint_files")]
+    pub files: Vec<FlowFile>,
     pub commit: String,
     pub verification: String,
     #[serde(default)]
@@ -148,6 +155,30 @@ pub struct FlowCheckpoint {
     pub checks_url: String,
     #[serde(default)]
     pub ci_url: String,
+    /// Whether `files` was read from the commit. Never serialized: every
+    /// restore reads it again from git, so a stale list cannot outlive a
+    /// worktree.
+    #[serde(skip)]
+    pub files_loaded: bool,
+}
+
+/// Reads a checkpoint's `files`: the commit's file list, or a count an older
+/// stored session wrote, which the next tick replaces with the real list.
+fn checkpoint_files<'de, D>(deserializer: D) -> Result<Vec<FlowFile>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    #[allow(dead_code)] // The count is a legacy display value the next tick replaces.
+    enum Stored {
+        Count(u64),
+        Files(Vec<FlowFile>),
+    }
+    Ok(match Option::<Stored>::deserialize(deserializer)? {
+        Some(Stored::Files(files)) => files,
+        Some(Stored::Count(_)) | None => Vec::new(),
+    })
 }
 
 /// The newest recorded verification result.
@@ -341,24 +372,6 @@ pub(crate) fn bounded_tail(text: &str) -> String {
     text.chars().skip(count - OUTPUT_TAIL_MAX).collect()
 }
 
-/// The file count a stored checkpoint names. A record written as an integer
-/// reads directly; one written as a whole-valued float by an earlier recorder
-/// keeps its count instead of dropping to zero.
-fn checkpoint_files(value: Option<&Value>) -> u64 {
-    let Some(value) = value else {
-        return 0;
-    };
-    value
-        .as_u64()
-        .or_else(|| {
-            value
-                .as_f64()
-                .filter(|number| number.is_finite() && *number >= 0.0)
-                .map(|number| number as u64)
-        })
-        .unwrap_or(0)
-}
-
 /// One checkpoint identity rule: the seven-character short commit the live
 /// tick writes into the session and the client keys its list by.
 fn short_commit(commit: &str) -> String {
@@ -422,7 +435,7 @@ fn checkpoint_from_value(entry: &Value) -> Option<FlowCheckpoint> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
-        files: checkpoint_files(entry.get("files")),
+        files: Vec::new(),
         commit: short,
         verification: verification_status(entry.get("verification")),
         command: entry
@@ -440,6 +453,7 @@ fn checkpoint_from_value(entry: &Value) -> Option<FlowCheckpoint> {
         commit_url: String::new(),
         checks_url: String::new(),
         ci_url: String::new(),
+        files_loaded: false,
     })
 }
 
@@ -3796,36 +3810,35 @@ impl FlowMode {
         let directory = root.join(&session.id);
         let recorded = read_json_lines(&directory.join("checkpoints.jsonl"));
 
-        // File counts for commits no record names are read before the session
-        // lock, because each one is a child process.
-        let mut file_counts: HashMap<String, u64> = HashMap::new();
+        // The commit's own file list is read before the session lock, because
+        // each read is a child process. A commit whose list is already loaded
+        // is never read again: the diff cannot change after the commit exists.
+        let mut commit_files: HashMap<String, Vec<FlowFile>> = HashMap::new();
         for (hash, _, _) in commits.iter() {
             let short = short_commit(hash);
-            let has_record = recorded.iter().any(|entry| {
-                entry
-                    .get("commit")
-                    .and_then(Value::as_str)
-                    .is_some_and(|commit| hash.starts_with(commit))
-            });
             let already = session
                 .checkpoints
                 .iter()
-                .any(|entry| short_commit(&entry.commit) == short);
-            if has_record || already {
+                .find(|entry| short_commit(&entry.commit) == short)
+                .is_some_and(|entry| entry.files_loaded);
+            if already {
                 continue;
             }
             let shown = self
                 .git(
                     worktree,
-                    &["show", "--name-only", "--format=", hash.as_str()],
+                    &[
+                        "show",
+                        "--no-color",
+                        "--no-ext-diff",
+                        "--format=",
+                        hash.as_str(),
+                    ],
                 )
                 .await;
-            let count = shown
-                .stdout
-                .split('\n')
-                .filter(|line| !line.trim().is_empty())
-                .count() as u64;
-            file_counts.insert(hash.clone(), count);
+            if shown.code == 0 {
+                commit_files.insert(hash.clone(), commit_diff_files(&shown.stdout));
+            }
         }
 
         // A commit reaches the forge only when the server pushed the branch,
@@ -3901,6 +3914,13 @@ impl FlowMode {
                                 .and_then(Value::as_str)
                                 .map(bounded_tail)
                                 .unwrap_or_default();
+                            let files = commit_files.get(hash).cloned().unwrap_or_else(|| {
+                                existing
+                                    .map(|entry| entry.files.clone())
+                                    .unwrap_or_default()
+                            });
+                            let files_loaded = commit_files.contains_key(hash)
+                                || existing.is_some_and(|entry| entry.files_loaded);
                             let entry = FlowCheckpoint {
                                 id,
                                 timestamp: record
@@ -3913,7 +3933,7 @@ impl FlowMode {
                                     .and_then(Value::as_str)
                                     .map(str::to_string)
                                     .unwrap_or_else(|| subject.clone()),
-                                files: checkpoint_files(record.get("files")),
+                                files,
                                 commit: short.clone(),
                                 verification: verification_status(record.get("verification")),
                                 command: if command.is_empty() {
@@ -3947,6 +3967,7 @@ impl FlowMode {
                                 ci_url: existing
                                     .map(|entry| entry.ci_url.clone())
                                     .unwrap_or_default(),
+                                files_loaded,
                             };
                             match index {
                                 None => {
@@ -3969,11 +3990,13 @@ impl FlowMode {
                                     .as_ref()
                                     .map(|verification| verification.status.clone())
                                     .unwrap_or_else(|| STALE_VERIFICATION.to_string());
+                                let files = commit_files.get(hash).cloned().unwrap_or_default();
+                                let files_loaded = commit_files.contains_key(hash);
                                 current.checkpoints.push(FlowCheckpoint {
                                     id,
                                     timestamp: timestamp.clone(),
                                     summary: subject.clone(),
-                                    files: file_counts.get(hash).copied().unwrap_or(0),
+                                    files,
                                     commit: short.clone(),
                                     verification,
                                     command: String::new(),
@@ -3981,12 +4004,22 @@ impl FlowMode {
                                     commit_url,
                                     checks_url,
                                     ci_url: String::new(),
+                                    files_loaded,
                                 });
                                 changed = true;
                             }
                             Some(index) => {
                                 let existing = &mut current.checkpoints[index];
                                 let mut entry_changed = false;
+                                if let Some(files) = commit_files.get(hash) {
+                                    if existing.files.as_slice() != files.as_slice()
+                                        || !existing.files_loaded
+                                    {
+                                        existing.files = files.clone();
+                                        existing.files_loaded = true;
+                                        entry_changed = true;
+                                    }
+                                }
                                 if existing.commit_url.is_empty() && !commit_url.is_empty() {
                                     existing.commit_url = commit_url;
                                     entry_changed = true;
@@ -6411,21 +6444,49 @@ mod tests {
     }
 
     #[test]
-    fn a_checkpoint_records_its_file_count_as_a_whole_number() {
+    fn a_checkpoint_record_keeps_its_check_not_a_stale_file_count() {
         let record = json!({"commit": "0123456789abcdef", "files": 2});
         let checkpoint = checkpoint_from_value(&record).expect("a checkpoint");
-        assert_eq!(checkpoint.files, 2);
+        // The record's count is display metadata; the commit's real file list is
+        // read from git on the next tick.
+        assert!(checkpoint.files.is_empty());
+        assert!(!checkpoint.files_loaded);
 
-        // A line an earlier recorder wrote as a float keeps its count instead
-        // of falling back to zero.
-        let legacy: Value =
-            serde_json::from_str(r#"{"commit":"0123456789abcdef","files":2.0}"#).expect("a line");
-        let restored = checkpoint_from_value(&legacy).expect("a restored checkpoint");
-        assert_eq!(restored.files, 2);
-        assert_eq!(restored.command, "");
-        assert_eq!(restored.output, "");
-        assert_eq!(checkpoint_files(None), 0);
-        assert_eq!(checkpoint_files(Some(&json!("2"))), 0);
+        // An older stored session wrote a count where the view now expects the
+        // file list; it reads without dropping the checkpoint.
+        let legacy: FlowCheckpoint = serde_json::from_value(json!({
+            "id": "checkpoint-0123456",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "summary": "the recorded unit",
+            "commit": "0123456",
+            "files": 2,
+            "verification": "passed",
+        }))
+        .expect("a legacy checkpoint");
+        assert!(legacy.files.is_empty());
+        assert!(!legacy.files_loaded);
+
+        // A stored file list survives the read; only its loaded flag is reset.
+        let file = FlowFile {
+            path: "src/app.ts".to_string(),
+            status: "modified".to_string(),
+            insertions: 1,
+            deletions: 0,
+            diff: "diff --git a/src/app.ts b/src/app.ts\n@@ -1 +1 @@\n-old\n+new".to_string(),
+            omitted: None,
+        };
+        let stored: FlowCheckpoint = serde_json::from_value(json!({
+            "id": "checkpoint-0123456",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "summary": "the recorded unit",
+            "commit": "0123456",
+            "files": [file],
+            "verification": "passed",
+        }))
+        .expect("a stored checkpoint");
+        assert_eq!(stored.files.len(), 1);
+        assert_eq!(stored.files[0].path, "src/app.ts");
+        assert!(!stored.files_loaded);
 
         // The checkpoint carries the local check that produced its verdict.
         let checked = checkpoint_from_value(&json!({

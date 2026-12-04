@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flow commit changes — wireframe</title>
+    <style>
+      :root {
+        color: #333;
+        background: #f7f7f7;
+        font-family: system-ui, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 24px; }
+      main { max-width: 1200px; margin: 0 auto; display: grid; gap: 16px; }
+      section { background: #fff; border: 2px solid #bbb; }
+      header {
+        border-bottom: 2px solid #bbb;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 10px 14px;
+      }
+      h2 { font-size: 16px; margin: 0; }
+      .meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; padding: 14px; font-size: 13px; }
+      .meta dt { color: #777; }
+      .meta dd { margin: 0; }
+      .purpose { border-top: 1px dashed #ccc; color: #666; font-size: 12px; margin: 0; padding: 12px 14px; }
+      .count { color: #777; font-size: 12px; }
+      .toolbar { border-bottom: 1px dashed #bbb; display: flex; justify-content: flex-end; padding: 6px 10px; }
+      .toggle { border: 1px solid #888; border-radius: 4px; background: #fff; padding: 3px 8px; font-size: 12px; }
+      .file { border-top: 2px solid #bbb; }
+      .file:first-of-type { border-top: 0; }
+      .file-header { align-items: center; background: #f0f0f0; border-bottom: 1px solid #ccc; display: flex; gap: 10px; padding: 6px 10px; font-family: ui-monospace, monospace; font-size: 12px; }
+      .badge { border: 1px solid #999; border-radius: 999px; padding: 1px 6px; font-family: system-ui, sans-serif; font-size: 11px; }
+      .hunk { background: #eef; color: #555; font-family: ui-monospace, monospace; font-size: 12px; padding: 3px 10px; }
+      .diff { font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.5; margin: 0; padding: 8px 10px; white-space: pre; overflow-x: auto; }
+      .diff .add { background: #e8f5e9; }
+      .diff .del { background: #fdecea; }
+      .omitted { color: #777; font-size: 12px; padding: 10px; }
+      .empty { color: #888; font-style: italic; padding: 14px; }
+      .verification { display: grid; gap: 8px; padding: 14px; font-size: 13px; }
+      .verification .status { border: 1px solid #888; border-radius: 999px; padding: 2px 8px; font-size: 11px; width: fit-content; }
+      code { font-family: ui-monospace, monospace; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section>
+        <header>
+          <h2>Commit</h2>
+          <code>abc1234</code>
+        </header>
+        <dl class="meta">
+          <dt>Message</dt><dd>feat: the recorded unit</dd>
+          <dt>Time</dt><dd>2026-01-01T00:00:00.000Z</dd>
+          <dt>Forge</dt><dd><a href="#">View this commit on the forge</a></dd>
+        </dl>
+        <p class="purpose">A commit is one coherent unit of work on the session branch. The local check below ran in the worktree and recorded its result: a deterministic command result, not an LLM review and not a CI gateway.</p>
+      </section>
+
+      <section>
+        <header>
+          <h2>Changes</h2>
+          <span class="count">2 files</span>
+        </header>
+        <div class="toolbar"><button class="toggle">Side by side</button></div>
+        <article class="file">
+          <div class="file-header">
+            <code>src/app.ts</code>
+            <span class="badge">modified</span>
+            <span>+2/-1</span>
+          </div>
+          <div class="hunk">@@ -1,4 +1,5 @@</div>
+          <pre class="diff"> const greeting = "hello";
+<span class="del">-const count = 1;</span>
+<span class="add">+const count = 2;</span>
+<span class="add">+const enabled = true;</span>
+ console.log(greeting, count, enabled);</pre>
+        </article>
+        <article class="file">
+          <div class="file-header">
+            <code>assets/logo.png</code>
+            <span class="badge">added</span>
+            <span>+0/-0</span>
+          </div>
+          <p class="omitted">Content omitted: the file is binary.</p>
+        </article>
+      </section>
+
+      <section>
+        <header>
+          <h2>Verification</h2>
+          <span class="badge">passed</span>
+        </header>
+        <div class="verification">
+          <span>The local check the implementation agent ran in its worktree.</span>
+          <code>cargo test --workspace</code>
+          <code>test result: ok. 12 passed; 0 failed</code>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

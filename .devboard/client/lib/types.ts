@@ -349,7 +349,8 @@ export interface FlowCheckpoint {
   id: string;
   timestamp: string;
   summary: string;
-  files: number;
+  /** The commit's own changed files, from its parent to the commit itself. */
+  files: FlowFile[];
   commit: string;
   verification: "passed" | "failed" | "not-run";
   /** The local check the implementation agent ran for this commit. */

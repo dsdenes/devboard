@@ -80,7 +80,34 @@ function seedFlow(): void {
       },
     ],
     steering: [],
-    checkpoints: [],
+    checkpoints: [
+      {
+        id: "checkpoint-abc1234",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        summary: "feat: the recorded unit",
+        files: [
+          {
+            path: TEXT_PATH,
+            status: "modified",
+            insertions: 2,
+            deletions: 1,
+            diff: TEXT_DIFF,
+          },
+          {
+            path: OMITTED_PATH,
+            status: "added",
+            insertions: 0,
+            deletions: 0,
+            diff: "",
+            omitted: "binary",
+          },
+        ],
+        commit: "abc1234",
+        verification: "passed",
+        command: "cargo test --workspace",
+        output: "test result: ok. 12 passed; 0 failed\n",
+      },
+    ],
     verification: null,
     blockers: [],
     pr: null,
@@ -166,6 +193,60 @@ test("a file tab shows one header, a GitHub-style unified diff, and a layout tog
   expect(diff.getAttribute("data-layout")).toBe("unified");
   expect(view.container.querySelector(".unified-diff-view")).not.toBeNull();
   expect(view.container.querySelector(".split-diff-view")).toBeNull();
+});
+
+test("a commit tab stacks every changed file with one layout control", async () => {
+  seedFlow();
+  layout.theme = "dark";
+  const view = openTab("checkpoint", "checkpoint-abc1234", "abc1234 feat: the recorded unit");
+  await tick();
+
+  const changes = view.getByTestId("flow-commit-changes");
+  expect(changes.textContent).toContain("Changed files");
+  expect(view.getByTestId("flow-commit-changes-count").textContent).toContain("2 files");
+
+  const files = view.getAllByTestId("flow-diff-file");
+  expect(files).toHaveLength(2);
+  expect(files[0]!.getAttribute("data-path")).toBe(TEXT_PATH);
+  expect(files[0]!.textContent).toContain("modified");
+  expect(files[0]!.textContent).toContain("+2/-1");
+  expect(files[0]!.textContent).toContain("@@ -1,4 +1,5 @@");
+  expect(files[1]!.getAttribute("data-path")).toBe(OMITTED_PATH);
+  expect(view.getByTestId("flow-diff-omitted").textContent).toContain("binary");
+
+  // One switch governs the whole stack, not one per file header.
+  expect(view.getAllByTestId("flow-diff-layout")).toHaveLength(1);
+  const diff = view.getByTestId("flow-diff");
+  expect(diff.getAttribute("data-layout")).toBe("unified");
+  expect(view.container.querySelector(".unified-diff-view")).not.toBeNull();
+
+  await fireEvent.click(view.getByTestId("flow-diff-layout"));
+  await tick();
+  expect(diff.getAttribute("data-layout")).toBe("split");
+  expect(view.container.querySelector(".split-diff-view")).not.toBeNull();
+  expect(view.container.querySelector(".unified-diff-view")).toBeNull();
+});
+
+test("a commit with no changed files states that instead of rendering a diff", async () => {
+  seedFlow();
+  flow.checkpoints = [
+    {
+      id: "checkpoint-empty",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      summary: "chore: merge",
+      files: [],
+      commit: "def5678",
+      verification: "not-run",
+    },
+  ];
+  const view = openTab("checkpoint", "checkpoint-empty", "def5678 chore: merge");
+  await tick();
+
+  expect(view.getByTestId("flow-commit-changes-count").textContent).toContain("0 files");
+  expect(view.getByTestId("flow-commit-changes-empty").textContent).toContain(
+    "No changed files were recorded for this commit.",
+  );
+  expect(view.queryByTestId("flow-diff")).toBeNull();
 });
 
 test("closing the file diff returns to the Implementation page", async () => {

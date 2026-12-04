@@ -211,6 +211,33 @@ pub fn diff_files(text: &str) -> Vec<FlowFile> {
         .collect()
 }
 
+/// The files one commit changed, decoded from `git show --format=`.
+///
+/// A binary file's body is metadata, not a hunk: the view keeps the file, its
+/// status, and its path, and marks the body omitted so no renderer receives a
+/// diff it cannot draw.
+pub fn commit_diff_files(text: &str) -> Vec<FlowFile> {
+    diff_files(text)
+        .into_iter()
+        .map(|mut file| {
+            if is_binary_diff(&file.diff) {
+                file.insertions = 0;
+                file.deletions = 0;
+                file.diff = String::new();
+                file.omitted = Some("binary".to_string());
+            }
+            file
+        })
+        .collect()
+}
+
+fn is_binary_diff(chunk: &str) -> bool {
+    chunk.lines().any(|line| {
+        (line.starts_with("Binary files ") && line.ends_with(" differ"))
+            || line == "GIT binary patch"
+    })
+}
+
 /// One new file's unified diff, built rather than shelled out to git.
 fn untracked_diff(path: &str, content: &str, mode: &str) -> String {
     let header = [
@@ -371,6 +398,38 @@ mod tests {
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "src b/new.md");
         assert_eq!(files[0].status, "renamed");
+    }
+
+    #[test]
+    fn a_commit_diff_keeps_text_bodies_and_omits_binary_ones() {
+        let text = concat!(
+            "diff --git a/src/app.ts b/src/app.ts\n",
+            "--- a/src/app.ts\n",
+            "+++ b/src/app.ts\n",
+            "@@ -1 +1 @@\n",
+            "-const count = 1;\n",
+            "+const count = 2;\n",
+            "diff --git a/assets/logo.png b/assets/logo.png\n",
+            "new file mode 100644\n",
+            "Binary files /dev/null and b/assets/logo.png differ\n",
+        );
+        let files = commit_diff_files(text);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "src/app.ts");
+        assert_eq!(files[0].insertions, 1);
+        assert_eq!(files[0].deletions, 1);
+        assert!(files[0].diff.contains("@@ -1 +1 @@"));
+        assert_eq!(files[1].path, "assets/logo.png");
+        assert_eq!(files[1].status, "added");
+        assert_eq!(files[1].insertions, 0);
+        assert_eq!(files[1].deletions, 0);
+        assert_eq!(files[1].diff, "");
+        assert_eq!(files[1].omitted.as_deref(), Some("binary"));
+    }
+
+    #[test]
+    fn a_commit_with_no_diff_has_no_files() {
+        assert!(commit_diff_files("").is_empty());
     }
 
     #[test]

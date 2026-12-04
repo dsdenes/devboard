@@ -1122,7 +1122,7 @@ test("the Commits group carries the commit count, rows, and its toggle", async (
       id: "cp-1",
       timestamp: "2026-11-01T01:00:00.000Z",
       summary: "One checkpoint summary",
-      files: 1,
+      files: [],
       commit: "abcdef1",
       verification: "passed",
     },
