@@ -487,6 +487,23 @@ prose, prompts, and Markdown list items; do not rely on a later reader re-openin
 truncated line. Aim for 100 columns or less. Generated files such as lockfiles are exempt;
 never hand-edit them.
 
+## Code comments and documentation
+
+A hard rule for every agent, worker, and peer the harness starts, and for the harness itself:
+
+- Never add a code comment: no docstring, block comment, line comment, annotation, doc attribute,
+  or explanatory note in source, tests, configuration, or scripts. Names and structure carry the
+  meaning.
+- Never edit, reword, move, or delete an existing comment. A comment attached to code a change
+  deletes goes with that code; every other comment stays byte-for-byte.
+- Never create or update a documentation file: no Markdown, README, CHANGELOG, `docs/` page,
+  design note, release note, summary, or usage guide, however helpful it would be.
+- Only a file a prompt names as that run's deliverable is written: a goal text, decision record,
+  ADR, glossary, sheet, skill, result document, draft, or request. It carries the result, never a
+  description of how the work was done.
+- A change that leaves an existing comment or document false leaves it untouched: name the drift
+  in the final report and correct nothing.
+
 ## Working rules
 
 - State mode and edit root before the first edit.

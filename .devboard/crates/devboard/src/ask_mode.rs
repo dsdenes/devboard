@@ -57,7 +57,8 @@ const ASK_CONTEXT_LIMITS: [(&str, usize); 7] = [
     ("dom_excerpt", 4000),
 ];
 
-const READ_ONLY_SENTENCE: &str = "This conversation is read-only. Never edit files, run mutating \
+const READ_ONLY_SENTENCE: &str = "This conversation is read-only. Never edit or create files, \
+                                  add code comments, write documentation, run mutating \
                                   commands, file issues, commit, or push.";
 const BREVITY_SENTENCE: &str = "Answer in at most three short sentences and about 400 \
                                 characters. No preamble and no restating the question.";
