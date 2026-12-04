@@ -9,7 +9,7 @@ const { cleanup, render, waitFor } = await import("@testing-library/svelte");
 const { default: GoalWorkspace } = await import("./GoalWorkspace.svelte");
 const { goal, goalSkills } = await import("../goal.svelte");
 
-/** The console tab that holds the lifecycle panel and its stage track. */
+/** The console tab whose header holds the lifecycle controls. */
 const OVERVIEW = {
   id: "overview",
   kind: "overview",
@@ -56,29 +56,31 @@ function consoleView() {
   return render(GoalWorkspace, { props });
 }
 
-test("an idle lifecycle frame after an implementation frame renders Not started", async () => {
+test("an idle lifecycle frame after an implementation frame offers Start again", async () => {
   const view = consoleView();
 
   goal.handleEvent(RUNNING);
   expect(goal.lifecycleSeen).toBe(true);
-  await waitFor(() => expect(view.getByTestId("stage-state").textContent).toBe("Running"));
-  expect(view.getByTestId("lifecycle-stages").textContent).toContain("Pass");
+  await waitFor(() =>
+    expect(view.getByTestId("lifecycle-control").textContent).toBe("Stop implementation"),
+  );
 
   // The reset finished and the server reported its idle lifecycle: nothing is
-  // in flight, so the console may not keep the pass the reset discarded.
+  // in flight, so the header may not keep the lifecycle active.
   goal.handleEvent(IDLE);
   expect(goal.lifecycleSeen).toBe(false);
   expect(goal.lifecycleActive).toBe(false);
   await waitFor(() =>
-    expect(view.getByTestId("stage-state").textContent).toBe("Not started"),
+    expect(view.getByTestId("lifecycle-control").textContent).toBe("Start implementation"),
   );
-  expect(view.getByTestId("lifecycle-stages").textContent).not.toContain("Pass");
 });
 
-test("a completed reset leaves the stage track at Not started without a reload", async () => {
+test("a completed reset reports its commit without a reload", async () => {
   const view = consoleView();
   goal.handleEvent(RUNNING);
-  await waitFor(() => expect(view.getByTestId("stage-state").textContent).toBe("Running"));
+  await waitFor(() =>
+    expect(view.getByTestId("lifecycle-control").textContent).toBe("Stop implementation"),
+  );
 
   goal.handleEvent({ type: "implementationResetStarted" });
   goal.handleEvent({
@@ -91,7 +93,9 @@ test("a completed reset leaves the stage track at Not started without a reload",
 
   expect(goal.resetStatus).toBe("Reset committed as abc1234.");
   await waitFor(() =>
-    expect(view.getByTestId("stage-state").textContent).toBe("Not started"),
+    expect(view.getByTestId("reset-status").textContent).toBe("Reset committed as abc1234."),
   );
-  expect(view.getByTestId("lifecycle-stages").textContent).not.toContain("Pass");
+  await waitFor(() =>
+    expect(view.getByTestId("lifecycle-control").textContent).toBe("Start implementation"),
+  );
 });

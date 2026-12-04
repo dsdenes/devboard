@@ -1599,23 +1599,6 @@ kbd {
   gap: 6px;
 }
 
-.activity-history summary {
-  color: var(--muted-foreground);
-  cursor: pointer;
-  font-size: 11px;
-  padding: 2px 0;
-}
-
-.activity-log {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  max-height: 140px;
-  overflow: auto;
-  padding-left: 16px;
-}
-
 .history-list {
   display: flex;
   flex-direction: column;
@@ -3389,50 +3372,9 @@ a.code-chip--link:focus-visible {
   min-height: 0;
 }
 
-.goal-activity {
-  flex: 1 0 220px;
-  min-height: 220px;
-}
-
-.goal-activity .panel__body {
-  overflow: hidden;
-}
-
-/* The activity panel before its first line: one centered stack, so the lead
-   surface reads as work waiting to start, never as an empty frame. */
-.goal-activity__empty {
-  align-items: center;
-  color: var(--muted-foreground);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  justify-content: center;
-  padding: 24px 16px;
-  text-align: center;
-}
-
-.goal-activity__empty > svg {
-  color: var(--muted-foreground);
-  margin-bottom: 4px;
-}
-
-.goal-activity__empty-title {
-  color: var(--foreground);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  margin: 0;
-}
-
-.goal-activity__empty-copy {
-  font-size: 12px;
-  line-height: 1.45;
-  margin: 0;
-  max-width: 360px;
-}
-
-/* The completeness estimate sits directly above the lifecycle: one summary
-   sentence, the reported percentage, and the pass that produced it. */
+/* The completeness estimate is the Implementation console's one content
+   panel: one summary sentence, the reported percentage, and the pass that
+   produced it. */
 .goal-progress__body {
   display: flex;
   flex-direction: column;
@@ -4874,6 +4816,13 @@ a.issues-agent-row__issue:focus-visible {
   background: transparent;
   border-top: 0;
   padding: 0;
+}
+
+/* The question a draft waits on is prose, not a headline: the light face and
+   two pixels above the body size, so a long question reads at panel width. */
+.issues-draft-detail__question .issues-question__message {
+  font-size: 15px;
+  font-weight: 300;
 }
 
 .issues-draft-detail__question .choice {

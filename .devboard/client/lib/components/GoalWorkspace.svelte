@@ -6,17 +6,13 @@
     laneIdentity,
     laneLabel,
     lifecycleButtonTitle,
-    lifecycleWorkTitle,
-    previousActionsLabel,
     runStartTitle,
   } from "../goal-presentation";
   import { layout } from "../layout.svelte";
-  import SquareTerminal from "lucide-svelte/icons/square-terminal";
   import Trash2 from "lucide-svelte/icons/trash-2";
   import type { WorkspaceTab } from "../layout.svelte";
   import { recordStatusTone } from "../record-status";
   import { renderSkillDocument } from "../skill-document";
-  import { statusTone } from "../status-tone";
   import type { AdrRecord, Lane, SkillSummary } from "../types";
   import AdrTable from "./AdrTable.svelte";
   import AgentActivityBar from "./AgentActivityBar.svelte";
@@ -24,11 +20,9 @@
   import CommandNotice from "./CommandNotice.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import GoalProgress from "./GoalProgress.svelte";
-  import Terminal from "./Terminal.svelte";
   import Button from "./ui/button.svelte";
   import Input from "./ui/input.svelte";
   import PageHeader from "./ui/page-header.svelte";
-  import StageTrack from "./ui/stage-track.svelte";
 
   interface Props {
     tab: WorkspaceTab | null;
@@ -530,70 +524,6 @@
       {@render runQuestion()}
 
       <GoalProgress estimate={goal.estimate} />
-
-      <section class="panel" data-testid="lifecycle">
-        <div class="panel__header">
-          <h2 class="panel__title">Lifecycle</h2>
-        </div>
-        <div class="panel__body">
-          <StageTrack
-            stage={goal.lifecycle.stage}
-            pass={goal.lifecycle.pass}
-            paused={goal.lifecycle.paused}
-            seen={goal.lifecycleSeen}
-            workLabel={goal.manualRunLive
-              ? goal.runTitle
-              : lifecycleWorkTitle(goal.lifecycle.work, goal.records)}
-            workUrl={goal.manualRunLive ? null : goal.lifecycleWorkUrl}
-            manual={goal.manualRunLive}
-            testid="lifecycle-stages"
-          />
-        </div>
-      </section>
-
-      <section
-        class="panel goal-activity"
-        data-testid="activity"
-      >
-        <div class="panel__header">
-          <h2 class="panel__title">Activity</h2>
-          <span class="badge" data-tone={statusTone(goal.activityActive ? "running" : "idle")}>
-            {goal.activityActive ? "live" : "idle"}
-          </span>
-        </div>
-        {#if goal.activity.length === 0 && !goal.activityActive}
-          <div class="panel__body goal-activity__empty" data-testid="activity-current-empty">
-            <SquareTerminal size={20} aria-hidden="true" />
-            <h3 class="goal-activity__empty-title">No activity yet</h3>
-            <p class="goal-activity__empty-copy">
-              The running action appears here. Start the implementation, or resolve a single
-              decision record from the header.
-            </p>
-          </div>
-        {:else}
-          <div class="panel__body term-split">
-            <Terminal
-              lines={[goal.currentAction]}
-              data-testid="activity-current"
-              label="Current activity"
-            />
-            {#if goal.previousActions.length > 0}
-              <details class="activity-history">
-                <summary data-testid="activity-history">
-                  {previousActionsLabel(goal.previousActions.length)}
-                </summary>
-                <div style="height: 140px;">
-                  <Terminal
-                    lines={goal.previousActions}
-                    data-testid="activity-log"
-                    label="Activity history"
-                  />
-                </div>
-              </details>
-            {/if}
-          </div>
-        {/if}
-      </section>
 
     </div>
   {:else if tab.kind === "adrs"}

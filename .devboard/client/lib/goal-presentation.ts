@@ -1,4 +1,4 @@
-import type { AdrRecord, Lane, LifecycleWork } from "./types";
+import type { Lane } from "./types";
 
 /**
  * The Goal mode's operator-facing copy. Every function here is pure over the
@@ -54,21 +54,6 @@ export function lifecycleButtonTitle(state: LifecycleButtonState): string | unde
   return state.lifecycleActive
     ? "Stop the lifecycle and its current run."
     : startLifecycleTitle(state);
-}
-
-/** The activity history's summary, counted and pluralized. */
-export function previousActionsLabel(count: number): string {
-  return count === 1 ? "1 previous action" : `${count} previous actions`;
-}
-
-/** The lifecycle's current work, named by its own frame or its record title. */
-export function lifecycleWorkTitle(
-  work: LifecycleWork | null,
-  records: readonly AdrRecord[],
-): string | null {
-  if (work === null) return null;
-  if (work.kind === "epic") return `Epic #${work.id}`;
-  return records.find((record) => record.file === work.id)?.title ?? work.id;
 }
 
 /** The lane's list and tab caption, with its retry attempt when it has one. */

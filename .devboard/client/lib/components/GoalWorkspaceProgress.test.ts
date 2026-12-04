@@ -45,10 +45,9 @@ function consoleView() {
   return render(GoalWorkspace, { props });
 }
 
-test("the progress area appears only on the Implementation page, above Lifecycle", () => {
+test("the progress area appears only on the Implementation page", () => {
   const console = consoleView();
   const area = console.getByTestId("goal-progress");
-  expect(area.nextElementSibling).toBe(console.getByTestId("lifecycle"));
   expect(area.textContent).toContain("Not estimated yet");
   expect(console.queryByTestId("goal-progress-percent")).toBeNull();
   expect(console.queryByTestId("goal-progress-bar")).toBeNull();
