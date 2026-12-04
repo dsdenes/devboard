@@ -125,6 +125,9 @@ pub enum Command {
     RetryFlowGoal,
     StartFlowImplementation,
     StopFlowImplementation,
+    SetFlowSurgicalChange {
+        enabled: Option<Value>,
+    },
     RetryFlowPr,
     MarkFlowPrReady,
     MergeFlowPr,
@@ -287,6 +290,7 @@ impl Command {
             Self::RetryFlowGoal => "retryFlowGoal",
             Self::StartFlowImplementation => "startFlowImplementation",
             Self::StopFlowImplementation => "stopFlowImplementation",
+            Self::SetFlowSurgicalChange { .. } => "setFlowSurgicalChange",
             Self::RetryFlowPr => "retryFlowPr",
             Self::MarkFlowPrReady => "markFlowPrReady",
             Self::MergeFlowPr => "mergeFlowPr",
@@ -485,6 +489,9 @@ pub fn command_from_json(text: &str) -> Option<Command> {
         "retryFlowGoal" => Command::RetryFlowGoal,
         "startFlowImplementation" => Command::StartFlowImplementation,
         "stopFlowImplementation" => Command::StopFlowImplementation,
+        "setFlowSurgicalChange" => Command::SetFlowSurgicalChange {
+            enabled: field("enabled"),
+        },
         "retryFlowPr" => Command::RetryFlowPr,
         "markFlowPrReady" => Command::MarkFlowPrReady,
         "mergeFlowPr" => Command::MergeFlowPr,

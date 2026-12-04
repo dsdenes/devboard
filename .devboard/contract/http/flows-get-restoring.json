@@ -9,6 +9,7 @@
         "type": "flowSnapshot",
         "status": "restoring",
         "sessionId": null,
+        "surgicalChange": false,
         "goal": "",
         "decisionBoard": "",
         "worktree": null,

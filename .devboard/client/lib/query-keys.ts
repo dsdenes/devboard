@@ -103,6 +103,7 @@ const INVALIDATED_RESOURCES: Readonly<Record<string, readonly string[]>> = {
   cancelFlowGoal: ["getFlow"],
   startFlowImplementation: ["getFlow"],
   stopFlowImplementation: ["getFlow"],
+  setFlowSurgicalChange: ["getFlow"],
   retryFlowPr: ["getFlow"],
   markFlowPrReady: ["getFlow"],
   mergeFlowPr: ["getFlow"],

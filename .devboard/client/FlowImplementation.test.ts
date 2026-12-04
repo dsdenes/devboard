@@ -11,6 +11,7 @@ const { flow } = await import("./lib/flow.svelte");
 beforeEach(() => {
   flow.sessionId = "flow-1";
   flow.status = "running";
+  flow.surgicalChange = false;
   flow.goal = "";
   flow.goalCreation = null;
   flow.decisionBoard = "";
@@ -197,6 +198,35 @@ test("the tracker shows its empty states without decision or blocker surfaces", 
   expect(document.querySelector('[data-testid="flow-blockers"]')).toBeNull();
   expect(document.querySelector('[data-testid="flow-decisions-section"]')).toBeNull();
   expect(document.querySelector('[data-testid="flow-decisions-list"]')).toBeNull();
+});
+
+test("the header offers the session's surgical change setting and only an idle session may change it", () => {
+  flow.status = "stopped";
+  flow.surgicalChange = true;
+  mount();
+
+  const checkbox = document.querySelector(
+    '[data-testid="flow-surgical-change"]',
+  ) as HTMLInputElement | null;
+  expect(checkbox).not.toBeNull();
+  expect(checkbox?.checked).toBe(true);
+  expect(checkbox?.disabled).toBe(false);
+  expect(checkbox?.closest("label")?.textContent).toContain("surgical change");
+  expect(document.querySelector('[data-testid="start-flow-implementation"]')).not.toBeNull();
+
+  cleanup();
+  flow.status = "running";
+  mount();
+  expect(
+    (document.querySelector('[data-testid="flow-surgical-change"]') as HTMLInputElement).disabled,
+  ).toBe(true);
+
+  cleanup();
+  flow.status = "restoring";
+  mount();
+  expect(
+    (document.querySelector('[data-testid="flow-surgical-change"]') as HTMLInputElement).disabled,
+  ).toBe(true);
 });
 
 test("verification is not on the implementation page", () => {

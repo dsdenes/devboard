@@ -1,0 +1,15 @@
+{
+  "name": "setFlowSurgicalChange",
+  "method": "PUT",
+  "path": "/flows/surgical-change",
+  "status": 200,
+  "body": {
+    "frames": [
+      {
+        "type": "flowError",
+        "message": "A surgical change setting needs a boolean value.",
+        "command": "setFlowSurgicalChange"
+      }
+    ]
+  }
+}

@@ -318,6 +318,12 @@
       "status": 200,
       "creation": false
     },
+    "setFlowSurgicalChange": {
+      "method": "PUT",
+      "path": "/flows/surgical-change",
+      "status": 200,
+      "creation": false
+    },
     "retryFlowPr": {
       "method": "POST",
       "path": "/flows/pull-request-retries",

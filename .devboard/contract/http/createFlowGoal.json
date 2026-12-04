@@ -165,6 +165,7 @@
         "type": "flowSnapshot",
         "sessionId": "",
         "status": "idle",
+        "surgicalChange": false,
         "goal": "",
         "decisionBoard": "",
         "worktree": "",

@@ -47,6 +47,7 @@ function seedFlow(): void {
   flow.applySnapshot({
     sessionId: "session-1",
     status: "idle",
+    surgicalChange: false,
     goal: "Ship the diff view",
     decisionBoard: "",
     worktree: "/worktree",

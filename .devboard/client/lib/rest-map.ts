@@ -64,6 +64,7 @@ export const REST_OPERATIONS: Record<string, RestOperation> = {
   "cancelFlowGoal": { method: "DELETE", path: "/flows/goals", pathParams: [] },
   "startFlowImplementation": { method: "POST", path: "/flows/implementations", pathParams: [] },
   "stopFlowImplementation": { method: "DELETE", path: "/flows/implementations", pathParams: [] },
+  "setFlowSurgicalChange": { method: "PUT", path: "/flows/surgical-change", pathParams: [] },
   "retryFlowPr": { method: "POST", path: "/flows/pull-request-retries", pathParams: [] },
   "markFlowPrReady": { method: "PATCH", path: "/flows/pull-requests", pathParams: [] },
   "mergeFlowPr": { method: "POST", path: "/flows/pull-request-merges", pathParams: [] },

@@ -30,6 +30,20 @@
     waiting={flow.question !== null}
   >
     {#snippet control()}
+      <label class="surgical-change">
+        <input
+          type="checkbox"
+          data-testid="flow-surgical-change"
+          checked={flow.surgicalChange}
+          disabled={flow.surgicalChangeDisabled}
+          title={flow.surgicalChangeDisabled
+            ? "A surgical change is chosen while the implementation is idle."
+            : "Ask the implementation to make the smallest change that satisfies the goal."}
+          onchange={(event) =>
+            flow.setSurgicalChange((event.currentTarget as HTMLInputElement).checked)}
+        />
+        <span>surgical change</span>
+      </label>
       <CommandButton
         variant="default"
         label="Start implementation"

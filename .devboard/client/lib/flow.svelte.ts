@@ -112,6 +112,8 @@ function writeStoredActivity(sessionId: string | null, lines: string[]): void {
 export class FlowStore {
   sessionId = $state<string | null>(null);
   status = $state<FlowStatus>("none");
+  /** The current session's `surgical change` choice. */
+  surgicalChange = $state(false);
   goal = $state("");
   decisionBoard = $state("");
   worktree = $state<string | null>(null);
@@ -199,6 +201,10 @@ export class FlowStore {
     return this.status !== "running";
   }
 
+  get surgicalChangeDisabled(): boolean {
+    return this.restoring || this.status === "running";
+  }
+
   get readyDisabled(): boolean {
     return !(this.status === "stopped" && this.pr?.state === "draft");
   }
@@ -259,6 +265,7 @@ export class FlowStore {
     const previousActivity = this.activity;
     this.sessionId = message.sessionId;
     this.status = message.status;
+    this.surgicalChange = message.surgicalChange === true;
     this.goal = message.goal;
     this.decisionBoard = message.decisionBoard;
     this.#settleConclusion(message.decisionBoard);
@@ -349,6 +356,11 @@ export class FlowStore {
 
   stopImplementation(): void {
     connection.send({ type: "stopFlowImplementation" });
+  }
+
+  setSurgicalChange(enabled: boolean): void {
+    if (this.surgicalChangeDisabled) return;
+    connection.send({ type: "setFlowSurgicalChange", enabled });
   }
 
   toggleDecision(decision: FlowDecision): void {

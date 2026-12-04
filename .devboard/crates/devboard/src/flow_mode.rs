@@ -55,6 +55,20 @@ const BLOCKER_MARKER: &str = "DEVBOARD-BLOCKED:";
 /// contract corpus writes it so the row that pins a restoring read answers
 /// before the restore finishes; a dashboard never creates one.
 pub const RESTORE_HOLD_FILE: &str = "restore-hold";
+/// The file a session directory holds while its `surgical change` checkbox is
+/// on. The implementation prompt reads it, so the directive reaches the agent
+/// without changing the `/flow-implement <session-dir>` invocation.
+const SURGICAL_CHANGE_FILE: &str = "surgical-change.md";
+/// The directive an enabled session's file carries.
+const SURGICAL_CHANGE_DIRECTIVE: &str = concat!(
+    "# Surgical change\n\n",
+    "This session is a surgical change. Make the smallest modification that completes the goal.\n\n",
+    "- Perform no small refactor, no large refactor, and no opportunistic cleanup.\n",
+    "- Leave a refactor that could be done later for later.\n",
+    "- Minimality is not permission for sloppy or lower-quality work, and the repository's quality\n",
+    "  and architectural conventions still apply.\n\n",
+    "This directive applies to every unit of work in this session.\n",
+);
 /// The bound on a connect-time restore: a command waits at most this long for
 /// it, and a held restore never outlasts it.
 const RESTORE_BOUND: Duration = Duration::from_secs(120);
@@ -210,6 +224,9 @@ struct Session {
     worktree: String,
     branch: String,
     status: String,
+    /// True while this session's implementation is a surgical change.
+    #[serde(default)]
+    surgical_change: bool,
     goal: String,
     decision_board: String,
     steering: Vec<FlowSteeringNote>,
@@ -474,6 +491,21 @@ fn write_json(path: &Path, value: &Value) -> std::io::Result<()> {
 fn read_json(path: &Path) -> Option<Value> {
     let text = read_text(path)?;
     serde_json::from_str(&text).ok()
+}
+
+/// Writes or removes one session's surgical-change directive, so the
+/// implementation prompt's conditional rule reads exactly the stored value.
+fn sync_surgical_change_document(directory: &Path, enabled: bool) -> std::io::Result<()> {
+    let path = directory.join(SURGICAL_CHANGE_FILE);
+    if enabled {
+        write_text(&path, SURGICAL_CHANGE_DIRECTIVE)
+    } else {
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// Lines of a JSON-lines file; a malformed or absent file reads as none.
@@ -892,6 +924,7 @@ pub fn restoring_frame(app: &Arc<App>) -> Option<Value> {
     let frame = json!({
         "status": "restoring",
         "sessionId": null,
+        "surgicalChange": false,
         "goal": "",
         "decisionBoard": "",
         "worktree": null,
@@ -941,6 +974,7 @@ pub fn handles(command: &Command) -> bool {
             | Command::RetryFlowGoal
             | Command::StartFlowImplementation
             | Command::StopFlowImplementation
+            | Command::SetFlowSurgicalChange { .. }
             | Command::RetryFlowPr
             | Command::MarkFlowPrReady
             | Command::MergeFlowPr
@@ -975,6 +1009,7 @@ pub async fn handle(app: &Arc<App>, _conn: &Conn, command: &Command) -> bool {
         Command::RetryFlowGoal => mode.retry_goal_resume(),
         Command::StartFlowImplementation => mode.start_implementation().await,
         Command::StopFlowImplementation => mode.stop_implementation(),
+        Command::SetFlowSurgicalChange { enabled } => mode.set_surgical_change(enabled.clone()),
         Command::RetryFlowPr => mode.retry_pr().await,
         Command::MarkFlowPrReady => mode.mark_pr_ready().await,
         Command::MergeFlowPr => mode.merge_pr().await,
@@ -1323,6 +1358,7 @@ impl FlowMode {
         json!({
             "sessionId": session.map(|session| session.id.clone()),
             "status": session.map(|session| session.status.clone()).unwrap_or_else(|| "none".to_string()),
+            "surgicalChange": session.is_some_and(|session| session.surgical_change),
             "goal": session.map(|session| session.goal.clone()).unwrap_or_default(),
             "decisionBoard": session.map(|session| session.decision_board.clone()).unwrap_or_default(),
             "worktree": session.map(|session| session.worktree.clone()),
@@ -2129,6 +2165,7 @@ impl FlowMode {
             worktree: self.worktree_path(&id).to_string_lossy().into_owned(),
             branch: format!("flow/{id}"),
             status: "idle".to_string(),
+            surgical_change: false,
             goal: String::new(),
             decision_board: String::new(),
             steering: Vec::new(),
@@ -2831,6 +2868,11 @@ impl FlowMode {
         let Some(directory) = self.session_dir() else {
             return;
         };
+        if let Err(error) = sync_surgical_change_document(&directory, session.surgical_change) {
+            self.journal_error(&format!(
+                "flow: could not write the surgical change directive: {error}"
+            ));
+        }
         let mode = Arc::clone(&self);
         tokio::spawn(async move {
             mode.run_implementation_peers(session, token, directory, false)
@@ -3067,6 +3109,55 @@ impl FlowMode {
             return;
         }
         self.finish_implementation();
+    }
+
+    /// Stores one session's surgical-change choice. Only an idle session may
+    /// change it: a live run already started from the value it read.
+    fn set_surgical_change(&self, enabled: Option<Value>) {
+        let enabled = match enabled {
+            Some(Value::Bool(enabled)) => enabled,
+            _ => {
+                self.error("A surgical change setting needs a boolean value.");
+                return;
+            }
+        };
+        let directory = {
+            let mut inner = self.lock();
+            if inner.restoring {
+                drop(inner);
+                self.error("The Flow session is still restoring.");
+                return;
+            }
+            if inner.implementation.is_some()
+                || inner
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| session.status == "running")
+            {
+                drop(inner);
+                self.error("Change the surgical change setting while the implementation is idle.");
+                return;
+            }
+            let Some(session) = inner.session.as_mut() else {
+                drop(inner);
+                self.error("No Flow session exists.");
+                return;
+            };
+            if session.surgical_change == enabled {
+                return;
+            }
+            session.surgical_change = enabled;
+            self.live_flow_root().map(|root| root.join(&session.id))
+        };
+        self.persist();
+        if let Some(directory) = directory {
+            if let Err(error) = sync_surgical_change_document(&directory, enabled) {
+                self.journal_error(&format!(
+                    "flow: could not write the surgical change directive: {error}"
+                ));
+            }
+        }
+        self.publish();
     }
 
     // ------------------------------------------------------------ worktree
@@ -6134,6 +6225,7 @@ fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> 
         worktree: worktree.to_string(),
         branch: branch.to_string(),
         status: status.to_string(),
+        surgical_change: stored.get("surgicalChange") == Some(&Value::Bool(true)),
         goal: stored
             .get("goal")
             .and_then(Value::as_str)

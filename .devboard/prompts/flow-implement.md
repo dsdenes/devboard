@@ -24,11 +24,23 @@ report the blocker and end the turn.
   owns branch pushes, the draft pull request, and the merge.
 - Never switch branches or touch another worktree, the host checkout, or the harness. Never
   commit, stage, or discard work outside the current worktree.
-- Never edit `goal.md`, `decision-board.md`, `decisions.json`, `changes.json`, `accepted.json`, or
-  `session.json`. Record steering acknowledgements, checkpoints, and verification only through
-  the Devboard MCP flow tools named below.
+- Never edit `goal.md`, `decision-board.md`, `decisions.json`, `changes.json`, `accepted.json`,
+  `surgical-change.md`, or `session.json`. Record steering acknowledgements, checkpoints, and
+  verification only through the Devboard MCP flow tools named below.
 - Do not stall waiting for approval. Proceed on the goal and the decision board; ask the
   developer through `ask` only when a missing decision genuinely blocks the next coherent unit.
+
+## Surgical change
+
+A session is a surgical change when its directory holds `surgical-change.md`. Read
+`<session-dir>/surgical-change.md` when it exists and apply it to every unit of work: make the
+smallest modification that completes the goal; perform no small refactor, no large refactor, and
+no opportunistic cleanup; leave a refactor that could be done later for later. Minimality is not
+permission for sloppy or lower-quality work: the repository's quality and architectural
+conventions still apply.
+
+When the file is absent, the session is not a surgical change and none of these rules apply;
+implement normally.
 
 ## Work loop
 

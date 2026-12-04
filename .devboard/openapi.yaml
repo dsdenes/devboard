@@ -950,6 +950,33 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /flows/surgical-change:
+    put:
+      operationId: "setFlowSurgicalChange"
+      tags: ["Flow"]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/OperationBody"}
+      responses:
+        "200":
+          description: "The operation result."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Frames"}
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "405":
+          $ref: "#/components/responses/Problem"
+        "421":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /flows/pull-request-merges:
     post:
       operationId: "mergeFlowPr"

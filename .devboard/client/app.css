@@ -1816,6 +1816,19 @@ kbd {
   min-height: 0;
 }
 
+/* The setting beside Start implementation is a session choice, not an
+   action: its label reads at chrome weight and never competes with the
+   buttons. */
+.surgical-change {
+  align-items: center;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 .flow-implementation__stream {
   flex: 0 0 33vh;
   min-height: 160px;

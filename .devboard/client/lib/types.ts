@@ -412,6 +412,7 @@ export interface FlowHistoryEntry {
 export interface FlowSnapshot {
   sessionId: string | null;
   status: FlowStatus;
+  surgicalChange: boolean;
   goal: string;
   decisionBoard: string;
   worktree: string | null;

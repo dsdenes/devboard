@@ -432,6 +432,14 @@ pub static ROUTES: &[Route] = &[
         false
     ),
     route!(
+        "setFlowSurgicalChange",
+        PUT,
+        "/flows/surgical-change",
+        [body_field!("enabled", "enabled")],
+        200,
+        false
+    ),
+    route!(
         "retryFlowPr",
         POST,
         "/flows/pull-request-retries",

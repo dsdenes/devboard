@@ -515,6 +515,104 @@ async fn a_recorded_commit_longer_than_seven_characters_restores_one_checkpoint(
     assert_eq!(unique.len(), ids.len(), "checkpoint ids are unique");
 }
 
+/// The surgical-change checkbox is one session's durable choice: the snapshot
+/// carries it, a second dashboard restores it, and the session directory holds
+/// the directive exactly while it is on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_surgical_change_setting_belongs_to_its_session_and_reaches_the_directive() {
+    let _env = ENV_LOCK.lock().await;
+    const SESSION: &str = "seeded-surgical";
+    let fixture = fixture_with("surgical-change", |repo, state| {
+        let directory = state
+            .join("flow")
+            .join(devboard::journal::repo_key(repo))
+            .join(SESSION);
+        std::fs::create_dir_all(&directory).expect("a Flow session directory");
+        let session = json!({
+            "id": SESSION,
+            "version": 2,
+            "worktree": repo.to_string_lossy(),
+            "branch": "flow/seeded",
+            "status": "idle",
+            "goal": "A stored goal",
+        });
+        std::fs::write(directory.join("session.json"), session.to_string()).expect("session.json");
+    });
+    let directory = session_directory(&fixture, SESSION);
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    send(&app, &client.conn, Command::GetFlow).await;
+    let snapshot = client
+        .wait_for("the restored snapshot", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"] == SESSION
+                && frame["status"] == "idle"
+        })
+        .await;
+    assert_eq!(snapshot["surgicalChange"], false);
+    assert!(!directory.join("surgical-change.md").exists());
+
+    send(
+        &app,
+        &client.conn,
+        Command::SetFlowSurgicalChange {
+            enabled: Some(json!(true)),
+        },
+    )
+    .await;
+    let checked = client
+        .wait_for("the checked setting", |frame| {
+            frame["type"] == "flowSnapshot" && frame["surgicalChange"] == true
+        })
+        .await;
+    assert_eq!(checked["sessionId"], SESSION);
+    let directive = std::fs::read_to_string(directory.join("surgical-change.md"))
+        .expect("the surgical change directive");
+    for clause in [
+        "smallest modification",
+        "no small refactor",
+        "no large refactor",
+        "no opportunistic cleanup",
+        "could be done later",
+        "sloppy or lower-quality",
+        "architectural conventions",
+    ] {
+        assert!(
+            directive.contains(clause),
+            "{clause} is missing: {directive}"
+        );
+    }
+
+    // The next dashboard restores the stored value rather than a default.
+    let restarted = fixture.stop().start();
+    let mut client = Client::connect(&restarted).await;
+    send(&restarted, &client.conn, Command::GetFlow).await;
+    let restored = client
+        .wait_for("the restored setting", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"] == SESSION
+                && frame["surgicalChange"] == true
+        })
+        .await;
+    assert_eq!(restored["status"], "idle");
+
+    // Unchecking stores false and leaves no directive behind.
+    send(
+        &restarted,
+        &client.conn,
+        Command::SetFlowSurgicalChange {
+            enabled: Some(json!(false)),
+        },
+    )
+    .await;
+    client
+        .wait_for("the unchecked setting", |frame| {
+            frame["type"] == "flowSnapshot" && frame["surgicalChange"] == false
+        })
+        .await;
+    assert!(!directory.join("surgical-change.md").exists());
+}
+
 /// The answer one decision acceptance request receives at the REST surface.
 async fn patch_decision(app: &Arc<App>, id: &str, body: &str) -> (u16, Value) {
     let request = axum::http::Request::builder()
