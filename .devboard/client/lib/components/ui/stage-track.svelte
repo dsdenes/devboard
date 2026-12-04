@@ -66,7 +66,7 @@
     {#if seen}
       <span>Pass <strong class="mono">{pass}</strong></span>
     {/if}
-    <span data-testid="stage-state">{stateLabel}</span>
+    <span>{stateLabel}</span>
     {#if workLabel !== null && workLabel.length > 0}
       <span class="stage-track__work">
         {manual ? "Resolving" : "Working on"}

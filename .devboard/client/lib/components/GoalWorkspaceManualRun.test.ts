@@ -9,7 +9,7 @@ const { cleanup, render, waitFor } = await import("@testing-library/svelte");
 const { default: GoalWorkspace } = await import("./GoalWorkspace.svelte");
 const { goal, goalSkills } = await import("../goal.svelte");
 
-/** The console tab that holds the lifecycle panel and its stage track. */
+/** The console tab whose header holds the lifecycle controls. */
 const OVERVIEW = {
   id: "overview",
   kind: "overview",
@@ -64,45 +64,40 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 function consoleView() {
-  // The activity terminal schedules its first repaint on an animation frame,
-  // and the test runtime's native-runtime restore leaves none behind.
-  const globals = globalThis as unknown as Record<string, unknown>;
-  globals.requestAnimationFrame ??= (callback: (time: number) => void) => {
-    queueMicrotask(() => callback(0));
-    return 0;
-  };
-  globals.cancelAnimationFrame ??= () => undefined;
   const props = { tab: OVERVIEW, openTab: () => undefined, closeTab: () => undefined };
   return render(GoalWorkspace, { props });
 }
 
-test("a manual run that paused the lifecycle names its own record", async () => {
+function commandText(view: { container: HTMLElement }, command: string): string | null {
+  const control = view.container.querySelector(`[data-command="${command}"]`);
+  return control?.textContent?.trim() ?? null;
+}
+
+test("a manual run keeps the header's Stop and Resume controls", async () => {
   const view = consoleView();
   goal.records = [LIFECYCLE_RECORD];
 
   goal.handleEvent(PAUSED_LIFECYCLE);
   // A paused lifecycle is live work of its own until the manual run starts.
-  await waitFor(() => expect(view.getByTestId("stage-state").textContent).toBe("Paused"));
-  expect(view.getByTestId("lifecycle-stages").textContent).toContain(LIFECYCLE_RECORD.title);
+  await waitFor(() => expect(commandText(view, "goal.lifecycle.toggle")).toBe("Stop implementation"));
+  expect(commandText(view, "goal.lifecycle.resume")).toBe("Resume");
 
   goal.handleEvent(MANUAL_RUN);
   expect(goal.lifecycleActive).toBe(true);
+  expect(goal.manualRunLive).toBe(true);
 
-  await waitFor(() => expect(view.getByTestId("stage-state").textContent).toBe("Manual run"));
-  // The stage track is the console's one "now" line: it names the manual run's
-  // record and drops the paused lifecycle's.
-  const track = view.getByTestId("lifecycle-stages").textContent ?? "";
-  expect(track).toContain(MANUAL_RUN.title);
-  expect(track).not.toContain(LIFECYCLE_RECORD.title);
+  // The header reads the lifecycle frame, not the manual run: it still offers
+  // the lifecycle's Stop and the paused lifecycle's Resume.
+  await waitFor(() => expect(commandText(view, "goal.lifecycle.toggle")).toBe("Stop implementation"));
+  expect(commandText(view, "goal.lifecycle.resume")).toBe("Resume");
 });
 
-test("a paused lifecycle with no manual run still reports Paused and its work item", async () => {
+test("a paused lifecycle with no manual run offers Resume in the header", async () => {
   const view = consoleView();
   goal.records = [LIFECYCLE_RECORD];
 
   goal.handleEvent(PAUSED_LIFECYCLE);
 
-  await waitFor(() => expect(view.getByTestId("stage-state").textContent).toBe("Paused"));
-  const track = view.getByTestId("lifecycle-stages").textContent ?? "";
-  expect(track).toContain(LIFECYCLE_RECORD.title);
+  await waitFor(() => expect(commandText(view, "goal.lifecycle.resume")).toBe("Resume"));
+  expect(commandText(view, "goal.lifecycle.pause")).toBeNull();
 });
