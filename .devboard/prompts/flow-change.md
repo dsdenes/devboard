@@ -62,7 +62,9 @@ convenience.
     with no path repeated inside one decision.
 - Every changed file in `request.json` MUST be named by at least one decision. Never name a file
   that is not in `request.json`. A file may appear in more than one decision only when distinct
-  concepts genuinely touch it; a file with no clearer concept belongs in a `structure` decision.
+  concepts genuinely touch it. Never register a decision per changed file: a file no concept
+  explains stays unnamed, and the server covers every such file with one `Unclassified changes`
+  decision.
 - Never edit the worktree, any source file, `goal.md`, `decision-board.md`, `request.json`, or any
   other session file. Never run a command that modifies the repository, a branch, a commit, an
   issue, an epic, a pull request, or a tracker.

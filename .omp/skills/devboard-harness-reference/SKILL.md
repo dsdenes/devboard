@@ -1541,7 +1541,12 @@ whole decision: one line, one sentence, at most 120 characters and 15 words, nam
 the choice it asks for, with no elaboration (`because`, `so that`, `in order to`, `which`, `while`,
 `to avoid`) and no file path, code identifier, or diff statistic. The server validates each entry: a
 malformed one is dropped alone while every valid concept decision keeps its complete file set, and
-only files no valid decision names fall back to structure decisions. The seven categories are:
+every file no valid decision names is covered by one `structure` decision named `Unclassified
+changes`, never one decision per file. A failed, timed-out, empty, or wholly invalid analyst list
+leaves that same one decision beside a notice naming the classification failure. A stored session
+whose decision list is the retired per-file fallback is re-analyzed once on restore, without an
+operator Start, and the board shows the classifying notice until that answer arrives. The seven
+categories are:
 
 - `contract` — an interface another part of the system or an external caller depends on.
 - `entity` — the identity, lifecycle, or ownership of a domain object.
@@ -1550,7 +1555,7 @@ only files no valid decision names fall back to structure decisions. The seven c
 - `dependency` — an added, removed, or changed external package, service, or tool.
 - `irreversible` — a change that is costly or impossible to undo after shipping.
 - `structure` — file layout, module boundaries, or code organization, and the fallback for a
-  file no clearer category explains.
+  change no clearer category explains.
 
 Every category has its own color token, each with a light and a dark variant:
 `--flow-contract` and `--flow-contract-surface` through

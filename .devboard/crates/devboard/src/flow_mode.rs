@@ -78,8 +78,8 @@ const DEFAULT_WATCH_MS: u64 = 400;
 const DEFAULT_ANALYST_TIMEOUT_MS: u64 = 60_000;
 /// How long a failed classification waits before its one retry: the turn is
 /// the only producer of the review list, and a starved host or a transient
-/// spawn failure must not leave every changed file as a structure change for
-/// the rest of the session.
+/// spawn failure must not leave the change unclassified for the rest of the
+/// session.
 const ANALYST_RETRY_DELAY_MS: u64 = 2_000;
 const OUTPUT_TAIL_MAX: usize = 4000;
 const STALE_VERIFICATION: &str = "not-run";
@@ -367,8 +367,6 @@ pub(crate) struct RawDecision {
     pub(crate) summary: String,
     pub(crate) files: Vec<String>,
 }
-
-pub(crate) const FALLBACK_DECISION_SUMMARY: &str = "Show this file as a structure change";
 
 fn sha256_hex(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
@@ -2135,7 +2133,12 @@ impl FlowMode {
                     .filter(Value::is_array)
                     .and_then(|value| serde_json::from_value::<Vec<RawDecision>>(value).ok())
                     .unwrap_or_else(|| decisions_as_raw(&session_snapshot.decisions));
-                let fallback = raw.iter().any(raw_is_server_fallback);
+                // A list the retired fallback wrote names one file per decision,
+                // so it is never republished: the session classifies its current
+                // diff once again, and the board stays empty until that answer
+                // arrives instead of showing a file-named row.
+                let reclassify =
+                    is_retired_per_file_fallback(&raw) || raw.iter().any(raw_is_server_fallback);
                 let mut inner = self.lock();
                 let Some(session) = inner
                     .session
@@ -2145,12 +2148,20 @@ impl FlowMode {
                     return;
                 };
                 session.files = files.clone();
-                session.decisions = reconcile(&raw, &files, session);
+                session.decisions = if reclassify {
+                    Vec::new()
+                } else {
+                    reconcile(&raw, &files, session)
+                };
                 session.last_diff_hash = Some(diff_hash(&files));
                 drop(inner);
                 self.persist();
                 self.persist_artifacts();
-                if fallback && !files.is_empty() {
+                if reclassify {
+                    // The empty list is the state the board reads while the
+                    // classification runs, so the file and the frame agree.
+                    let _ =
+                        write_json(&directory.join("decisions.json"), &json!({"decisions": []}));
                     self.schedule_analysis();
                 }
             }
@@ -3619,9 +3630,9 @@ impl FlowMode {
     /// Starts the one retry a failed classification is owed. The turn that
     /// produces the review list runs once per change set, and the diff stops
     /// changing when the implementation does, so a failed turn that is not
-    /// retried leaves the session showing structure changes forever. A retry is
+    /// retried leaves the session unclassified forever. A retry is
     /// due only while that same diff is current and no analyst is live; a
-    /// turn that fails again settles on the structure list.
+    /// turn that fails again settles on the one unclassified decision.
     fn retry_analysis_if_due(self: &Arc<Self>) {
         let ready = {
             let mut inner = self.lock();
@@ -3867,10 +3878,10 @@ impl FlowMode {
         if validated.is_none() {
             let message = match (&binding_failure, timed_out) {
                 (Some(binding), _) => format!(
-                    "The Flow analyst could not start: {binding}. Every changed file is shown as a structure change."
+                    "The Flow analyst could not start: {binding}. The changed files are shown as one unclassified decision."
                 ),
-                (None, true) => "The Flow analyst timed out; every changed file is shown as a structure change.".to_string(),
-                (None, false) => "The Flow analyst returned no valid decision list; every changed file is shown as a structure change.".to_string(),
+                (None, true) => "The Flow analyst timed out; the changed files are shown as one unclassified decision.".to_string(),
+                (None, false) => "The Flow analyst returned no valid decision list; the changed files are shown as one unclassified decision.".to_string(),
             };
             self.error(&message);
             // The review list comes from this one turn, and the diff stops
@@ -6282,6 +6293,16 @@ fn decisions_as_raw(decisions: &[FlowDecision]) -> Vec<RawDecision> {
         .collect()
 }
 
+/// The concept one `structure` decision carries for every changed file no
+/// valid concept names. It is one decision for the whole remainder, never one
+/// per file.
+const UNCLASSIFIED_CONCEPT: &str = "Unclassified changes";
+/// The one description that unclassified decision carries.
+const UNCLASSIFIED_SUMMARY: &str = "These changes fall outside the classified concepts.";
+/// The description the retired per-file fallback wrote. A stored list carrying
+/// it, one decision per file, is re-analyzed once on restore instead of being
+/// republished.
+const RETIRED_PER_FILE_SUMMARY: &str = "Show this file as a structure change";
 /// The longest description a decision may carry.
 const DECISION_SUMMARY_MAX_CHARS: usize = 120;
 /// The most words a decision's one-line description may carry.
@@ -6432,6 +6453,7 @@ fn decision_concept_is_meaningful(concept: &str) -> bool {
         && !text.contains('\r')
         && text.chars().count() <= DECISION_SUMMARY_MAX_CHARS
         && !decision_text_names_a_path(text)
+        && !decision_text_has_diff_statistic(text)
 }
 
 pub(crate) fn is_server_fallback(
@@ -6441,7 +6463,7 @@ pub(crate) fn is_server_fallback(
     files: &[String],
 ) -> bool {
     category == "structure"
-        && summary == FALLBACK_DECISION_SUMMARY
+        && summary == RETIRED_PER_FILE_SUMMARY
         && files.len() == 1
         && concept == files[0]
 }
@@ -6464,7 +6486,7 @@ fn decision_entry_problems(entry: &RawDecision) -> Vec<&'static str> {
         );
     }
     if !decision_concept_is_meaningful(&entry.concept) {
-        problems.push("concept must name the concept or behavior at stake, never a file path");
+        problems.push("concept must name the concept or behavior at stake, never a file path or a diff statistic");
     }
     if !decision_summary_is_minimal(&entry.summary) {
         problems.push(
@@ -6575,6 +6597,20 @@ fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<Raw
     }
 }
 
+/// True when a stored decision list is the retired per-file fallback: one
+/// `structure` decision per changed file, its concept the file path and its
+/// description the retired sentence. Such a list is never republished; the
+/// session re-analyzes its current diff once instead.
+fn is_retired_per_file_fallback(raw: &[RawDecision]) -> bool {
+    !raw.is_empty()
+        && raw.iter().all(|entry| {
+            entry.category == "structure"
+                && entry.summary == RETIRED_PER_FILE_SUMMARY
+                && entry.files.len() == 1
+                && entry.concept == entry.files[0]
+        })
+}
+
 fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<FlowDecision> {
     let diffs: HashMap<String, String> = files
         .iter()
@@ -6621,23 +6657,28 @@ fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<
         });
     }
 
-    for file in files {
-        if covered.contains(&file.path) {
-            continue;
+    // Every changed file no valid concept names is covered by exactly one
+    // unclassified decision. Splitting the remainder per file would make a
+    // changed file a review unit of its own, which the board never shows.
+    let mut unclassified: Vec<String> = files
+        .iter()
+        .filter(|file| !covered.contains(&file.path))
+        .map(|file| file.path.clone())
+        .collect();
+    unclassified.sort();
+    unclassified.dedup();
+    if !unclassified.is_empty() {
+        let signature = decision_signature("structure", &unclassified, &diffs);
+        if !decisions.iter().any(|decision| decision.id == signature) {
+            decisions.push(FlowDecision {
+                id: signature.clone(),
+                category: "structure".to_string(),
+                concept: UNCLASSIFIED_CONCEPT.to_string(),
+                summary: UNCLASSIFIED_SUMMARY.to_string(),
+                files: unclassified,
+                accepted: accepted.contains(signature.as_str()),
+            });
         }
-        let paths = vec![file.path.clone()];
-        let signature = decision_signature("structure", &paths, &diffs);
-        if decisions.iter().any(|decision| decision.id == signature) {
-            continue;
-        }
-        decisions.push(FlowDecision {
-            id: signature.clone(),
-            category: "structure".to_string(),
-            concept: file.path.clone(),
-            summary: FALLBACK_DECISION_SUMMARY.to_string(),
-            files: paths,
-            accepted: accepted.contains(signature.as_str()),
-        });
     }
 
     decisions
@@ -6920,7 +6961,7 @@ mod tests {
         );
         let decisions = reconcile(&validated, &files, &idle_session());
         // The concept survives whole and the dropped entry's file is the only
-        // structure decision; no concept file is split off by itself.
+        // unclassified decision; no concept file is split off by itself.
         assert_eq!(decisions.len(), 2);
         assert_eq!(decisions[0].category, "contract");
         let mut kept = decisions[0].files.clone();
@@ -6933,6 +6974,7 @@ mod tests {
         expected.sort();
         assert_eq!(kept, expected);
         assert_eq!(decisions[1].category, "structure");
+        assert_eq!(decisions[1].concept, "Unclassified changes");
         assert_eq!(decisions[1].files, vec!["README.md".to_string()]);
     }
 
@@ -6983,15 +7025,8 @@ mod tests {
     }
 
     #[test]
-    fn an_unnamed_file_falls_back_to_a_minimal_structure_decision() {
-        let files = vec![FlowFile {
-            path: "src/a.ts".to_string(),
-            status: "modified".to_string(),
-            insertions: 1,
-            deletions: 0,
-            diff: String::new(),
-            omitted: None,
-        }];
+    fn uncovered_files_fall_back_to_one_unclassified_decision() {
+        let files = vec![test_file("src/a.ts", "+a\n"), test_file("src/b.ts", "+b\n")];
         let session = parse_session(
             &json!({"worktree": "/worktree", "branch": "flow/id", "status": "idle"}),
             "id",
@@ -6999,10 +7034,98 @@ mod tests {
         )
         .expect("a session");
         let decisions = reconcile(&[], &files, &session);
-        assert_eq!(decisions.len(), 1);
+        assert_eq!(
+            decisions.len(),
+            1,
+            "one decision covers the whole remainder"
+        );
         assert_eq!(decisions[0].category, "structure");
-        assert_eq!(decisions[0].summary, "Show this file as a structure change");
+        assert_eq!(decisions[0].concept, "Unclassified changes");
+        assert_eq!(decisions[0].summary, UNCLASSIFIED_SUMMARY);
+        assert_eq!(
+            decisions[0].files,
+            vec!["src/a.ts".to_string(), "src/b.ts".to_string()]
+        );
+        assert!(decision_concept_is_meaningful(&decisions[0].concept));
         assert!(decision_summary_is_minimal(&decisions[0].summary));
+    }
+
+    #[test]
+    fn a_partial_classification_keeps_each_concept_and_groups_the_rest() {
+        let files = vec![
+            test_file("src/a.ts", "+a\n"),
+            test_file("src/b.ts", "+b\n"),
+            test_file("src/c.ts", "+c\n"),
+        ];
+        let raw = vec![RawDecision {
+            category: "data".to_string(),
+            concept: "Stored configuration".to_string(),
+            summary: "Store the configuration in one typed record".to_string(),
+            files: vec!["src/a.ts".to_string(), "src/b.ts".to_string()],
+        }];
+        let decisions = reconcile(&raw, &files, &idle_session());
+        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions[0].concept, "Stored configuration");
+        assert_eq!(
+            decisions[0].files,
+            vec!["src/a.ts".to_string(), "src/b.ts".to_string()],
+            "a valid concept stays whole"
+        );
+        assert_eq!(decisions[1].concept, "Unclassified changes");
+        assert_eq!(
+            decisions[1].files,
+            vec!["src/c.ts".to_string()],
+            "the uncovered files arrive as one decision, never one per file"
+        );
+    }
+
+    #[test]
+    fn a_retired_per_file_fallback_is_recognized_and_a_concept_list_is_not() {
+        let legacy = vec![
+            RawDecision {
+                category: "structure".to_string(),
+                concept: "src/a.ts".to_string(),
+                summary: RETIRED_PER_FILE_SUMMARY.to_string(),
+                files: vec!["src/a.ts".to_string()],
+            },
+            RawDecision {
+                category: "structure".to_string(),
+                concept: "src/b.ts".to_string(),
+                summary: RETIRED_PER_FILE_SUMMARY.to_string(),
+                files: vec!["src/b.ts".to_string()],
+            },
+        ];
+        assert!(is_retired_per_file_fallback(&legacy));
+        assert!(!is_retired_per_file_fallback(&[]));
+        let concept = vec![RawDecision {
+            category: "structure".to_string(),
+            concept: "Unclassified changes".to_string(),
+            summary: UNCLASSIFIED_SUMMARY.to_string(),
+            files: vec!["src/a.ts".to_string(), "src/b.ts".to_string()],
+        }];
+        assert!(!is_retired_per_file_fallback(&concept));
+        let mixed = vec![legacy[0].clone(), concept[0].clone()];
+        assert!(!is_retired_per_file_fallback(&mixed));
+    }
+
+    #[test]
+    fn a_decision_concept_names_behavior_never_a_path_or_a_diff_count() {
+        for concept in [
+            "Unclassified changes",
+            "Request exclusion contract",
+            "Stored configuration",
+        ] {
+            assert!(decision_concept_is_meaningful(concept), "{concept}");
+        }
+        for concept in [
+            "",
+            "src/a.ts",
+            "a.ts",
+            "3 files changed",
+            "The change (+12 -3)",
+        ] {
+            assert!(!decision_concept_is_meaningful(concept), "{concept}");
+        }
     }
 
     #[test]
@@ -7303,19 +7426,19 @@ mod tests {
         assert!(is_server_fallback(
             "structure",
             &path,
-            FALLBACK_DECISION_SUMMARY,
+            RETIRED_PER_FILE_SUMMARY,
             &[path.clone()]
         ));
         assert!(!is_server_fallback(
             "contract",
             &path,
-            FALLBACK_DECISION_SUMMARY,
+            RETIRED_PER_FILE_SUMMARY,
             &[path.clone()]
         ));
         assert!(!is_server_fallback(
             "structure",
             "Feature flag",
-            FALLBACK_DECISION_SUMMARY,
+            RETIRED_PER_FILE_SUMMARY,
             &[path.clone()]
         ));
         assert!(!is_server_fallback(
@@ -7327,7 +7450,7 @@ mod tests {
         assert!(!is_server_fallback(
             "structure",
             &path,
-            FALLBACK_DECISION_SUMMARY,
+            RETIRED_PER_FILE_SUMMARY,
             &[path.clone(), "src/b.ts".to_string()]
         ));
         assert!(!is_server_fallback(

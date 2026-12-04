@@ -1813,10 +1813,7 @@ fn flow_request_paths(directory: &Path) -> Vec<String> {
     paths
 }
 
-fn flow_decisions(
-    value: Option<&Value>,
-    changed: &[String],
-) -> Result<Vec<RawDecision>, String> {
+fn flow_decisions(value: Option<&Value>, changed: &[String]) -> Result<Vec<RawDecision>, String> {
     let Some(entries) = value.and_then(Value::as_array) else {
         return Err("decisions must be a list.".to_string());
     };

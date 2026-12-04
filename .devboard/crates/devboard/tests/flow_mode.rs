@@ -890,10 +890,9 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
 
     let decisions_frame = client
         .wait_for("two classified decisions", |frame| {
-            // Every diff tick publishes a decision list before the analyst has
-            // classified the files, and those transient lists name the files
-            // as structure changes. Wait for the reconciled pair instead of
-            // counting whatever the first frame carried.
+            // Frames arrive before the analyst has classified the change, so
+            // wait for the reconciled concept pair instead of counting
+            // whatever the first frame carried.
             frame["type"] == "flowDecisions"
                 && frame["decisions"].as_array().is_some_and(|decisions| {
                     decisions.len() >= 2
@@ -1685,8 +1684,7 @@ async fn flow_concept_decisions_keep_every_file_of_one_concept() {
 /// A classification whose turn returns no usable list is retried once on the
 /// same change set. The turn is the only producer of the review list, and the
 /// diff stops changing when the implementation does, so without the retry a
-/// starved host leaves every changed file as a structure change for the rest
-/// of the session.
+/// starved host leaves the change unclassified for the rest of the session.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_transient_analyst_failure_is_retried_on_the_settled_change_set() {
     let _env = ENV_LOCK.lock().await;
@@ -3187,5 +3185,257 @@ async fn a_restored_analyst_list_starts_no_analyst_peer() {
         std::fs::read(directory.join("decisions.json")).expect("the stored list"),
         stored_before,
         "the restored list is not rewritten"
+    );
+}
+
+/// Runs one stub goal interview and its implementation to the end, returning
+/// the session id. The analyst runs on the settled diff that follows.
+async fn run_stub_session(fixture: &Fixture, client: &mut Client) -> String {
+    let session_id = complete_goal_interview(&fixture.app, client).await;
+    send(&fixture.app, &client.conn, Command::StartFlowImplementation).await;
+    client
+        .wait_for("flowImplementationStarted", |frame| {
+            frame["type"] == "flowImplementationStarted"
+        })
+        .await;
+    client
+        .wait_for("flowStopped", |frame| frame["type"] == "flowStopped")
+        .await;
+    session_id
+}
+
+/// The one decision the board must carry when no valid concept arrived: a
+/// `structure` decision named `Unclassified changes` covering every changed
+/// file, beside the notice naming the failure.
+fn unclassified_decision(frame: &Value) -> Option<&Vec<Value>> {
+    let decisions = frame["decisions"].as_array()?;
+    if decisions.len() != 1 {
+        return None;
+    }
+    let decision = &decisions[0];
+    if decision["category"] != "structure" || decision["concept"] != "Unclassified changes" {
+        return None;
+    }
+    Some(decisions)
+}
+
+fn decision_paths(decisions: &[Value]) -> Vec<String> {
+    let mut files: Vec<String> = decisions
+        .iter()
+        .flat_map(|decision| decision["files"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// An empty analyst list is no classification, never one decision per file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_empty_analyst_list_becomes_one_unclassified_decision() {
+    let _env = ENV_LOCK.lock().await;
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
+    let fixture = fixture_with_agent("unclassified-empty", "--flow-analyst-empty", |_, _| {});
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    let session_id = run_stub_session(&fixture, &mut client).await;
+
+    let failure = client
+        .wait_for("the classification failure", |frame| {
+            frame["type"] == "flowError"
+                && frame["message"].as_str().is_some_and(|message| {
+                    message.starts_with("The Flow analyst returned no valid decision list")
+                })
+        })
+        .await;
+    assert!(
+        failure["message"]
+            .as_str()
+            .expect("a failure message")
+            .contains("one unclassified decision"),
+        "{failure}"
+    );
+
+    let frame = client
+        .wait_for("one unclassified decision", |frame| {
+            frame["type"] == "flowDecisions" && unclassified_decision(frame).is_some()
+        })
+        .await;
+    let decisions = unclassified_decision(&frame).expect("the unclassified decision");
+    assert_eq!(
+        decision_paths(decisions),
+        vec!["src/app.txt".to_string(), "src/config.json".to_string()],
+        "the one decision covers every changed file"
+    );
+
+    // No frame ever carried a decision named after a changed file.
+    for frame in session_frames(&client.seen, "flowDecisions") {
+        for decision in frame["decisions"].as_array().into_iter().flatten() {
+            let concept = decision["concept"].as_str().unwrap_or("");
+            assert!(
+                !["src/app.txt", "src/config.json"].contains(&concept),
+                "a file-named decision reached the board: {concept}"
+            );
+        }
+    }
+
+    // The published frame and decisions.json carry the same list.
+    let directory = session_directory(&fixture, &session_id);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let raw = std::fs::read_to_string(directory.join("decisions.json")).unwrap_or_default();
+        if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+            if value["decisions"].as_array().is_some_and(|stored| {
+                stored
+                    .iter()
+                    .map(|decision| decision["id"].clone())
+                    .eq(decisions.iter().map(|decision| decision["id"].clone()))
+            }) {
+                break;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "decisions.json holds the published unclassified decision: {raw}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A malformed analyst answer is the same failure: one unclassified decision
+/// carries the change, and no per-file row is ever produced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_analyst_turn_becomes_one_unclassified_decision() {
+    let _env = ENV_LOCK.lock().await;
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
+    let fixture = fixture_with_agent("unclassified-failed", "--flow-analyst-fail", |_, _| {});
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    run_stub_session(&fixture, &mut client).await;
+
+    client
+        .wait_for("the classification failure", |frame| {
+            frame["type"] == "flowError"
+                && frame["message"].as_str().is_some_and(|message| {
+                    message.starts_with("The Flow analyst returned no valid decision list")
+                })
+        })
+        .await;
+    let frame = client
+        .wait_for("one unclassified decision", |frame| {
+            frame["type"] == "flowDecisions" && unclassified_decision(frame).is_some()
+        })
+        .await;
+    let decisions = unclassified_decision(&frame).expect("the unclassified decision");
+    assert_eq!(
+        decision_paths(decisions),
+        vec!["src/app.txt".to_string(), "src/config.json".to_string()]
+    );
+    for frame in session_frames(&client.seen, "flowDecisions") {
+        for decision in frame["decisions"].as_array().into_iter().flatten() {
+            let concept = decision["concept"].as_str().unwrap_or("");
+            assert!(
+                !["src/app.txt", "src/config.json"].contains(&concept),
+                "a file-named decision reached the board: {concept}"
+            );
+        }
+    }
+}
+
+/// Opening a stored session whose decision list is the retired per-file
+/// fallback re-analyzes the current diff once, without an operator Start, and
+/// never republishes a file-named row while that answer is pending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restored_per_file_fallback_is_reclassified_once() {
+    let _env = ENV_LOCK.lock().await;
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
+    const SESSION: &str = "seeded-legacy-decisions";
+    let fixture = fixture_with_agent("restore-legacy-decisions", "", |repo, state| {
+        let base = git(repo, &["rev-parse", "HEAD"]).trim().to_string();
+        std::fs::write(repo.join("src/app.txt"), "version 1\n").expect("a change");
+        std::fs::write(repo.join("src/config.json"), "{\"version\":1}\n").expect("a change");
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-m", "checkpoint 1: fixture change"]);
+        let directory = state
+            .join("flow")
+            .join(devboard::journal::repo_key(repo))
+            .join(SESSION);
+        std::fs::create_dir_all(&directory).expect("a Flow session directory");
+        let session = json!({
+            "id": SESSION,
+            "version": 2,
+            "worktree": repo.to_string_lossy(),
+            "branch": "main",
+            "status": "stopped",
+            "goal": "The stored goal",
+            "baseRevision": base,
+        });
+        std::fs::write(directory.join("session.json"), session.to_string()).expect("session.json");
+        let decisions = json!({"decisions": [
+            {
+                "id": "legacy-app",
+                "category": "structure",
+                "concept": "src/app.txt",
+                "summary": "Show this file as a structure change",
+                "files": ["src/app.txt"],
+                "accepted": false,
+            },
+            {
+                "id": "legacy-config",
+                "category": "structure",
+                "concept": "src/config.json",
+                "summary": "Show this file as a structure change",
+                "files": ["src/config.json"],
+                "accepted": false,
+            },
+        ]});
+        std::fs::write(directory.join("decisions.json"), decisions.to_string())
+            .expect("decisions.json");
+    });
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    send(&app, &client.conn, Command::GetFlow).await;
+
+    let classified = client
+        .wait_for("the re-analyzed concepts", |frame| {
+            frame["type"] == "flowDecisions"
+                && frame["decisions"].as_array().is_some_and(|decisions| {
+                    decisions.len() == 2
+                        && decisions[0]["concept"] == "Application contract"
+                        && decisions[1]["concept"] == "Stored configuration"
+                })
+        })
+        .await;
+    let decisions = classified["decisions"].as_array().expect("decisions");
+    for decision in decisions {
+        let concept = decision["concept"].as_str().expect("a concept");
+        assert!(
+            !["src/app.txt", "src/config.json"].contains(&concept),
+            "no decision is named after a changed file: {concept}"
+        );
+    }
+    for frame in session_frames(&client.seen, "flowDecisions") {
+        for decision in frame["decisions"].as_array().into_iter().flatten() {
+            let concept = decision["concept"].as_str().unwrap_or("");
+            assert!(
+                !["src/app.txt", "src/config.json"].contains(&concept),
+                "the retired file-named row was never republished: {concept}"
+            );
+        }
+    }
+
+    // The retired fallback is classified once, never once per tick.
+    wait_for_log(&fixture.agent_log, "flow-change ").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let turns = log_lines(&fixture.agent_log)
+        .iter()
+        .filter(|line| line.starts_with("flow-change "))
+        .count();
+    assert_eq!(
+        turns,
+        1,
+        "one re-analysis, not one per tick: {:?}",
+        log_lines(&fixture.agent_log)
     );
 }

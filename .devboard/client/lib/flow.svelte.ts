@@ -194,6 +194,20 @@ export class FlowStore {
     return this.status === "restoring";
   }
 
+  /** A changed diff with no decision list yet: the change is being classified,
+   *  so the board shows a notice and never a file-named row. */
+  get classifying(): boolean {
+    return this.files.length > 0 && this.decisions.length === 0;
+  }
+
+  /** The change could not be classified: its one structure decision carries
+   *  every changed file as unclassified. */
+  get classificationFailed(): boolean {
+    return this.decisions.some(
+      (decision) => decision.category === "structure" && decision.concept === "Unclassified changes",
+    );
+  }
+
   get startDisabled(): boolean {
     return (
       this.restoring ||

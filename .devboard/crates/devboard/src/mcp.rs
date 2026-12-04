@@ -329,7 +329,8 @@ fn catalog() -> Vec<Value> {
                 "every changed file must be named. A rejected call writes nothing and names ",
                 "every offending decision with each rule it breaks and every changed file no ",
                 "decision names; correct the complete list and call it again in the same ",
-                "turn. The server then reconciles identity and acceptance."
+                "turn. The server then reconciles identity and acceptance, and covers every ",
+                "file no valid decision names with one unclassified structure decision."
             ),
             object_schema(
                 json!({
