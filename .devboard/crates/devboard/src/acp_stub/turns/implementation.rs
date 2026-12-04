@@ -76,16 +76,99 @@ impl Stub {
 
     /// The `/epic-next` turn: file the configured epics into the fixture list.
     pub(crate) fn run_generation_lane(&self) -> std::result::Result<(), String> {
+        let pass = self.next_generation_pass();
+        let fail_after = self
+            .number_argument("fail-generation-after")
+            .filter(|value| value.is_finite())
+            .map(|value| value.max(0.0) as u64);
+        if fail_after.is_some_and(|limit| pass > limit) {
+            self.log(&format!("generation-failed {pass}"));
+            return Err("fixture generation failure".to_string());
+        }
         self.stream("Choosing the next epics");
         self.sleep_ms(self.number_argument("delay-ms"));
-        for entry in self.arguments.argument_all("generate-epic") {
+        let entries = if pass == 1 {
+            self.arguments.argument_all("generate-epic")
+        } else {
+            let next = self.arguments.argument_all("generate-epic-next");
+            if next.is_empty() {
+                self.arguments.argument_all("generate-epic")
+            } else {
+                next
+            }
+        };
+        for entry in entries {
             if self.file_fixture_epic(entry) {
                 let number = entry.split(':').next().unwrap_or("");
                 self.stream(&format!("Filed epic {number}"));
             }
         }
+        self.stream_generation_estimate(pass);
         self.sleep_ms(self.number_argument("lane-settle-ms"));
         Ok(())
+    }
+
+    /// The number of this generation pass, shared by every stub process that
+    /// drives the same fixture tracker or log.
+    fn next_generation_pass(&self) -> u64 {
+        let Some(base) = self
+            .arguments
+            .argument("fixture-tracker")
+            .or_else(|| self.arguments.argument("log"))
+        else {
+            return 1;
+        };
+        let path = PathBuf::from(format!("{base}.generation-passes"));
+        let lock = PathBuf::from(format!("{}.lock", path.display()));
+        let mut pass = 1;
+        with_lock(&lock, || {
+            let count = fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| text.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+            pass = count.saturating_add(1);
+            let _ = fs::write(&path, format!("{pass}\n"));
+        });
+        pass
+    }
+
+    /// Streams the estimate the first or a later pass reports, when the
+    /// fixture configured one.
+    fn stream_generation_estimate(&self, pass: u64) {
+        let (summary, percent) = if pass == 1 {
+            (
+                self.estimate_summary("goal-estimate"),
+                self.arguments.argument("goal-percent"),
+            )
+        } else {
+            (
+                self.estimate_summary("goal-estimate-next"),
+                self.arguments.argument("goal-percent-next"),
+            )
+        };
+        let (Some(summary), Some(percent)) = (summary, percent) else {
+            return;
+        };
+        let percent = percent
+            .parse::<u64>()
+            .map(|number| json!(number))
+            .unwrap_or_else(|_| json!(percent));
+        self.stream(&format!(
+            "DEVBOARD-GOAL-ESTIMATE: {}",
+            json!({"percent": percent, "summary": summary})
+        ));
+    }
+
+    /// The configured summary, inline or read from `--<name>-file`. A file
+    /// keeps the sentence's spaces intact, because the agent command splits on
+    /// whitespace.
+    fn estimate_summary(&self, name: &str) -> Option<String> {
+        if let Some(path) = self.arguments.argument(&format!("{name}-file")) {
+            return fs::read_to_string(path)
+                .ok()
+                .map(|text| text.trim().to_string());
+        }
+        self.arguments.argument(name).map(str::to_string)
     }
 
     fn read_fixture_tracker(&self, path: &Path) -> Vec<Value> {

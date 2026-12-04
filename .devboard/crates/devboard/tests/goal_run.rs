@@ -285,6 +285,37 @@ fn state_value(scratch: &Scratch) -> Value {
     envelope["state"].clone()
 }
 
+/// Writes one saved estimate into the state file a fresh app restores.
+fn seed_estimate(scratch: &Scratch, summary: &str, percent: u64, pass: u64) {
+    let state_dir = scratch.path().join("state");
+    let path = devboard::state::state_file(&state_dir, scratch.path());
+    std::fs::create_dir_all(path.parent().expect("the state directory path"))
+        .expect("state directory");
+    std::fs::write(
+        &path,
+        serde_json::to_string(&json!({
+            "version": 1,
+            "state": {
+                "goalEstimate": {
+                    "summary": summary,
+                    "percent": percent,
+                    "pass": pass,
+                }
+            }
+        }))
+        .expect("state JSON"),
+    )
+    .expect("state written");
+}
+
+/// Writes one estimate sentence to a file the stub reads whole, so its spaces
+/// survive the whitespace-split agent command.
+fn estimate_sentence(scratch: &Scratch, name: &str, text: &str) -> String {
+    let path = scratch.path().join(name);
+    std::fs::write(&path, text).expect("estimate sentence written");
+    path.display().to_string()
+}
+
 fn has_frame(frames: &[Value], predicate: impl Fn(&Value) -> bool) -> bool {
     frames.iter().any(predicate)
 }
@@ -2123,5 +2154,341 @@ async fn the_goal_surface_reports_a_pending_deploy_and_its_blocking_cause() {
             .iter()
             .all(|row| row["state"] != "running"),
         "no active run: {blocked}"
+    );
+}
+
+/* ------------------------------------------------------------------------ */
+/* The goal completeness estimate                                           */
+/* ------------------------------------------------------------------------ */
+
+/// A generation pass that files no epic still reports one estimate; the pair
+/// is stored, persisted, and replayed to a new connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_zero_epic_generation_pass_stores_and_replays_one_estimate() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("estimate-zero-epic");
+    let tracker_file = scratch.path().join("tracker.json");
+    std::fs::write(&tracker_file, "[]\n").expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+
+    let sentence = estimate_sentence(
+        &scratch,
+        "estimate.txt",
+        "About a quarter of the goal is delivered.",
+    );
+    let command = stub_command(
+        &scratch,
+        &[
+            &format!("--fixture-tracker={}", tracker_file.display()),
+            &format!("--goal-estimate-file={sentence}"),
+            "--goal-percent=25",
+        ],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+    let estimate = frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalEstimate" && frame["estimate"]["percent"] == 25,
+        25_000,
+    )
+    .await;
+    assert_eq!(
+        estimate["estimate"]["summary"],
+        "About a quarter of the goal is delivered."
+    );
+    assert_eq!(estimate["estimate"]["pass"], 1, "{estimate:?}");
+
+    until(
+        || state_value(&scratch)["goalEstimate"]["percent"] == 25,
+        5_000,
+    )
+    .await;
+
+    // A replacement dashboard restores the same pair from the state file.
+    let replacement = app_with(&scratch, stub_command(&scratch, &[])).await;
+    let (second_conn, mut second_inbox) = connected(&replacement).await;
+    replacement.command(&second_conn, Command::GetGoal).await;
+    let replayed = frame_matching(
+        &mut second_inbox,
+        |frame| frame["type"] == "goalEstimate" && frame["estimate"]["percent"] == 25,
+        5_000,
+    )
+    .await;
+    assert_eq!(
+        replayed["estimate"]["summary"],
+        "About a quarter of the goal is delivered."
+    );
+    assert_eq!(replayed["estimate"]["pass"], 1);
+}
+
+/// A later pass may report a lower number, and the page receives it as
+/// reported. A pass that fails afterwards leaves that pair in place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lower_estimate_replaces_a_higher_one_and_a_failed_pass_keeps_it() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("estimate-lower");
+    let tracker_file = scratch.path().join("tracker.json");
+    std::fs::write(&tracker_file, "[]\n").expect("tracker written");
+    let tracker = Tracker::start(tracker_file.clone()).await;
+    std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+    prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+
+    let first = estimate_sentence(
+        &scratch,
+        "estimate-first.txt",
+        "About a quarter of the goal is delivered.",
+    );
+    let next = estimate_sentence(
+        &scratch,
+        "estimate-next.txt",
+        "Less of the goal is delivered than the last pass said.",
+    );
+    let command = stub_command(
+        &scratch,
+        &[
+            &format!("--fixture-tracker={}", tracker_file.display()),
+            "--generate-epic=7:Epic seven",
+            "--generate-epic-next=8:Epic eight",
+            "--generation-budget=2",
+            &format!("--goal-estimate-file={first}"),
+            "--goal-percent=25",
+            &format!("--goal-estimate-next-file={next}"),
+            "--goal-percent-next=15",
+            "--fail-generation-after=2",
+        ],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::StartLifecycle).await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalEstimate" && frame["estimate"]["percent"] == 25,
+        25_000,
+    )
+    .await;
+    let lower = frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalEstimate" && frame["estimate"]["percent"] == 15,
+        25_000,
+    )
+    .await;
+    assert_eq!(lower["estimate"]["pass"], 2, "{lower:?}");
+    assert_eq!(
+        lower["estimate"]["summary"],
+        "Less of the goal is delivered than the last pass said."
+    );
+
+    until(
+        || !log_lines(&scratch, "generation-failed ").is_empty(),
+        25_000,
+    )
+    .await;
+
+    // The failed pass published no estimate, so the last good pair stands.
+    let state = state_value(&scratch);
+    assert_eq!(state["goalEstimate"]["percent"], 15, "{state:?}");
+    assert_eq!(state["goalEstimate"]["pass"], 2, "{state:?}");
+    assert_eq!(
+        state["goalEstimate"]["summary"],
+        "Less of the goal is delivered than the last pass said."
+    );
+
+    let mut estimates = Vec::new();
+    while let Ok(text) = inbox.try_recv() {
+        let frame = parse(&text);
+        if frame["type"] == "goalEstimate" {
+            estimates.push(frame);
+        }
+    }
+    assert!(
+        estimates
+            .iter()
+            .all(|frame| frame["estimate"]["percent"] == 15),
+        "no failed pass replaced the pair: {estimates:?}"
+    );
+
+    app.command(&conn, Command::StopLifecycle).await;
+}
+
+/// An out-of-range or malformed first estimate is rejected without changing
+/// the stored pair, and a later well-formed pass still stores its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bad_first_estimate_is_rejected_and_a_later_pass_still_stores() {
+    let _guard = serial().lock().await;
+    for (label, bad_percent) in [("range", "150"), ("malformed", "not-a-number")] {
+        let scratch = Scratch::new(&format!("estimate-bad-{label}"));
+        let tracker_file = scratch.path().join("tracker.json");
+        std::fs::write(&tracker_file, "[]\n").expect("tracker written");
+        let tracker = Tracker::start(tracker_file.clone()).await;
+        std::env::set_var("DEVBOARD_GITEA_URL", &tracker.base);
+        prepare_repository(&scratch, Some(&format!("{}/owner/name", tracker.base)));
+
+        let first = estimate_sentence(
+            &scratch,
+            "estimate-first.txt",
+            "This first estimate must be rejected.",
+        );
+        let next = estimate_sentence(
+            &scratch,
+            "estimate-next.txt",
+            "A later pass reports an honest estimate.",
+        );
+        let command = stub_command(
+            &scratch,
+            &[
+                &format!("--fixture-tracker={}", tracker_file.display()),
+                "--generate-epic=7:Epic seven",
+                "--generate-epic-next=8:Epic eight",
+                "--generation-budget=2",
+                &format!("--goal-estimate-file={first}"),
+                &format!("--goal-percent={bad_percent}"),
+                &format!("--goal-estimate-next-file={next}"),
+                "--goal-percent-next=15",
+            ],
+        );
+        let app = app_with(&scratch, command).await;
+        let (conn, mut inbox) = connected(&app).await;
+
+        app.command(&conn, Command::StartLifecycle).await;
+        let stored = frame_matching(
+            &mut inbox,
+            |frame| frame["type"] == "goalEstimate" && frame["estimate"]["percent"] == 15,
+            25_000,
+        )
+        .await;
+        assert_eq!(
+            stored["estimate"]["pass"], 2,
+            "the bad first estimate was rejected: {stored:?}"
+        );
+        assert_eq!(
+            stored["estimate"]["summary"],
+            "A later pass reports an honest estimate."
+        );
+        assert_eq!(
+            state_value(&scratch)["goalEstimate"]["pass"],
+            2,
+            "the later pass is the stored pair"
+        );
+
+        app.command(&conn, Command::StopLifecycle).await;
+    }
+}
+
+/// Creating a new goal drops the estimate the old goal carried.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn goal_creation_clears_the_previous_estimate() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("estimate-creation");
+    prepare_repository(&scratch, None);
+    seed_estimate(&scratch, "Most of the old goal is delivered.", 80, 4);
+    let goal = scratch.path().join("GOAL.md");
+    let command = stub_command(
+        &scratch,
+        &["--create-goal", &format!("--goal={}", goal.display())],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::GetGoal).await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalEstimate" && frame["estimate"]["percent"] == 80,
+        5_000,
+    )
+    .await;
+
+    app.command(&conn, Command::CreateGoal).await;
+    let question = frame_matching(&mut inbox, |frame| frame["type"] == "question", 10_000).await;
+    app.command(
+        &conn,
+        Command::Answer {
+            id: Some(question["id"].clone()),
+            value: Some(json!("Alpha")),
+            lane: None,
+        },
+    )
+    .await;
+
+    let frames = collect_until(
+        &mut inbox,
+        |frame| frame["type"] == "goalCreationStopped",
+        10_000,
+    )
+    .await;
+    assert_eq!(frames.last().expect("the stop frame")["completed"], true);
+    assert!(
+        has_frame(&frames, |frame| {
+            frame["type"] == "goalEstimate" && frame["estimate"].is_null()
+        }),
+        "goal creation clears the old estimate: {frames:?}"
+    );
+    assert!(
+        state_value(&scratch)["goalEstimate"].is_null(),
+        "the cleared estimate persists"
+    );
+}
+
+/// Revising the goal drops the estimate the old goal carried.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn goal_revision_clears_the_previous_estimate() {
+    let _guard = serial().lock().await;
+    let scratch = Scratch::new("estimate-revision");
+    prepare_repository(&scratch, None);
+    seed_estimate(&scratch, "Most of the old goal is delivered.", 80, 4);
+    let goal = scratch.path().join("GOAL.md");
+    let command = stub_command(
+        &scratch,
+        &["--revise-goal", &format!("--goal={}", goal.display())],
+    );
+    let app = app_with(&scratch, command).await;
+    let (conn, mut inbox) = connected(&app).await;
+
+    app.command(&conn, Command::GetGoal).await;
+    frame_matching(
+        &mut inbox,
+        |frame| frame["type"] == "goalEstimate" && frame["estimate"]["percent"] == 80,
+        5_000,
+    )
+    .await;
+
+    app.command(
+        &conn,
+        Command::ReviseGoal {
+            request: Some(json!("Tighten the goal")),
+        },
+    )
+    .await;
+    let question = frame_matching(&mut inbox, |frame| frame["type"] == "question", 10_000).await;
+    app.command(
+        &conn,
+        Command::Answer {
+            id: Some(question["id"].clone()),
+            value: Some(json!("Beta")),
+            lane: None,
+        },
+    )
+    .await;
+
+    let frames = collect_until(
+        &mut inbox,
+        |frame| frame["type"] == "goalRevisionStopped",
+        10_000,
+    )
+    .await;
+    assert_eq!(frames.last().expect("the stop frame")["completed"], true);
+    assert!(
+        has_frame(&frames, |frame| {
+            frame["type"] == "goalEstimate" && frame["estimate"].is_null()
+        }),
+        "goal revision clears the old estimate: {frames:?}"
+    );
+    assert!(
+        state_value(&scratch)["goalEstimate"].is_null(),
+        "the cleared estimate persists"
     );
 }

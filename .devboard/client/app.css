@@ -3431,6 +3431,54 @@ a.code-chip--link:focus-visible {
   max-width: 360px;
 }
 
+/* The completeness estimate sits directly above the lifecycle: one summary
+   sentence, the reported percentage, and the pass that produced it. */
+.goal-progress__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goal-progress__summary {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.goal-progress__meter {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.goal-progress__track {
+  background: var(--secondary);
+  border-radius: 999px;
+  flex: 1 1 auto;
+  height: 8px;
+  overflow: hidden;
+}
+
+.goal-progress__fill {
+  background: var(--accent);
+  height: 100%;
+  transition: width 160ms ease;
+}
+
+.goal-progress__percent {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 650;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.goal-progress__pass {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  margin: 0;
+}
+
 /* The lane limit configures the page's primary action, so it lives in the page
    header's secondary band: one field group with its save control, the saved
    fact, and one hint sentence. */

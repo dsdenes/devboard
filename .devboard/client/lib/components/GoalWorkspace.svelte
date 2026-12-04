@@ -23,6 +23,7 @@
   import CommandButton from "./CommandButton.svelte";
   import CommandNotice from "./CommandNotice.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import GoalProgress from "./GoalProgress.svelte";
   import Terminal from "./Terminal.svelte";
   import Button from "./ui/button.svelte";
   import Input from "./ui/input.svelte";
@@ -527,6 +528,8 @@
       {/if}
 
       {@render runQuestion()}
+
+      <GoalProgress estimate={goal.estimate} />
 
       <section class="panel" data-testid="lifecycle">
         <div class="panel__header">

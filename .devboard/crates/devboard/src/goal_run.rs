@@ -33,6 +33,10 @@ const EPIC_PROMPT: &str = "/epic-next";
 const IMPLEMENT_PROMPT: &str = "/implement-next-epic";
 /// The title the interface shows for a generation lane.
 const EPIC_GENERATION_TITLE: &str = "Epic generation";
+/// Marker an epic-generation peer prints with its completeness estimate.
+const ESTIMATE_MARKER: &str = "DEVBOARD-GOAL-ESTIMATE:";
+/// The longest summary the interface stores, so a runaway reply stays bounded.
+const ESTIMATE_SUMMARY_MAX_CHARS: usize = 400;
 /// The maximum concurrent implementation lanes until an operator saves one.
 const DEFAULT_MAX_LANES: u64 = 4;
 /// Marker a peer prints on its own line when it cannot finish its work.
@@ -155,6 +159,28 @@ impl Lifecycle {
             && self.pass == other.pass
             && self.paused == other.paused
             && self.work == other.work
+    }
+}
+
+/// The completeness estimate one completed epic-generation pass reported.
+///
+/// The pair is stored exactly as the peer reported it, never derived from
+/// counters. `pass` names the generation pass that produced it, so a page can
+/// show an aged estimate beside the pass that made it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct GoalEstimate {
+    summary: String,
+    percent: u64,
+    pass: u64,
+}
+
+impl GoalEstimate {
+    fn to_json(&self) -> Value {
+        json!({
+            "summary": self.summary,
+            "percent": self.percent,
+            "pass": self.pass,
+        })
     }
 }
 
@@ -554,6 +580,8 @@ struct Inner {
     generation_active: bool,
     generation_queued: bool,
     generation_attempted: bool,
+    generation_pass: u64,
+    estimate: Option<GoalEstimate>,
     max_lanes: u64,
     manual_run: Option<Arc<ManualRun>>,
     last_manual_run: Option<Arc<FinishedManualRun>>,
@@ -586,6 +614,8 @@ impl Default for Inner {
             generation_active: false,
             generation_queued: false,
             generation_attempted: false,
+            generation_pass: 0,
+            estimate: None,
             max_lanes: DEFAULT_MAX_LANES,
             manual_run: None,
             last_manual_run: None,
@@ -694,6 +724,8 @@ pub fn init(app: &Arc<App>) {
         ("knownEpics", Field::KnownEpics),
         ("generationQueued", Field::GenerationQueued),
         ("generationAttempted", Field::GenerationAttempted),
+        ("generationPass", Field::GenerationPass),
+        ("goalEstimate", Field::GoalEstimate),
         ("maxLanes", Field::MaxLanes),
         ("manualSequencing", Field::ManualSequencing),
         ("manualRun", Field::ManualRun),
@@ -834,12 +866,21 @@ pub fn request_generation_for_test(app: &Arc<App>) {
     }
 }
 
+/// Drops the stored completeness estimate when the goal it describes is
+/// replaced. Goal creation and revision call this once their new document is
+/// written, so the area returns to `Not estimated yet`.
+pub fn clear_estimate(app: &Arc<App>) {
+    if let Some(owner) = state_for(app) {
+        owner.clear_estimate(app);
+    }
+}
+
 /// Replays the frames a connecting client owes before its own replies.
 pub fn replay(app: &Arc<App>, conn: &Conn) {
     let Some(this) = state_for(app) else {
         return;
     };
-    let (notices, reset, replayed, manual, finished, lanes) = {
+    let (notices, reset, replayed, manual, finished, lanes, estimate) = {
         let mut inner = lock(&this.inner);
         let notices = std::mem::take(&mut inner.startup_notices);
         let replayed = if inner.lifecycle_running {
@@ -872,6 +913,7 @@ pub fn replay(app: &Arc<App>, conn: &Conn) {
             manual,
             finished,
             lanes,
+            inner.estimate.clone(),
         )
     };
     for notice in notices {
@@ -888,6 +930,7 @@ pub fn replay(app: &Arc<App>, conn: &Conn) {
             "paused": lifecycle.paused,
         }));
     }
+    conn.send(estimate_event(estimate.as_ref()));
     if let Some(manual) = manual {
         send_run_conversation(conn, &manual);
     } else if let Some(finished) = finished {
@@ -958,6 +1001,8 @@ enum Field {
     KnownEpics,
     GenerationQueued,
     GenerationAttempted,
+    GenerationPass,
+    GoalEstimate,
     MaxLanes,
     ManualSequencing,
     ManualRun,
@@ -1028,6 +1073,12 @@ impl GoalRun {
             }
             Field::GenerationQueued => json!(inner.generation_queued),
             Field::GenerationAttempted => json!(inner.generation_attempted),
+            Field::GenerationPass => json!(inner.generation_pass),
+            Field::GoalEstimate => inner
+                .estimate
+                .as_ref()
+                .map(GoalEstimate::to_json)
+                .unwrap_or(Value::Null),
             Field::MaxLanes => json!(inner.max_lanes),
             Field::ManualSequencing => json!(inner.manual_sequencing),
             Field::ManualRun => inner
@@ -1145,6 +1196,14 @@ impl GoalRun {
             }
             Field::GenerationAttempted => {
                 inner.generation_attempted = value.as_bool() == Some(true);
+            }
+            Field::GenerationPass => {
+                if let Some(number) = value.as_u64() {
+                    inner.generation_pass = number;
+                }
+            }
+            Field::GoalEstimate => {
+                inner.estimate = parse_estimate(value);
             }
             Field::MaxLanes => {
                 if let Some(number) = value.as_u64() {
@@ -1336,6 +1395,71 @@ fn parse_epic(value: Option<&Value>) -> Option<Epic> {
             .unwrap_or("")
             .to_string(),
     })
+}
+
+/// Parses one stored estimate. A missing, malformed, or out-of-range value is
+/// simply no estimate, so an older state file still loads.
+fn parse_estimate(value: &Value) -> Option<GoalEstimate> {
+    let record = value.as_object()?;
+    let summary = record.get("summary")?.as_str()?.trim().to_string();
+    let percent = record.get("percent")?.as_u64()?;
+    let pass = record.get("pass")?.as_u64()?;
+    valid_estimate(summary, percent, pass)
+}
+
+/// The one validity rule shared by the stored value and a peer's reply: a
+/// non-empty single line bounded in length, and a whole percentage in range.
+fn valid_estimate(summary: String, percent: u64, pass: u64) -> Option<GoalEstimate> {
+    if summary.is_empty()
+        || summary.contains('\n')
+        || summary.contains('\r')
+        || summary.chars().count() > ESTIMATE_SUMMARY_MAX_CHARS
+        || percent > 100
+    {
+        return None;
+    }
+    Some(GoalEstimate {
+        summary,
+        percent,
+        pass,
+    })
+}
+
+/// Reads the estimate an epic-generation peer printed in its activity.
+///
+/// The last well-formed marker wins, so a peer that repeats one leaves the
+/// same value. A missing, malformed, or out-of-range marker yields `None` and
+/// never fails the pass.
+fn estimate_from_activity(activity: &[String], pass: u64) -> Option<GoalEstimate> {
+    let mut found = None;
+    for entry in activity {
+        for line in entry.split('\n') {
+            let Some(rest) = line.trim().strip_prefix(ESTIMATE_MARKER) else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_str::<Value>(rest.trim()) else {
+                continue;
+            };
+            let Some(record) = value.as_object() else {
+                continue;
+            };
+            let Some(summary) = record
+                .get("summary")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .map(str::to_string)
+            else {
+                continue;
+            };
+            let Some(percent) = record.get("percent").and_then(Value::as_u64) else {
+                continue;
+            };
+            if let Some(estimate) = valid_estimate(summary, percent, pass) {
+                found = Some(estimate);
+            }
+        }
+    }
+    found
 }
 
 fn parse_activity(value: Option<&Value>) -> Option<Vec<String>> {
@@ -1578,6 +1702,14 @@ fn drop_retrying_lane_rows(inner: &mut Inner, epic: Option<&str>) -> bool {
 
 fn parse_max_lanes(value: &Value) -> Option<u64> {
     value.as_u64().filter(|number| *number > 0)
+}
+
+/// One frame carrying the stored estimate, or `null` when no pass produced one.
+fn estimate_event(estimate: Option<&GoalEstimate>) -> Value {
+    json!({
+        "type": "goalEstimate",
+        "estimate": estimate.map(GoalEstimate::to_json),
+    })
 }
 
 fn lane_snapshot(inner: &Inner) -> Value {
@@ -2099,6 +2231,26 @@ impl GoalRun {
         let mut frame = event;
         frame["type"] = json!("lifecycleState");
         app.shared.broadcast(frame);
+    }
+
+    /// Stores one completed pass's estimate and publishes it to every page.
+    fn store_estimate(self: &Arc<Self>, app: &Arc<App>, estimate: GoalEstimate) {
+        {
+            let mut inner = lock(&self.inner);
+            inner.estimate = Some(estimate.clone());
+        }
+        app.shared.broadcast(estimate_event(Some(&estimate)));
+    }
+
+    /// Drops the estimate a replaced goal no longer describes.
+    fn clear_estimate(self: &Arc<Self>, app: &Arc<App>) {
+        let cleared = {
+            let mut inner = lock(&self.inner);
+            inner.estimate.take().is_some()
+        };
+        if cleared {
+            app.shared.broadcast(estimate_event(None));
+        }
     }
 
     fn publish_lanes(self: &Arc<Self>, app: &Arc<App>) {
@@ -2708,7 +2860,7 @@ impl GoalRun {
         // One generation peer at a time: a pass the loop starts and a pass a
         // drain starts are serialized, and neither request is dropped.
         let _permit = self.generation_gate.lock().await;
-        {
+        let pass = {
             let mut inner = lock(&self.inner);
             if !inner.lifecycle_running {
                 return;
@@ -2721,7 +2873,9 @@ impl GoalRun {
                 return;
             }
             inner.generation_attempted = true;
-        }
+            inner.generation_pass = inner.generation_pass.saturating_add(1);
+            inner.generation_pass
+        };
         let before: HashSet<String> = lock(&self.inner).known_epics.iter().map(Epic::id).collect();
         let lane = Arc::new(Lane::new(
             self.next_lane_id(),
@@ -2734,7 +2888,7 @@ impl GoalRun {
         self.admission.hold().await;
         self.add_lane(app, Arc::clone(&lane));
         self.publish_stage(app);
-        self.continue_generation_lane(app, &lane, before).await;
+        self.continue_generation_lane(app, &lane, before, pass).await;
         self.wake_lifecycle();
     }
 
@@ -2743,9 +2897,17 @@ impl GoalRun {
         app: &Arc<App>,
         lane: &Arc<Lane>,
         before: HashSet<String>,
+        pass: u64,
     ) {
         self.run_lane_peer(app, lane, EPIC_PROMPT).await;
         let failed = lane.failure().is_some();
+        if !failed {
+            // Only a completed pass reports an estimate. A failed pass leaves
+            // the last good pair in place, so a page keeps showing it.
+            if let Some(estimate) = estimate_from_activity(&lane.activity(), pass) {
+                self.store_estimate(app, estimate);
+            }
+        }
         lane.set_status(if failed {
             LaneStatus::Failed
         } else {
@@ -3320,9 +3482,12 @@ impl GoalRun {
                     let app = Arc::clone(app);
                     let before: HashSet<String> =
                         lock(&self.inner).known_epics.iter().map(Epic::id).collect();
+                    // The pass counter was persisted when this lane started, so
+                    // the restored pass keeps its own number.
+                    let pass = lock(&self.inner).generation_pass.max(1);
                     let lane = Arc::clone(&lane);
                     tokio::spawn(async move {
-                        this.continue_generation_lane(&app, &lane, before).await;
+                        this.continue_generation_lane(&app, &lane, before, pass).await;
                         lock(&this.inner).generation_active = false;
                         this.reconcile_lanes(&app);
                         this.wake_lifecycle();

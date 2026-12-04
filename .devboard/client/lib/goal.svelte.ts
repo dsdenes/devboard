@@ -4,6 +4,7 @@ import type {
   AdrRecord,
   Lane,
   LaneEpic,
+  GoalEstimate,
   GoalSettings,
   LifecycleStage,
   LifecycleState,
@@ -61,6 +62,21 @@ function isEpic(value: unknown): value is LaneEpic {
     typeof value.number === "number" &&
     typeof value.title === "string" &&
     typeof value.url === "string"
+  );
+}
+
+function isEstimate(value: unknown): value is GoalEstimate {
+  return (
+    isObject(value) &&
+    typeof value.summary === "string" &&
+    value.summary.trim().length > 0 &&
+    typeof value.percent === "number" &&
+    Number.isInteger(value.percent) &&
+    value.percent >= 0 &&
+    value.percent <= 100 &&
+    typeof value.pass === "number" &&
+    Number.isInteger(value.pass) &&
+    value.pass >= 1
   );
 }
 
@@ -153,6 +169,8 @@ export class GoalStore {
   lanes = $state<Lane[]>([]);
   openEpics = $state(0);
   runningLanes = $state(0);
+  /** The pair the most recent completed generation pass reported, if any. */
+  estimate = $state<GoalEstimate | null>(null);
 
   /** The installed-skill subsystem: its rows, contradictions, and preparation. */
   readonly skillsStore: GoalSkillsStore;
@@ -604,6 +622,8 @@ export class GoalStore {
       if (message.completed === true && typeof message.text === "string") {
         this.goalText = message.text;
         this.goalReady = message.text.trim().length > 0;
+        // The new goal is not the one any earlier estimate described.
+        this.estimate = null;
       }
       return;
     }
@@ -621,6 +641,8 @@ export class GoalStore {
       if (message.completed === true && typeof message.text === "string") {
         this.goalText = message.text;
         this.goalReady = message.text.trim().length > 0;
+        // The revised goal is not the one any earlier estimate described.
+        this.estimate = null;
       }
       return;
     }
@@ -784,6 +806,14 @@ export class GoalStore {
         message.completed === true
           ? `Reset committed as ${typeof message.commit === "string" ? message.commit : "an unknown commit"}.`
           : "Reset did not complete.";
+      return;
+    }
+
+    if (type === "goalEstimate") {
+      // An absent estimate clears the area; a malformed one is ignored so a
+      // damaged frame can never erase a good pair.
+      if (message.estimate === null) this.estimate = null;
+      else if (isEstimate(message.estimate)) this.estimate = message.estimate;
       return;
     }
 
