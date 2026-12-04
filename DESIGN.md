@@ -372,6 +372,11 @@ System stacks only; the interface requests no webfont.
 Do not introduce a size between scale steps. Uppercase micro-labels use `overline`, and table heads
 use `label`; never apply tracking to sentence-case prose.
 
+Documented exception outside the scale: the pending elaboration question in the Issues draft detail
+panel (`.issues-draft-detail__question .issues-question__message`) sets 15px / 300 — the light face,
+two pixels above `body` — so a long question reads as prose at panel width instead of as a headline.
+It is that one component's value and never a scale step.
+
 ## Layout
 
 Spacing uses a **2px base unit** with a half-step grid. The approved scale is 2, 4, 6, 8, 10, 12,

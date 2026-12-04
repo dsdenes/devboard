@@ -69,6 +69,8 @@ against the source instead of re-running them. What a reviewer reads:
 - The proposal section is labelled `aria-label="Draft"` and renders no visible overline; the
   question block is labelled `aria-label="Elaboration question"` and renders no visible label
   above its `h3`.
+- The pending question's `h3` sets 15px / 300, the documented light exception above `body`, so the
+  question reads as prose; its choices and answer field keep `control` (12px / 500).
 
 ## Duplicate information
 
