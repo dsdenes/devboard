@@ -317,7 +317,20 @@ fn catalog() -> Vec<Value> {
         tool(
             "flow_decisions_register",
             "Register Flow decisions",
-            "Replaces one Flow session's decision list with the supplied decisions. Each decision is one concept: a category, a concept naming the behavior at stake, one minimal one-sentence description with no elaboration, and every changed file that expresses it, so one decision may cover many files. The flow server validates each entry, reconciles identity and acceptance, and shows only files no valid decision names as structure decisions.",
+            concat!(
+                "Replaces one Flow session's decision list with the supplied decisions. Each ",
+                "decision is one concept: a category, a concept naming the behavior at stake, ",
+                "one minimal one-sentence description with no elaboration, and every changed ",
+                "file that expresses it, so one decision may cover many files. The complete ",
+                "list is validated against the session's request.json before anything is ",
+                "written: every category must be one of the seven, every concept must name ",
+                "the behavior, every summary must be one minimal line, every file list must ",
+                "be non-empty and repeat no path, every path must come from request.json, and ",
+                "every changed file must be named. A rejected call writes nothing and names ",
+                "every offending decision with each rule it breaks and every changed file no ",
+                "decision names; correct the complete list and call it again in the same ",
+                "turn. The server then reconciles identity and acceptance."
+            ),
             object_schema(
                 json!({
                     "sessionDir": string_schema(),
@@ -326,24 +339,12 @@ fn catalog() -> Vec<Value> {
                         "maxItems": 200,
                         "items": object_schema(
                             json!({
-                                "category": json!({
-                                    "type": "string",
-                                    "enum": json!([
-                                        "contract",
-                                        "entity",
-                                        "naming",
-                                        "data",
-                                        "dependency",
-                                        "irreversible",
-                                        "structure",
-                                    ]),
-                                }),
+                                "category": json!({"type": "string"}),
                                 "concept": string_schema(),
                                 "summary": string_schema(),
                                 "files": json!({
                                     "type": "array",
                                     "items": string_schema(),
-                                    "minItems": 1,
                                     "maxItems": 200,
                                 }),
                             }),

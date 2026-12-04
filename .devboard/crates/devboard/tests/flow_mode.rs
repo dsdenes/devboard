@@ -20,6 +20,7 @@ use devboard::forge::{
     GITLAB_DRAFT_PREFIX,
 };
 use devboard::journal::Journal;
+use devboard::mcp_server::{call_tool, McpContext};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -347,6 +348,85 @@ fn session_directory_at(state: &Path, repo: &Path, session_id: &str) -> PathBuf 
         .join("flow")
         .join(devboard::journal::repo_key(repo))
         .join(session_id)
+}
+
+fn registration_context(state: &Path, repo: &Path) -> McpContext {
+    McpContext {
+        repo_dir: repo.to_path_buf(),
+        harness_dir: repo.join(".devboard"),
+        state_dir: state.to_path_buf(),
+        environment: HashMap::new(),
+        dashboards: Some(Vec::new()),
+    }
+}
+
+fn seed_registration_session(
+    state: &Path,
+    repo: &Path,
+    session_id: &str,
+    paths: &[&str],
+) -> PathBuf {
+    let directory = session_directory_at(state, repo, session_id);
+    std::fs::create_dir_all(&directory).expect("a Flow session directory");
+    let files: Vec<Value> = paths.iter().map(|path| json!({"path": path})).collect();
+    std::fs::write(
+        directory.join("request.json"),
+        json!({"files": files}).to_string(),
+    )
+    .expect("request.json");
+    directory
+}
+
+fn seed_restored_flow_session(
+    repo: &Path,
+    state: &Path,
+    session_id: &str,
+    decisions: Option<&Value>,
+) -> PathBuf {
+    let base = git(repo, &["rev-parse", "HEAD"]).trim().to_string();
+    std::fs::write(repo.join("src/a.txt"), "a changed\n").expect("a change");
+    std::fs::write(repo.join("src/b.txt"), "b changed\n").expect("a change");
+    let directory = session_directory_at(state, repo, session_id);
+    std::fs::create_dir_all(&directory).expect("a Flow session directory");
+    std::fs::write(
+        directory.join("session.json"),
+        json!({
+            "id": session_id,
+            "version": 2,
+            "worktree": repo.to_string_lossy(),
+            "branch": "main",
+            "status": "stopped",
+            "goal": "The restored goal",
+            "baseRevision": base,
+        })
+        .to_string(),
+    )
+    .expect("session.json");
+    std::fs::write(directory.join("goal.md"), "The restored goal").expect("goal.md");
+    if let Some(decisions) = decisions {
+        std::fs::write(
+            directory.join("decisions.json"),
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&json!({ "decisions": decisions }))
+                    .expect("the stored list")
+            ),
+        )
+        .expect("decisions.json");
+    }
+    directory
+}
+
+fn covered_paths(decisions: &[Value]) -> Vec<String> {
+    let mut paths: Vec<String> = decisions
+        .iter()
+        .flat_map(|decision| decision["files"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 fn goal_run_directory_at(state: &Path, repo: &Path, session_id: &str) -> PathBuf {
@@ -2880,4 +2960,232 @@ async fn flow_gitlab_keeps_one_server_created_pull_request() {
         .await;
     assert_eq!(row["prs"][0]["forge"], json!("gitlab"));
     assert!(forge_operations(&fixture.forge_log).contains(&"createDraft".to_string()));
+}
+
+#[tokio::test]
+async fn a_rejected_decision_registration_writes_nothing_and_names_every_offense() {
+    let _env = ENV_LOCK.lock().await;
+    let scratch = Scratch::new("rejected-registration");
+    let repo = scratch.path().join("repo");
+    std::fs::create_dir_all(&repo).expect("a repository");
+    let state = scratch.path().join("state");
+    std::fs::create_dir_all(&state).expect("a state root");
+    let directory =
+        seed_registration_session(&state, &repo, "session-a", &["src/a.ts", "src/b.ts"]);
+    let original = "{\n  \"decisions\": []\n}\n";
+    std::fs::write(directory.join("decisions.json"), original).expect("the previous list");
+    let result = call_tool(
+        &registration_context(&state, &repo),
+        Some(&json!("flow_decisions_register")),
+        Some(&json!({
+            "sessionDir": directory.to_string_lossy(),
+            "decisions": [
+                {
+                    "category": "misc",
+                    "concept": "src/a.ts",
+                    "summary": "Accept it because it is easier.",
+                    "files": ["src/a.ts"],
+                },
+                {
+                    "category": "contract",
+                    "concept": "Application contract",
+                    "summary": "The contract changed.",
+                    "files": [],
+                },
+                {
+                    "category": "data",
+                    "concept": "Stored configuration",
+                    "summary": "The stored configuration changed.",
+                    "files": ["src/a.ts", "src/a.ts"],
+                },
+                {
+                    "category": "entity",
+                    "concept": "Foreign file",
+                    "summary": "Name a foreign path.",
+                    "files": ["src/outside.ts"],
+                },
+            ],
+        })),
+    )
+    .await;
+    let error = result
+        .get("error")
+        .and_then(Value::as_str)
+        .expect("the registration is refused");
+    for needle in [
+        "decision 1: category must be one of",
+        "decision 1: concept must name",
+        "decision 1: summary must be one minimal",
+        "decision 2: files must name at least one",
+        "decision 3: path \"src/a.ts\" is repeated",
+        "decision 4: path \"src/outside.ts\" is not in request.json",
+        "request.json path \"src/b.ts\" is covered by no decision",
+    ] {
+        assert!(error.contains(needle), "missing {needle:?} in\n{error}");
+    }
+    assert_eq!(
+        std::fs::read(directory.join("decisions.json")).expect("the previous list"),
+        original.as_bytes(),
+        "a refused registration writes nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_complete_decision_registration_is_published_unchanged() {
+    let _env = ENV_LOCK.lock().await;
+    let scratch = Scratch::new("accepted-registration");
+    let repo = scratch.path().join("repo");
+    std::fs::create_dir_all(&repo).expect("a repository");
+    let state = scratch.path().join("state");
+    std::fs::create_dir_all(&state).expect("a state root");
+    let directory =
+        seed_registration_session(&state, &repo, "session-a", &["src/a.ts", "src/b.ts"]);
+    let decisions = json!([
+        {
+            "category": "contract",
+            "concept": "Application contract",
+            "summary": "The application's observable contract changed.",
+            "files": ["src/a.ts"],
+        },
+        {
+            "category": "data",
+            "concept": "Stored configuration",
+            "summary": "The stored configuration changed.",
+            "files": ["src/b.ts"],
+        },
+    ]);
+    let result = call_tool(
+        &registration_context(&state, &repo),
+        Some(&json!("flow_decisions_register")),
+        Some(&json!({
+            "sessionDir": directory.to_string_lossy(),
+            "decisions": decisions,
+        })),
+    )
+    .await;
+    let value = result.get("value").expect("the registration is accepted");
+    assert_eq!(value["decisions"], json!(2));
+    assert!(
+        value["path"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("decisions.json")),
+        "{value:?}"
+    );
+    let stored: Value = serde_json::from_str(
+        &std::fs::read_to_string(directory.join("decisions.json")).expect("the written list"),
+    )
+    .expect("decisions JSON");
+    assert_eq!(stored, json!({ "decisions": decisions }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restored_fallback_list_is_analyzed_for_the_current_diff() {
+    let _env = ENV_LOCK.lock().await;
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
+    const SESSION: &str = "restored-fallback";
+    let fixture = fixture_with("restored-fallback", |repo, state| {
+        let fallback = json!([
+            {
+                "category": "structure",
+                "concept": "src/a.txt",
+                "summary": "Show this file as a structure change",
+                "files": ["src/a.txt"],
+            },
+            {
+                "category": "structure",
+                "concept": "src/b.txt",
+                "summary": "Show this file as a structure change",
+                "files": ["src/b.txt"],
+            },
+        ]);
+        seed_restored_flow_session(repo, state, SESSION, Some(&fallback));
+    });
+    let directory = session_directory(&fixture, SESSION);
+    let app = fixture.app.clone();
+    let client = Client::connect(&app).await;
+    send(&app, &client.conn, Command::GetFlow).await;
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let decisions: Vec<Value> = loop {
+        let stored = std::fs::read_to_string(directory.join("decisions.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|value| value["decisions"].as_array().cloned())
+            .unwrap_or_default();
+        let analyzed = !stored.is_empty()
+            && stored
+                .iter()
+                .all(|decision| decision["summary"] != "Show this file as a structure change")
+            && covered_paths(&stored) == vec!["src/a.txt".to_string(), "src/b.txt".to_string()];
+        if analyzed {
+            break stored;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the restored fallback list is replaced: {stored:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(!decisions.is_empty());
+    assert!(
+        log_lines(&fixture.agent_log)
+            .iter()
+            .any(|line| line.starts_with("flow-change")),
+        "the restored fallback list started an analysis: {:?}",
+        log_lines(&fixture.agent_log)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restored_analyst_list_starts_no_analyst_peer() {
+    let _env = ENV_LOCK.lock().await;
+    std::env::set_var("DEVBOARD_FLOW_ANALYST_TIMEOUT_MS", "300000");
+    const SESSION: &str = "restored-analyst";
+    let fixture = fixture_with("restored-analyst", |repo, state| {
+        let decisions = json!([
+            {
+                "category": "contract",
+                "concept": "Application contract",
+                "summary": "The application's observable contract changed.",
+                "files": ["src/a.txt"],
+            },
+            {
+                "category": "data",
+                "concept": "Stored configuration",
+                "summary": "The stored configuration changed.",
+                "files": ["src/b.txt"],
+            },
+        ]);
+        seed_restored_flow_session(repo, state, SESSION, Some(&decisions));
+    });
+    let directory = session_directory(&fixture, SESSION);
+    let stored_before = std::fs::read(directory.join("decisions.json")).expect("the stored list");
+    let app = fixture.app.clone();
+    let mut client = Client::connect(&app).await;
+    send(&app, &client.conn, Command::GetFlow).await;
+    let snapshot = client
+        .wait_for("the restored snapshot", |frame| {
+            frame["type"] == "flowSnapshot"
+                && frame["sessionId"] == SESSION
+                && frame["decisions"]
+                    .as_array()
+                    .is_some_and(|decisions| decisions.len() == 2)
+        })
+        .await;
+    assert_eq!(
+        covered_paths(snapshot["decisions"].as_array().expect("decisions")),
+        vec!["src/a.txt".to_string(), "src/b.txt".to_string()]
+    );
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(
+        !log_lines(&fixture.agent_log)
+            .iter()
+            .any(|line| line.starts_with("flow-change")),
+        "no analyst peer starts for a restored analyst list: {:?}",
+        log_lines(&fixture.agent_log)
+    );
+    assert_eq!(
+        std::fs::read(directory.join("decisions.json")).expect("the stored list"),
+        stored_before,
+        "the restored list is not rewritten"
+    );
 }

@@ -361,12 +361,14 @@ struct SessionFile<'a> {
 
 /// A decision as an analyst names it, before validation and reconciliation.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct RawDecision {
-    category: String,
-    concept: String,
-    summary: String,
-    files: Vec<String>,
+pub(crate) struct RawDecision {
+    pub(crate) category: String,
+    pub(crate) concept: String,
+    pub(crate) summary: String,
+    pub(crate) files: Vec<String>,
 }
+
+pub(crate) const FALLBACK_DECISION_SUMMARY: &str = "Show this file as a structure change";
 
 fn sha256_hex(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
@@ -2133,6 +2135,7 @@ impl FlowMode {
                     .filter(Value::is_array)
                     .and_then(|value| serde_json::from_value::<Vec<RawDecision>>(value).ok())
                     .unwrap_or_else(|| decisions_as_raw(&session_snapshot.decisions));
+                let fallback = raw.iter().any(raw_is_server_fallback);
                 let mut inner = self.lock();
                 let Some(session) = inner
                     .session
@@ -2147,6 +2150,9 @@ impl FlowMode {
                 drop(inner);
                 self.persist();
                 self.persist_artifacts();
+                if fallback && !files.is_empty() {
+                    self.schedule_analysis();
+                }
             }
         }
         self.publish();
@@ -6428,6 +6434,109 @@ fn decision_concept_is_meaningful(concept: &str) -> bool {
         && !decision_text_names_a_path(text)
 }
 
+pub(crate) fn is_server_fallback(
+    category: &str,
+    concept: &str,
+    summary: &str,
+    files: &[String],
+) -> bool {
+    category == "structure"
+        && summary == FALLBACK_DECISION_SUMMARY
+        && files.len() == 1
+        && concept == files[0]
+}
+
+fn raw_is_server_fallback(entry: &RawDecision) -> bool {
+    is_server_fallback(
+        &entry.category,
+        &entry.concept,
+        &entry.summary,
+        &entry.files,
+    )
+}
+
+fn decision_entry_problems(entry: &RawDecision) -> Vec<&'static str> {
+    let mut problems: Vec<&'static str> = Vec::new();
+    if !FLOW_CATEGORIES.contains(&entry.category.as_str()) {
+        problems.push(
+            "category must be one of contract, entity, naming, data, dependency, \
+             irreversible, structure",
+        );
+    }
+    if !decision_concept_is_meaningful(&entry.concept) {
+        problems.push("concept must name the concept or behavior at stake, never a file path");
+    }
+    if !decision_summary_is_minimal(&entry.summary) {
+        problems.push(
+            "summary must be one minimal sentence of at most 120 characters and 15 words, \
+             with no file path, code identifier, diff statistic, or connector",
+        );
+    }
+    if entry.files.is_empty() {
+        problems.push("files must name at least one changed file");
+    }
+    problems
+}
+
+pub(crate) fn validate_decision_registration(
+    raw: &[RawDecision],
+    changed: &[String],
+) -> Result<(), Vec<String>> {
+    let known: HashSet<&str> = changed.iter().map(String::as_str).collect();
+    let mut problems: Vec<String> = Vec::new();
+    let mut covered: HashSet<&str> = HashSet::new();
+    let mut identities: Vec<(String, Vec<String>, usize)> = Vec::new();
+    for (index, entry) in raw.iter().enumerate() {
+        let number = index + 1;
+        for rule in decision_entry_problems(entry) {
+            problems.push(format!("decision {number}: {rule}."));
+        }
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut unknown = false;
+        for path in &entry.files {
+            if !seen.insert(path.as_str()) {
+                problems.push(format!("decision {number}: path \"{path}\" is repeated."));
+            }
+            if !known.contains(path.as_str()) {
+                unknown = true;
+                problems.push(format!(
+                    "decision {number}: path \"{path}\" is not in request.json."
+                ));
+            } else {
+                covered.insert(path.as_str());
+            }
+        }
+        if !unknown && !entry.files.is_empty() {
+            let mut key = entry.files.clone();
+            key.sort();
+            key.dedup();
+            if let Some((_, _, first)) = identities
+                .iter()
+                .find(|(category, files, _)| category == &entry.category && files == &key)
+            {
+                problems.push(format!(
+                    "decision {number}: category and file set repeat decision {first}; \
+                     merge the concepts into one decision."
+                ));
+            } else {
+                identities.push((entry.category.clone(), key, number));
+            }
+        }
+    }
+    for path in changed {
+        if !covered.contains(path.as_str()) {
+            problems.push(format!(
+                "request.json path \"{path}\" is covered by no decision."
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
+    }
+}
+
 /// Keeps every registered entry that can stand as a decision: a valid
 /// category, a concept, a minimal description, and files from the current
 /// diff. One malformed entry is dropped by itself, never the whole list: a
@@ -6437,26 +6546,20 @@ fn validate_decisions(raw: &[RawDecision], files: &[FlowFile]) -> Option<Vec<Raw
     let paths: HashSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
     let mut decisions: Vec<RawDecision> = Vec::new();
     for entry in raw {
-        if !FLOW_CATEGORIES.contains(&entry.category.as_str()) {
-            continue;
-        }
-        if !decision_concept_is_meaningful(&entry.concept) {
-            continue;
-        }
-        if !decision_summary_is_minimal(&entry.summary) {
-            continue;
-        }
-        if entry.files.is_empty() {
-            continue;
-        }
-        if !entry.files.iter().all(|path| paths.contains(path.as_str())) {
+        if !decision_entry_problems(entry).is_empty() {
             continue;
         }
         let mut seen: Vec<String> = Vec::new();
         for path in entry.files.iter() {
+            if !paths.contains(path.as_str()) {
+                continue;
+            }
             if !seen.iter().any(|existing| existing == path) {
                 seen.push(path.clone());
             }
+        }
+        if seen.is_empty() {
+            continue;
         }
         decisions.push(RawDecision {
             category: entry.category.clone(),
@@ -6483,15 +6586,10 @@ fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<
     let mut covered: HashSet<String> = HashSet::new();
 
     for entry in raw {
-        if !FLOW_CATEGORIES.contains(&entry.category.as_str()) {
-            continue;
-        }
         // A restored list can predate this validation. A malformed entry is
         // dropped alone, and the files it would have named still reach the
         // board through the fallback below.
-        if !decision_concept_is_meaningful(&entry.concept)
-            || !decision_summary_is_minimal(&entry.summary)
-        {
+        if !decision_entry_problems(entry).is_empty() {
             continue;
         }
         let paths: Vec<String> = entry
@@ -6536,7 +6634,7 @@ fn reconcile(raw: &[RawDecision], files: &[FlowFile], session: &Session) -> Vec<
             id: signature.clone(),
             category: "structure".to_string(),
             concept: file.path.clone(),
-            summary: "Show this file as a structure change".to_string(),
+            summary: FALLBACK_DECISION_SUMMARY.to_string(),
             files: paths,
             accepted: accepted.contains(signature.as_str()),
         });
@@ -7197,5 +7295,122 @@ mod tests {
             "a torn-down analyst turn wrote into the process working directory"
         );
         std::fs::remove_dir_all(&scratch).expect("the scratch root is removed");
+    }
+
+    #[test]
+    fn a_server_fallback_is_identified_by_its_whole_entry() {
+        let path = "src/a.ts".to_string();
+        assert!(is_server_fallback(
+            "structure",
+            &path,
+            FALLBACK_DECISION_SUMMARY,
+            &[path.clone()]
+        ));
+        assert!(!is_server_fallback(
+            "contract",
+            &path,
+            FALLBACK_DECISION_SUMMARY,
+            &[path.clone()]
+        ));
+        assert!(!is_server_fallback(
+            "structure",
+            "Feature flag",
+            FALLBACK_DECISION_SUMMARY,
+            &[path.clone()]
+        ));
+        assert!(!is_server_fallback(
+            "structure",
+            &path,
+            "Show this file as a structure change.",
+            &[path.clone()]
+        ));
+        assert!(!is_server_fallback(
+            "structure",
+            &path,
+            FALLBACK_DECISION_SUMMARY,
+            &[path.clone(), "src/b.ts".to_string()]
+        ));
+        assert!(!is_server_fallback(
+            "structure",
+            "Feature flag",
+            "Show the file as structure",
+            &[]
+        ));
+    }
+
+    #[test]
+    fn a_registered_list_survives_the_analyst_validation_whole() {
+        let files = vec![test_file("src/a.ts", "+a\n"), test_file("src/b.ts", "+b\n")];
+        let raw = vec![
+            RawDecision {
+                category: "contract".to_string(),
+                concept: "Application contract".to_string(),
+                summary: "The application's observable contract changed.".to_string(),
+                files: vec!["src/a.ts".to_string()],
+            },
+            RawDecision {
+                category: "data".to_string(),
+                concept: "Stored configuration".to_string(),
+                summary: "The stored configuration changed.".to_string(),
+                files: vec!["src/b.ts".to_string()],
+            },
+        ];
+        let changed: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
+        assert!(validate_decision_registration(&raw, &changed).is_ok());
+        let validated = validate_decisions(&raw, &files).expect("the registered list stands");
+        assert_eq!(validated.len(), 2);
+        let decisions = reconcile(&validated, &files, &idle_session());
+        assert_eq!(decisions.len(), 2);
+        assert!(
+            decisions
+                .iter()
+                .all(|decision| decision.category != "structure"),
+            "{decisions:?}"
+        );
+    }
+
+    #[test]
+    fn a_registration_names_every_rule_and_every_missing_path() {
+        let raw = vec![
+            RawDecision {
+                category: "misc".to_string(),
+                concept: "src/a.ts".to_string(),
+                summary: "Accept it because it is easier.".to_string(),
+                files: vec!["src/a.ts".to_string()],
+            },
+            RawDecision {
+                category: "contract".to_string(),
+                concept: "Application contract".to_string(),
+                summary: "The contract changed.".to_string(),
+                files: Vec::new(),
+            },
+            RawDecision {
+                category: "data".to_string(),
+                concept: "Stored configuration".to_string(),
+                summary: "The stored configuration changed.".to_string(),
+                files: vec!["src/a.ts".to_string(), "src/a.ts".to_string()],
+            },
+            RawDecision {
+                category: "entity".to_string(),
+                concept: "Foreign file".to_string(),
+                summary: "Name a foreign path.".to_string(),
+                files: vec!["src/outside.ts".to_string()],
+            },
+        ];
+        let errors =
+            validate_decision_registration(&raw, &["src/a.ts".to_string(), "src/b.ts".to_string()])
+                .expect_err("the list is refused");
+        let text = errors.join("\n");
+        for needle in [
+            "decision 1: category must be one of",
+            "decision 1: concept must name",
+            "decision 1: summary must be one minimal",
+            "decision 2: files must name at least one",
+            "decision 3: path \"src/a.ts\" is repeated",
+            "decision 4: path \"src/outside.ts\" is not in request.json",
+            "request.json path \"src/b.ts\" is covered by no decision",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in\n{text}");
+        }
     }
 }

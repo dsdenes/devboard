@@ -22,8 +22,10 @@ describes. The served checkout does not contain it, so read the change there.
   the last analysis. Read `<session-dir>/decision-board.md` for the developer's binding decisions.
 - Register exactly one complete decision list for the session by calling the Devboard MCP tool
   `flow_decisions_register` with `sessionDir` set to `<session-dir>` and `decisions` set to the
-  complete current list. The tool returns the recorded path and count. Nothing else is created,
-  edited, or deleted.
+  complete current list. The tool validates the whole list against `request.json` before it
+  writes anything. It returns the recorded path and count; a rejected call writes nothing and
+  returns one line per offending decision naming every rule it breaks and every changed file no
+  decision names. Nothing else is created, edited, or deleted.
 - Each decision is one concept, not one changed file. When several files express one concept —
   configuration, feature code, tests, documentation — that decision's `files` lists every one of
   them; a separately changed file is never itself a reason for another decision.
@@ -75,8 +77,13 @@ describes. The served checkout does not contain it, so read the change there.
    whose files left the diff, and never keep a file count, id, or accepted flag from it. The tool
    input has no `id` and no `accepted` field: the server computes both.
 4. Before calling the tool, verify every path in every decision appears in `request.json`, every
-   path in `request.json` appears somewhere, every category is in the fixed set, and no field is
-   empty.
-5. Call `flow_decisions_register` once with the complete list. If `request.json` is missing,
-   unreadable, or has no changed files, call it with `decisions: []`. End the turn after the tool
-   returns; never paste the list into chat.
+   path in `request.json` appears somewhere, every category is in the fixed set, no entry is
+   empty, no decision repeats a path inside its own list, and no two decisions share one
+   category and one file set. The tool refuses a list that breaks any of these.
+5. Call `flow_decisions_register` with the complete list. If `request.json` is missing,
+   unreadable, or has no changed files, call it with `decisions: []`.
+6. If the tool rejects the list, it wrote nothing. Read every returned line, fix exactly the
+   entries and rules it names in the same complete list, and call the tool again in this turn.
+   Never drop a decision, narrow a decision's files, or resend an unchanged list to get past a
+   rejection: every changed file must still be named by one concept decision. End the turn only
+   after the tool returns a recorded path, and never paste the list into chat.

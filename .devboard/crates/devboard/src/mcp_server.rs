@@ -17,6 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 
 use crate::agent_sessions::{self, ListSessionsOptions};
 use crate::build_lane::BuildLane;
+use crate::flow_mode::{validate_decision_registration, RawDecision};
 use crate::forge::{
     CloseReason, CommentTarget, CreateForgeIssueInput, ForgeIssueDocument, ForgeIssuesClient,
     ForgeIssuesOptions, IssueQueryState,
@@ -64,16 +65,6 @@ const AGENT_IDS: [&str; 10] = [
     "consistent-naming",
     "release-train",
     "deploy-on-main",
-];
-
-const FLOW_CATEGORIES: [&str; 7] = [
-    "contract",
-    "entity",
-    "naming",
-    "data",
-    "dependency",
-    "irreversible",
-    "structure",
 ];
 
 const DISCOVER_SKILL_NAMES: [&str; 7] = [
@@ -1781,50 +1772,98 @@ fn flow_session_directory(context: &McpContext, value: Option<&Value>) -> Result
     Ok(directory)
 }
 
-fn flow_decisions(value: Option<&Value>) -> Result<Vec<Value>, String> {
+fn flow_decision_text(
+    record: &Map<String, Value>,
+    key: &str,
+    number: usize,
+    problems: &mut Vec<String>,
+) -> String {
+    match record.get(key) {
+        Some(Value::String(text)) => text.trim().to_string(),
+        Some(_) => {
+            problems.push(format!("decision {number} {key} must be a string."));
+            String::new()
+        }
+        None => String::new(),
+    }
+}
+
+fn flow_request_paths(directory: &Path) -> Vec<String> {
+    let Some(document) = std::fs::read_to_string(directory.join("request.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    else {
+        return Vec::new();
+    };
+    let mut paths: Vec<String> = Vec::new();
+    for file in document
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(path) = file.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        let path = path.replace('\\', "/");
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn flow_decisions(
+    value: Option<&Value>,
+    changed: &[String],
+) -> Result<Vec<RawDecision>, String> {
     let Some(entries) = value.and_then(Value::as_array) else {
         return Err("decisions must be a list.".to_string());
     };
-    let mut decisions: Vec<Value> = Vec::new();
-    let categories: HashSet<&str> = FLOW_CATEGORIES.iter().copied().collect();
+    let mut problems: Vec<String> = Vec::new();
+    let mut decisions: Vec<RawDecision> = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let number = index + 1;
         let Some(record) = entry.as_object() else {
-            return Err(format!("decision {number} must be an object."));
+            problems.push(format!("decision {number} must be an object."));
+            decisions.push(RawDecision {
+                category: String::new(),
+                concept: String::new(),
+                summary: String::new(),
+                files: Vec::new(),
+            });
+            continue;
         };
-        let category = non_empty(
-            record.get("category"),
-            &format!("decision {number} category"),
-        )?;
-        if !categories.contains(category.as_str()) {
-            return Err(format!(
-                "decision {number} category must be one of {}.",
-                FLOW_CATEGORIES.join(", ")
-            ));
-        }
-        let Some(files) = record.get("files").and_then(Value::as_array) else {
-            return Err(format!("decision {number} files must be a non-empty list."));
-        };
-        if files.is_empty() {
-            return Err(format!("decision {number} files must be a non-empty list."));
-        }
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut names: Vec<Value> = Vec::new();
-        for file in files {
-            let name =
-                non_empty(Some(file), &format!("decision {number} file"))?.replace('\\', "/");
-            if seen.insert(name.clone()) {
-                names.push(Value::String(name));
+        let mut files: Vec<String> = Vec::new();
+        match record.get("files") {
+            Some(Value::Array(items)) => {
+                for item in items {
+                    match item.as_str() {
+                        Some(path) => files.push(path.trim().replace('\\', "/")),
+                        None => problems.push(format!(
+                            "decision {number} every file must be a path string."
+                        )),
+                    }
+                }
             }
+            Some(Value::Null) | None => {}
+            Some(_) => problems.push(format!("decision {number} files must be a list of paths.")),
         }
-        decisions.push(json!({
-            "category": category,
-            "concept": non_empty(record.get("concept"), &format!("decision {number} concept"))?,
-            "summary": non_empty(record.get("summary"), &format!("decision {number} summary"))?,
-            "files": names,
-        }));
+        decisions.push(RawDecision {
+            category: flow_decision_text(record, "category", number, &mut problems),
+            concept: flow_decision_text(record, "concept", number, &mut problems),
+            summary: flow_decision_text(record, "summary", number, &mut problems),
+            files,
+        });
     }
-    Ok(decisions)
+    if let Err(rules) = validate_decision_registration(&decisions, changed) {
+        problems.extend(rules);
+    }
+    if problems.is_empty() {
+        Ok(decisions)
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 fn register_flow_decisions(
@@ -1832,7 +1871,8 @@ fn register_flow_decisions(
     args: &Map<String, Value>,
 ) -> Result<Value, String> {
     let directory = flow_session_directory(context, args.get("sessionDir"))?;
-    let decisions = flow_decisions(args.get("decisions"))?;
+    let changed = flow_request_paths(&directory);
+    let decisions = flow_decisions(args.get("decisions"), &changed)?;
     let path = directory.join("decisions.json");
     pretty_write(&path, &json!({"decisions": decisions})).map_err(|error| error.to_string())?;
     Ok(json!({"path": path.to_string_lossy(), "decisions": decisions.len()}))
