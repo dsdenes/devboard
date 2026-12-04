@@ -4828,6 +4828,13 @@ a.issues-agent-row__issue:focus-visible {
   padding: 0;
 }
 
+/* The question a draft waits on is prose, not a headline: the light face and
+   two pixels above the body size, so a long question reads at panel width. */
+.issues-draft-detail__question .issues-question__message {
+  font-size: 15px;
+  font-weight: 300;
+}
+
 .issues-draft-detail__question .choice {
   background: var(--surface);
 }
