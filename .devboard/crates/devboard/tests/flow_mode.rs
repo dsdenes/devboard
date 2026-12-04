@@ -752,6 +752,25 @@ async fn flow_goal_decisions_steering_and_conversation_round_trip() {
         .await;
     let checkpoint = &checkpoint_frame["checkpoints"][0];
     assert_eq!(checkpoint["command"], json!("bun test"));
+    let files = checkpoint["files"]
+        .as_array()
+        .expect("the commit's own changed files");
+    assert_eq!(files.len(), 2, "{files:?}");
+    let app_file = files
+        .iter()
+        .find(|file| file["path"] == "src/app.txt")
+        .expect("the first commit's new app file");
+    assert_eq!(app_file["status"], json!("added"));
+    assert!(
+        app_file["diff"]
+            .as_str()
+            .is_some_and(|diff| diff.contains("+version 1")),
+        "{app_file:?}"
+    );
+    assert!(
+        files.iter().any(|file| file["path"] == "src/config.json"),
+        "{files:?}"
+    );
     assert_eq!(
         checkpoint["output"],
         json!("0 failing tests: fixture verification passed\n")

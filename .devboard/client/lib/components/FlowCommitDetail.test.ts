@@ -16,7 +16,7 @@ const checkpoint = {
   id: "checkpoint-abc1234",
   timestamp: "2026-01-01T00:00:00.000Z",
   summary: "feat: the recorded unit",
-  files: 3,
+  files: [],
   commit: "abc1234",
   verification: "passed" as const,
   command: "cargo test --workspace",
@@ -55,6 +55,19 @@ test("a commit names its short sha, forge page, local check, and CI run", () => 
   expect(ci?.getAttribute("href")).toBe(checkpoint.ciUrl);
   expect(ci?.getAttribute("data-kind")).toBe("run");
   expect(ci?.getAttribute("aria-label")).toContain("Open the CI run");
+
+  const changes = document.querySelector('[data-testid="flow-commit-changes"]');
+  expect(changes?.textContent).toContain("Changed files");
+  expect(
+    document.querySelector('[data-testid="flow-commit-changes-count"]')?.textContent,
+  ).toContain("0 files");
+  expect(
+    document.querySelector('[data-testid="flow-commit-changes-empty"]')?.textContent,
+  ).toContain("No changed files were recorded for this commit.");
+  // The count lives once, above the stack, not again in the metadata grid.
+  expect(document.querySelector('[data-testid="flow-checkpoint"]')?.textContent).not.toContain(
+    "Files",
+  );
 });
 
 test("a commit without a reported run falls back to its checks page", () => {

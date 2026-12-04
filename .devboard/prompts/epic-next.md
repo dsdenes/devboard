@@ -86,8 +86,18 @@ record it conflicts with; Phase H carries the required supersession rather than 
 overriding it. Never answer an open architectural question, and never invent an end goal.
 
 Reply: one line per created issue with its URL, then one line per ADR file written this run — and
-no line at all for either when there were none. On a halt: `halt: <reason>` on its own line, after
-one line per ADR file the halt itself wrote. Never paste an issue body into chat.
+no line at all for either when there were none. Every completed run also reports exactly one
+completeness estimate on its own final line, even when it filed no epic:
+
+`DEVBOARD-GOAL-ESTIMATE: {"percent": <0-100>, "summary": "<one sentence>"}`
+
+The percentage is your honest estimate of how much of the original goal the project now delivers,
+as a whole number from 0 through 100. It may be lower than an earlier run's estimate when that is
+the honest assessment; never raise it to avoid a drop. The summary is one sentence of plain prose
+naming what the goal already delivers and what still remains. It carries no Markdown, file path,
+URL, code identifier, or emoji, and it is not the percentage restated in words. On a halt, print
+`halt: <reason>` on its own line, after one line per ADR file the halt itself wrote, and report no
+estimate. Never paste an issue body into chat.
 
 Input: the invoking command passes one optional argument string. If its first whitespace-delimited
 token is `balanced`, `granular`, or `milestone` (case-insensitive), that token is the granularity

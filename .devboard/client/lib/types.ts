@@ -280,6 +280,13 @@ export interface GoalSettings {
   maxLanes: number;
 }
 
+/** The completeness estimate one completed epic-generation pass reported. */
+export interface GoalEstimate {
+  summary: string;
+  percent: number;
+  pass: number;
+}
+
 export type LaneKind = "generation" | "implementation" | "adr";
 export type LaneStatus = "running" | "paused" | "closed" | "failed" | "retrying" | "parked";
 
@@ -342,7 +349,8 @@ export interface FlowCheckpoint {
   id: string;
   timestamp: string;
   summary: string;
-  files: number;
+  /** The commit's own changed files, from its parent to the commit itself. */
+  files: FlowFile[];
   commit: string;
   verification: "passed" | "failed" | "not-run";
   /** The local check the implementation agent ran for this commit. */

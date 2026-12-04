@@ -2,6 +2,7 @@
   import { outputTail } from "../flow-presentation";
   import { verificationTone } from "../status-tone";
   import type { FlowCheckpoint } from "../types";
+  import FlowDiff from "./FlowDiff.svelte";
 
   interface Props {
     checkpoint: FlowCheckpoint;
@@ -34,7 +35,6 @@
       <dl class="kv-grid">
         <dt>Message</dt><dd>{checkpoint.summary}</dd>
         <dt>Time</dt><dd class="mono">{checkpoint.timestamp}</dd>
-        <dt>Files</dt><dd>{checkpoint.files}</dd>
         <dt>Forge</dt>
         <dd>
           {#if checkpoint.commitUrl}
@@ -56,6 +56,24 @@
         committed it, ran the command below in its worktree, and recorded the result before moving
         on. That is a deterministic command result: not an LLM review and not a CI gateway.
       </p>
+    </div>
+  </section>
+
+  <section class="panel flow-commit-changes" data-testid="flow-commit-changes">
+    <div class="panel__header">
+      <h2 class="panel__title">Changed files</h2>
+      <span class="muted" data-testid="flow-commit-changes-count">
+        {checkpoint.files.length} {checkpoint.files.length === 1 ? "file" : "files"}
+      </span>
+    </div>
+    <div class="panel__body panel__body--flush">
+      {#if checkpoint.files.length === 0}
+        <p class="empty" data-testid="flow-commit-changes-empty">
+          No changed files were recorded for this commit.
+        </p>
+      {:else}
+        <FlowDiff files={checkpoint.files} />
+      {/if}
     </div>
   </section>
 

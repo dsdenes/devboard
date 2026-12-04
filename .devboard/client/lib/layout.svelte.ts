@@ -286,6 +286,28 @@ export class LayoutStore {
     this.persist();
   }
 
+  /**
+   * Opens or closes several groups and folders at once and saves the layout
+   * for this session. Named keys take the requested state; every other saved
+   * key keeps its own.
+   */
+  setFlowMenuCollapsed(
+    sessionId: string | null,
+    keys: readonly string[],
+    collapsed: boolean,
+  ): void {
+    const current =
+      this.flowMenu.sessionId === sessionId ? this.flowMenu.collapsed : [];
+    const kept = current.filter((entry) => !keys.includes(entry));
+    this.flowMenu = {
+      sessionId,
+      collapsed: collapsed
+        ? [...kept, ...keys.filter((key) => !current.includes(key))]
+        : kept,
+    };
+    this.persist();
+  }
+
   setMode(mode: Mode): void {
     this.mode = mode;
   }

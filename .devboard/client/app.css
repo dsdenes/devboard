@@ -404,6 +404,18 @@ kbd {
   font-weight: 600;
 }
 
+/* A group header also carries a trailing action, so its label keeps the
+   header's weight even though the row's own text lives in a child button. */
+.sidebar-item--group > .sidebar-item__action {
+  font-weight: 600;
+}
+
+/* A directory row in the Changed files tree: muted, so the tree's structure
+   reads apart from the changed files and from the menu entries around it. */
+.sidebar-item--folder {
+  color: var(--muted-foreground);
+}
+
 /* The chevron one group header or folder row shows for its collapsed state. */
 .sidebar-item__toggle {
   color: var(--muted-foreground);
@@ -445,6 +457,25 @@ kbd {
 
 .sidebar-item--row > .sidebar-item__action:hover {
   background: var(--secondary);
+}
+
+/* A group header carries one trailing control (expand or collapse every folder
+   beneath it): a compact icon button that keeps the header's geometry. */
+.sidebar-item__expansion {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  padding: 4px;
+}
+
+.sidebar-item__expansion:hover {
+  background: var(--secondary);
+  color: var(--accent);
 }
 
 .sidebar-item__external {
@@ -1452,6 +1483,32 @@ kbd {
   font-size: 12px;
   height: 100%;
   overflow: auto;
+}
+
+/* One layout control for a multi-file stack: a single commit cannot offer one
+   switch per file header when every switch changes the same layout. */
+.flow-diff-toolbar {
+  align-items: center;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px;
+}
+
+/* A commit stacks every file at its own natural height inside the page's one
+   scrolling column, instead of nesting a second vertical scroller. */
+.flow-commit-changes {
+  flex: 0 0 auto;
+}
+
+.flow-commit-changes .panel__body {
+  overflow: visible;
+}
+
+.flow-commit-changes .flow-diff {
+  height: auto;
+  max-width: 100%;
 }
 
 /* A decision stacks its description above the selected file's diff: both
@@ -3419,6 +3476,55 @@ a.code-chip--link:focus-visible {
 .goal-skill {
   flex: 1;
   min-height: 0;
+}
+
+/* The completeness estimate is the Implementation console's one content
+   panel: one summary sentence, the reported percentage, and the pass that
+   produced it. */
+.goal-progress__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goal-progress__summary {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.goal-progress__meter {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.goal-progress__track {
+  background: var(--secondary);
+  border-radius: 999px;
+  flex: 1 1 auto;
+  height: 8px;
+  overflow: hidden;
+}
+
+.goal-progress__fill {
+  background: var(--accent);
+  height: 100%;
+  transition: width 160ms ease;
+}
+
+.goal-progress__percent {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 650;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.goal-progress__pass {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  margin: 0;
 }
 
 /* The lane limit configures the page's primary action, so it lives in the page

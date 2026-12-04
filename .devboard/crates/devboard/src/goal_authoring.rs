@@ -1114,6 +1114,7 @@ impl GoalAuthoring {
                 .broadcast(json!({"type": "goalCreationStopped", "completed": false}));
             return;
         }
+        crate::goal_run::clear_estimate(app);
         app.shared.broadcast(json!({
             "type": "goalCreationStopped",
             "completed": true,
@@ -1231,6 +1232,7 @@ impl GoalAuthoring {
                 .broadcast(json!({"type": "goalRevisionStopped", "completed": false}));
             return;
         }
+        crate::goal_run::clear_estimate(app);
         app.shared.broadcast(json!({
             "type": "goalRevisionStopped",
             "completed": true,

@@ -389,3 +389,48 @@ test("saves each Flow session's collapsed groups and folders with the layout", (
   expect(reloaded.flowMenuCollapsed("session-b", "group:pull-request")).toBe(true);
   expect(reloaded.flowMenuCollapsed("session-a", "folder:src/lib")).toBe(false);
 });
+
+test("opens or closes several Flow folders in one saved layout change", () => {
+  const storage = installStorage();
+  const store = new LayoutStore();
+  store.toggleFlowMenu("session-a", "group:files");
+  store.toggleFlowMenu("session-a", "folder:docs");
+
+  store.setFlowMenuCollapsed(
+    "session-a",
+    ["folder:src", "folder:src/lib", "folder:src/lib/deep"],
+    true,
+  );
+  for (const key of [
+    "group:files",
+    "folder:docs",
+    "folder:src",
+    "folder:src/lib",
+    "folder:src/lib/deep",
+  ]) {
+    expect(store.flowMenuCollapsed("session-a", key)).toBe(true);
+  }
+
+  store.setFlowMenuCollapsed("session-a", ["folder:src", "folder:src/lib"], false);
+  expect(store.flowMenuCollapsed("session-a", "folder:src")).toBe(false);
+  expect(store.flowMenuCollapsed("session-a", "folder:src/lib")).toBe(false);
+  // A key the change does not name keeps its own state.
+  expect(store.flowMenuCollapsed("session-a", "folder:src/lib/deep")).toBe(true);
+  expect(store.flowMenuCollapsed("session-a", "group:files")).toBe(true);
+
+  const stored = JSON.parse(storage.getItem(LAYOUT_KEY) ?? "{}") as {
+    flowMenu?: { sessionId?: string | null; collapsed?: string[] };
+  };
+  expect(stored.flowMenu).toEqual({
+    sessionId: "session-a",
+    collapsed: ["group:files", "folder:docs", "folder:src/lib/deep"],
+  });
+
+  const reloaded = new LayoutStore();
+  expect(reloaded.flowMenuCollapsed("session-a", "folder:src")).toBe(false);
+  expect(reloaded.flowMenuCollapsed("session-a", "folder:src/lib/deep")).toBe(true);
+  // Another session opens expanded until its own change names a key.
+  expect(reloaded.flowMenuCollapsed("session-b", "folder:src")).toBe(false);
+  reloaded.setFlowMenuCollapsed("session-b", ["folder:src"], true);
+  expect(reloaded.flowMenuCollapsed("session-b", "folder:src")).toBe(true);
+});

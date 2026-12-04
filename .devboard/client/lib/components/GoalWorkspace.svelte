@@ -19,6 +19,7 @@
   import CommandButton from "./CommandButton.svelte";
   import CommandNotice from "./CommandNotice.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import GoalProgress from "./GoalProgress.svelte";
   import Button from "./ui/button.svelte";
   import Input from "./ui/input.svelte";
   import PageHeader from "./ui/page-header.svelte";
@@ -521,6 +522,8 @@
       {/if}
 
       {@render runQuestion()}
+
+      <GoalProgress estimate={goal.estimate} />
 
     </div>
   {:else if tab.kind === "adrs"}

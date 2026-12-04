@@ -1057,6 +1057,65 @@ test("the Changed files group collapses and expands from its header", async () =
   expect(document.querySelector('[data-path="src/a.ts"]')).not.toBeNull();
 });
 
+test("the Changed files tree reads as structure and expands or collapses at once", async () => {
+  layout.mode = "flow";
+  flow.sessionId = "flow-tree-expansion";
+  flow.files = [
+    { path: "src/a.ts", status: "modified", insertions: 2, deletions: 1, diff: "" },
+    { path: "src/lib/deep/file.ts", status: "added", insertions: 4, deletions: 0, diff: "" },
+    { path: "docs/readme.md", status: "deleted", insertions: 0, deletions: 3, diff: "" },
+    { path: "root.txt", status: "renamed", insertions: 1, deletions: 1, diff: "" },
+  ];
+  mount();
+  await tick();
+
+  const folder = (path: string) =>
+    document.querySelector(`[data-testid="flow-file-tree-folder"][data-path="${path}"]`);
+  const file = (path: string) =>
+    document.querySelector(`[data-testid="flow-file-tree-file"][data-path="${path}"]`);
+  const padding = (row: Element | null) => (row as HTMLElement | null)?.style.paddingLeft;
+
+  // Directory rows carry their own muted style; files do not.
+  expect(folder("src")?.classList.contains("sidebar-item--folder")).toBe(true);
+  expect(folder("src/lib")?.classList.contains("sidebar-item--folder")).toBe(true);
+  expect(file("src/a.ts")?.classList.contains("sidebar-item--folder")).toBe(false);
+
+  // Every row starts inside the group header and grows one step per depth.
+  expect(padding(folder("docs"))).toBe("18px");
+  expect(padding(folder("src"))).toBe("18px");
+  expect(padding(folder("src/lib"))).toBe("30px");
+  expect(padding(file("src/a.ts"))).toBe("30px");
+  expect(padding(file("root.txt"))).toBe("18px");
+  expect(padding(file("src/lib/deep/file.ts"))).toBe("54px");
+
+  const expansion = () => document.querySelector('[data-testid="flow-files-expansion"]');
+  expect(expansion()?.getAttribute("aria-label")).toBe("Collapse all folders");
+  await fireEvent.click(expansion() as Element);
+  await tick();
+  expect(folder("src")?.getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelector('[data-path="src/lib"]')).toBeNull();
+  expect(document.querySelector('[data-path="src/a.ts"]')).toBeNull();
+  expect(document.querySelector('[data-path="src/lib/deep/file.ts"]')).toBeNull();
+  // The group stays open, so the list and the control stay reachable.
+  expect(document.querySelector('[data-testid="flow-files-tree"]')).not.toBeNull();
+  expect(expansion()?.getAttribute("aria-label")).toBe("Expand all folders");
+
+  // A closed group opens with every folder when the control is pressed.
+  const groupHeader = document.querySelector(
+    '[data-testid="flow-files-group-header"]',
+  ) as Element;
+  await fireEvent.click(groupHeader);
+  await tick();
+  expect(document.querySelector('[data-testid="flow-files-tree"]')).toBeNull();
+  await fireEvent.click(expansion() as Element);
+  await tick();
+  expect(document.querySelector('[data-testid="flow-files-tree"]')).not.toBeNull();
+  expect(folder("src")?.getAttribute("aria-expanded")).toBe("true");
+  expect(folder("src/lib")?.getAttribute("aria-expanded")).toBe("true");
+  expect(document.querySelector('[data-path="src/lib/deep/file.ts"]')).not.toBeNull();
+  expect(expansion()?.getAttribute("aria-label")).toBe("Collapse all folders");
+});
+
 test("the Commits group carries the commit count, rows, and its toggle", async () => {
   layout.mode = "flow";
   flow.sessionId = "flow-commits";
@@ -1065,7 +1124,7 @@ test("the Commits group carries the commit count, rows, and its toggle", async (
       id: "cp-1",
       timestamp: "2026-11-01T01:00:00.000Z",
       summary: "One checkpoint summary",
-      files: 1,
+      files: [],
       commit: "abcdef1",
       verification: "passed",
     },
@@ -1140,6 +1199,7 @@ test("no Flow session shows the three groups with zero counts and their empty te
   }
   expect(document.body.textContent).toContain("No changed files.");
   expect(document.body.textContent).toContain("No commits.");
+  expect(document.querySelector('[data-testid="flow-files-expansion"]')).toBeNull();
   expect(document.querySelector('[data-testid="flow-pr-row"]')?.textContent?.trim()).toBe(
     "Pull request",
   );

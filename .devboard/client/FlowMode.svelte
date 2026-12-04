@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { DiffView, DiffModeEnum } from "@git-diff-view/svelte";
-  import "@git-diff-view/svelte/styles/diff-view.css";
   import { connection } from "./lib/connection.svelte";
   import { flow } from "./lib/flow.svelte";
   import { isHttpUrl } from "./lib/flow-presentation";
@@ -12,9 +10,9 @@
   import CommandButton from "./lib/components/CommandButton.svelte";
   import CommandNotice from "./lib/components/CommandNotice.svelte";
   import DecisionBoard from "./lib/components/DecisionBoard.svelte";
-  import DetailSplit from "./lib/components/DetailSplit.svelte";
   import FlowCommitDetail from "./lib/components/FlowCommitDetail.svelte";
   import FlowDecisions from "./lib/components/FlowDecisions.svelte";
+  import FlowDiff from "./lib/components/FlowDiff.svelte";
   import FlowGoal from "./FlowGoal.svelte";
   import FlowOverview from "./FlowOverview.svelte";
   import FlowPullRequest from "./lib/components/FlowPullRequest.svelte";
@@ -29,8 +27,6 @@
 
   let { tab, openTab, closeTab }: Props = $props();
 
-  /** The diff layout a file tab opens in and keeps while it stays open. */
-  let diffLayout = $state<"unified" | "split">("unified");
   /** The file each decision shows in its diff pane; the first file when unset. */
   let selectedFiles = $state<Record<string, string>>({});
 
@@ -45,39 +41,6 @@
     const selected = selectedFiles[activeDecision.id];
     return files.find((file) => file.path === selected) ?? files[0] ?? null;
   });
-  const diffMode = $derived(
-    diffLayout === "unified" ? DiffModeEnum.Unified : DiffModeEnum.SplitGitHub,
-  );
-
-  interface FlowDiffSource {
-    data: {
-      oldFile: { fileName: string };
-      newFile: { fileName: string };
-      hunks: string[];
-    };
-    /** The first hunk's header, which the renderer does not draw on its own. */
-    firstHunk: string | null;
-  }
-
-  // One parsed diff source per snapshot file object. A frame that rewrites the
-  // file hands over a new object, so a cached instance never shows stale hunks.
-  const diffSource = new WeakMap<FlowFile, FlowDiffSource>();
-
-  function diffSourceFor(file: FlowFile): FlowDiffSource {
-    let source = diffSource.get(file);
-    if (source === undefined) {
-      source = {
-        data: {
-          oldFile: { fileName: file.path },
-          newFile: { fileName: file.path },
-          hunks: [file.diff],
-        },
-        firstHunk: file.diff.split("\n").find((line) => line.startsWith("@@")) ?? null,
-      };
-      diffSource.set(file, source);
-    }
-    return source;
-  }
 
   function openDecision(entry: FlowDecision): void {
     openTab({ id: `decision:${entry.id}`, kind: "decision", resourceId: entry.id, title: entry.concept });
@@ -113,59 +76,6 @@
     conversationSendPending.settle();
   });
 </script>
-
-{#snippet diffStack(files: FlowFile[])}
-  <div class="flow-diff" data-testid="flow-diff" data-layout={diffLayout}>
-    {#each files as file (file.path)}
-      <div class="flow-diff-file" data-testid="flow-diff-file" data-path={file.path}>
-        <div class="flow-diff-file__header" data-testid="flow-diff-header">
-          <code class="flow-diff-file__path">{file.path}</code>
-          <span class="badge" data-tone={file.status === "deleted" ? "error" : "accent"}>
-            {file.status}
-          </span>
-          <span class="mono muted">+{file.insertions}/-{file.deletions}</span>
-          {#if !file.omitted}
-            <Button
-              variant="outline"
-              size="sm"
-              class="flow-diff-file__layout"
-              label={diffLayout === "unified" ? "Side by side" : "Unified"}
-              aria-pressed={diffLayout === "split"}
-              data-testid="flow-diff-layout"
-              onclick={() => (diffLayout = diffLayout === "unified" ? "split" : "unified")}
-            >
-              {diffLayout === "unified" ? "Side by side" : "Unified"}
-            </Button>
-          {/if}
-        </div>
-        {#if file.omitted}
-          <p class="muted flow-diff-file__omitted" data-testid="flow-diff-omitted">
-            {file.omitted === "large"
-              ? "Content omitted: the file is larger than the review limit."
-              : file.omitted === "binary"
-                ? "Content omitted: the file is binary."
-                : "Content omitted: the link target could not be read."}
-          </p>
-        {:else}
-          {@const source = diffSourceFor(file)}
-          {#if source.firstHunk !== null}
-            <div class="flow-diff-hunk" data-testid="flow-diff-hunk">{source.firstHunk}</div>
-          {/if}
-          <DiffView
-            data={source.data}
-            diffViewMode={diffMode}
-            diffViewTheme={layout.theme}
-            diffViewHighlight
-            diffViewWrap={false}
-            diffViewFontSize={12}
-          />
-        {/if}
-      </div>
-    {:else}
-      <p class="empty">No diff is available for this selection.</p>
-    {/each}
-  </div>
-{/snippet}
 
 {#snippet conversationPanel(convo: FlowConversation)}
   <section class="panel" data-testid="flow-conversation">
@@ -442,7 +352,7 @@
             {#if selectedDetailFile === null}
               <p class="empty">No diff is available for this decision.</p>
             {:else}
-              {@render diffStack([selectedDetailFile])}
+              <FlowDiff files={[selectedDetailFile]} />
             {/if}
           </div>
         </section>
@@ -465,7 +375,7 @@
           </Button>
         </div>
         <div class="panel__body panel__body--flush">
-          {@render diffStack([focusedFile])}
+          <FlowDiff files={[focusedFile]} />
         </div>
       </section>
     {/if}
