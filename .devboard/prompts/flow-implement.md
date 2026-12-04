@@ -19,11 +19,20 @@ report the blocker and end the turn.
 - Read `<session-dir>/goal.md` at the start. It is the whole target; every unit of work must
   serve an observable outcome or criterion it states. Read `<session-dir>/decision-board.md` before
   acting: the developer's decisions are binding and override your preferences.
-- Never merge, rebase, cherry-pick, reset, amend, or force anything. Never push. Never create or
-  update an issue, epic, pull request, or merge request, and never query a tracker. The server
-  owns branch pushes, the draft pull request, and the merge.
-- Never switch branches or touch another worktree, the host checkout, or the harness. Never
-  commit, stage, or discard work outside the current worktree.
+- Never merge, rebase, cherry-pick, reset, amend, or force anything. Never push `main`, never
+  rewrite a published branch, never delete another session's refs, and never merge a pull
+  request. On a GitHub origin you push only this session's own stack branches; on every other
+  forge you never push and the server owns the one pull request and the merge.
+- A human reviews every pull request. Each one encapsulates one concept and stays small enough to
+  review in one sitting; never collect the whole goal into one large request.
+- On a GitHub origin, create concept-sized draft pull requests with `gh stack` and record each
+  through `flow_pr_record`. This is required: a GitHub origin without the `gh-stack` extension is
+  a blocker naming `gh stack`, never a silent single pull request. On a GitLab or Gitea origin,
+  create no pull request or merge request; the server creates and owns the session's one request.
+- Never create or update an issue, epic, or tracker entry, and never query a tracker.
+- Never switch branches except to create this session's own stack branches, and never touch
+  another worktree, the host checkout, or the harness. Never commit, stage, or discard work
+  outside the current worktree.
 - Never edit `goal.md`, `decision-board.md`, `decisions.json`, `changes.json`, `accepted.json`, or
   `session.json`. Record steering acknowledgements, checkpoints, and verification only through
   the Devboard MCP flow tools named below.
@@ -42,6 +51,21 @@ report the blocker and end the turn.
    exist and apply; never install, upgrade, or fetch dependencies to make a check runnable.
 5. Commit the unit, then record it through the tools (below). Continue until the goal's
    observable outcomes are met or you cannot continue.
+
+## Stacked pull requests
+
+Read `git remote get-url origin` first.
+
+- On a GitHub origin, group the work into reviewable concepts and publish each concept as its own
+  draft pull request stacked on the one below it, using the `gh-stack` extension (`gh stack`). Do
+  not open a plain `gh pr create` request for the whole session. After each request is created,
+  call `flow_pr_record` with `sessionDir`, its `number`, `url`, and `title`, `forge` set to
+  `github`, `state` set to `draft`, and the `head` branch and `base`. The tool returns the
+  recorded identity; the session then holds that stack and the server creates no second request.
+- When `gh stack` is unavailable, print one `DEVBOARD-BLOCKED:` line naming `gh stack` and end the
+  turn. Never fall back to one large pull request.
+- On a GitLab or Gitea origin, create no request at all; the server pushes the session branch and
+  owns the single merge request.
 
 ## Developer directions
 

@@ -170,11 +170,73 @@ pub struct FlowBlocker {
 
 /// The session's pull request as the forge last reported it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct FlowPr {
     pub forge: String,
     pub number: u64,
     pub url: String,
     pub state: String,
+    #[serde(default)]
+    pub title: String,
+    /// `mergeable`, `conflicting`, or `unknown`.
+    #[serde(default)]
+    pub mergeable: String,
+    /// `passed`, `failed`, `pending`, `none`, or `unknown`.
+    #[serde(default)]
+    pub checks: String,
+    #[serde(default)]
+    pub failing_checks: Vec<String>,
+    #[serde(default)]
+    pub pending_checks: Vec<String>,
+}
+
+impl Default for FlowPr {
+    fn default() -> Self {
+        Self {
+            forge: String::new(),
+            number: 0,
+            url: String::new(),
+            state: "unknown".to_string(),
+            title: String::new(),
+            mergeable: "unknown".to_string(),
+            checks: "unknown".to_string(),
+            failing_checks: Vec::new(),
+            pending_checks: Vec::new(),
+        }
+    }
+}
+
+impl FlowPr {
+    fn from_forge(forge: &str, state: crate::flow_forge::ForgePrState) -> Self {
+        let state_name = if state.state == "merged" {
+            "merged"
+        } else if state.state == "closed" {
+            "closed"
+        } else if state.draft {
+            "draft"
+        } else {
+            "live"
+        };
+        Self {
+            forge: forge.to_string(),
+            number: state.number,
+            url: state.url,
+            state: state_name.to_string(),
+            title: state.title,
+            mergeable: if state.mergeable.is_empty() {
+                "unknown".to_string()
+            } else {
+                state.mergeable
+            },
+            checks: if state.checks.is_empty() {
+                "unknown".to_string()
+            } else {
+                state.checks
+            },
+            failing_checks: state.failing_checks,
+            pending_checks: state.pending_checks,
+        }
+    }
 }
 
 /// One question a peer is waiting on.
@@ -219,7 +281,15 @@ struct Session {
     checkpoints: Vec<FlowCheckpoint>,
     verification: Option<FlowVerification>,
     blockers: Vec<FlowBlocker>,
+    /// Every pull request this session holds, ordered bottom to top.
+    #[serde(default)]
+    prs: Vec<FlowPr>,
+    /// The newest request, kept for an older reader's single-request field.
     pr: Option<FlowPr>,
+    /// True once the implementation recorded its own stack; the server then
+    /// creates and pushes no pull request of its own.
+    #[serde(default)]
+    agent_pull_requests: bool,
     pr_error: Option<String>,
     leftover: Option<String>,
     /// True from the merge's terminal write until a cleanup attempt finishes
@@ -694,6 +764,10 @@ struct Inner {
     pr_busy: bool,
     /// The newest checkpoint tip a busy PR sync must pick up when it finishes.
     pr_pending_tip: Option<String>,
+    /// True while a forge readiness read is in flight.
+    readiness_busy: bool,
+    /// The loadable skill names the Overview's skills drop-down lists.
+    skills: Vec<String>,
     /// Full commits whose CI run lookup is in flight.
     ci_resolving: HashSet<String>,
     /// Last CI lookup and its count for each full commit.
@@ -871,6 +945,7 @@ pub fn install_checkout_blocker(
 pub fn replay(app: &Arc<App>, conn: &Conn) {
     if let Some(mode) = controller(app) {
         mode.replay_to(Some(conn));
+        mode.schedule_readiness();
     }
 }
 
@@ -904,6 +979,8 @@ pub fn restoring_frame(app: &Arc<App>) -> Option<Value> {
         "verification": null,
         "blockers": [],
         "pr": null,
+        "prs": [],
+        "skills": [],
         "prError": null,
         "leftover": null,
         "question": null,
@@ -931,6 +1008,18 @@ pub fn has_unmerged_session(app: &Arc<App>) -> bool {
     })
 }
 
+/// The pull-request number a command names, when it names one.
+fn pr_number(value: &Option<Value>) -> Option<u64> {
+    value.as_ref().and_then(|value| {
+        value.as_u64().or_else(|| {
+            value
+                .as_f64()
+                .filter(|number| number.is_finite() && number.fract() == 0.0 && *number > 0.0)
+                .map(|number| number as u64)
+        })
+    })
+}
+
 /// Every command this mode owns.
 pub fn handles(command: &Command) -> bool {
     matches!(
@@ -941,9 +1030,9 @@ pub fn handles(command: &Command) -> bool {
             | Command::RetryFlowGoal
             | Command::StartFlowImplementation
             | Command::StopFlowImplementation
-            | Command::RetryFlowPr
-            | Command::MarkFlowPrReady
-            | Command::MergeFlowPr
+            | Command::RetryFlowPr { .. }
+            | Command::MarkFlowPrReady { .. }
+            | Command::MergeFlowPr { .. }
             | Command::SendFlowSteering { .. }
             | Command::AcceptFlowDecision { .. }
             | Command::RefuseFlowDecision { .. }
@@ -975,9 +1064,9 @@ pub async fn handle(app: &Arc<App>, _conn: &Conn, command: &Command) -> bool {
         Command::RetryFlowGoal => mode.retry_goal_resume(),
         Command::StartFlowImplementation => mode.start_implementation().await,
         Command::StopFlowImplementation => mode.stop_implementation(),
-        Command::RetryFlowPr => mode.retry_pr().await,
-        Command::MarkFlowPrReady => mode.mark_pr_ready().await,
-        Command::MergeFlowPr => mode.merge_pr().await,
+        Command::RetryFlowPr { number } => mode.retry_pr(number.clone()).await,
+        Command::MarkFlowPrReady { number } => mode.mark_pr_ready(pr_number(number)).await,
+        Command::MergeFlowPr { number } => mode.merge_pr(pr_number(number)).await,
         Command::SendFlowSteering { text } => {
             mode.send_steering(text.clone().unwrap_or(Value::Null), "developer");
         }
@@ -1033,6 +1122,8 @@ impl FlowMode {
                 quiet: false,
                 pr_busy: false,
                 pr_pending_tip: None,
+                readiness_busy: false,
+                skills: Vec::new(),
                 ci_resolving: HashSet::new(),
                 ci_attempts: HashMap::new(),
                 restart_notice: None,
@@ -1292,6 +1383,9 @@ impl FlowMode {
             .and_then(|session| session.pr.as_ref())
             .map(|pr| serde_json::to_value(pr).unwrap_or(Value::Null))
             .unwrap_or(Value::Null);
+        let prs = session
+            .map(|session| serde_json::to_value(&session.prs).unwrap_or_default())
+            .unwrap_or_else(|| Value::Array(empty.clone()));
         let question = session
             .and_then(|session| session.question.as_ref())
             .map(|question| serde_json::to_value(question).unwrap_or(Value::Null))
@@ -1335,6 +1429,8 @@ impl FlowMode {
             "verification": verification,
             "blockers": blockers,
             "pr": pr,
+            "prs": prs,
+            "skills": inner.skills,
             "prError": session.and_then(|session| session.pr_error.clone()),
             "leftover": session.and_then(|session| session.leftover.clone()),
             "question": question,
@@ -1373,6 +1469,9 @@ impl FlowMode {
             None => self.broadcast(event),
         };
 
+        // The drop-down's list is determined at read time, so a directory
+        // added or removed since the last view appears on this reload.
+        self.refresh_skills();
         let snapshot = self.snapshot();
         let frame = match snapshot {
             Value::Object(object) => object,
@@ -1427,6 +1526,7 @@ impl FlowMode {
             deliver(json!({"type": "flowCheckpoints", "checkpoints": session.checkpoints}));
             deliver(json!({"type": "flowVerification", "verification": session.verification}));
             deliver(json!({"type": "flowBlockers", "blockers": session.blockers}));
+            deliver(json!({"type": "flowPrs", "prs": session.prs}));
             deliver(json!({"type": "flowPr", "pr": session.pr}));
         }
 
@@ -1519,6 +1619,7 @@ impl FlowMode {
         self.broadcast(json!({"type": "flowCheckpoints", "checkpoints": session.checkpoints}));
         self.broadcast(json!({"type": "flowVerification", "verification": session.verification}));
         self.broadcast(json!({"type": "flowBlockers", "blockers": session.blockers}));
+        self.broadcast(json!({"type": "flowPrs", "prs": session.prs}));
         self.broadcast(json!({"type": "flowPr", "pr": session.pr}));
     }
 
@@ -2138,7 +2239,9 @@ impl FlowMode {
             checkpoints: Vec::new(),
             verification: None,
             blockers: Vec::new(),
+            prs: Vec::new(),
             pr: None,
+            agent_pull_requests: false,
             pr_error: None,
             leftover: None,
             cleanup_pending: false,
@@ -2156,6 +2259,9 @@ impl FlowMode {
             inner.ci_resolving.clear();
             inner.ci_attempts.clear();
         }
+        // The drop-down's list is determined when the session opens, so a
+        // skill directory added or removed since then shows on the next view.
+        self.refresh_skills();
         self.persist();
         self.persist_artifacts();
     }
@@ -2690,6 +2796,7 @@ impl FlowMode {
     }
 
     async fn start_implementation(self: &Arc<Self>) {
+        self.refresh_skills();
         if self.refuse_checkout_blocked("start") {
             return;
         }
@@ -3235,6 +3342,9 @@ impl FlowMode {
             return;
         }
 
+        if self.sync_recorded_pull_requests(&session) {
+            self.schedule_readiness();
+        }
         self.sync_checkpoints(&session).await;
         let Some(files) = self.compute_diff(&session).await else {
             return;
@@ -4163,6 +4273,12 @@ impl FlowMode {
     }
 
     async fn sync_pull_request_once(&self, session_id: &str, session: &Session, tip: &str) {
+        // A GitHub stack belongs to the implementation agent: it creates and
+        // pushes its own branches and records the requests, so the server
+        // never publishes a second request beside them.
+        if self.target().await.is_some_and(|target| target.stacking) {
+            return;
+        }
         let worktree = Path::new(&session.worktree);
         let pushed = self
             .git(worktree, &["push", "origin", &session.branch])
@@ -4206,6 +4322,10 @@ impl FlowMode {
                         number: created.number,
                         url: created.url,
                         state: "draft".to_string(),
+                        title: created.title,
+                        mergeable: "unknown".to_string(),
+                        checks: "unknown".to_string(),
+                        ..Default::default()
                     };
                     // The draft is published only after the push state names
                     // this tip, so no client ever sees a draft whose commit
@@ -4224,7 +4344,7 @@ impl FlowMode {
             self.apply_pr_failure(session_id, tip, &message, &message);
             return;
         }
-        let pr = {
+        {
             let mut inner = self.lock();
             let Some(current) = inner
                 .session
@@ -4237,11 +4357,11 @@ impl FlowMode {
             current.pr_failed_tip = None;
             current.pushed_tip = Some(tip.to_string());
             current.updated_at = now_iso();
-            current.pr.clone()
-        };
+        }
         self.persist();
-        self.broadcast(json!({"type": "flowPr", "pr": pr}));
+        self.broadcast_prs();
         self.publish();
+        self.schedule_readiness();
     }
 
     fn apply_pr_failure(&self, session_id: &str, tip: &str, error: &str, message: &str) {
@@ -4270,8 +4390,219 @@ impl FlowMode {
             .as_mut()
             .filter(|current| current.id == session_id)
         {
-            current.pr = Some(pr);
+            FlowMode::upsert_pr(current, pr);
         }
+    }
+
+    /// Sends the session's whole pull-request list and its older single field.
+    fn broadcast_prs(&self) {
+        let session = self.lock().session.clone();
+        let Some(session) = session else {
+            return;
+        };
+        self.broadcast(json!({"type": "flowPrs", "prs": session.prs}));
+        self.broadcast(json!({"type": "flowPr", "pr": session.pr}));
+    }
+
+    /// Adds one request or replaces the row with its number, then refreshes
+    /// the older single-request field every existing reader still reads.
+    fn upsert_pr(session: &mut Session, pr: FlowPr) {
+        match session
+            .prs
+            .iter_mut()
+            .find(|entry| entry.number == pr.number)
+        {
+            Some(entry) => *entry = pr,
+            None => session.prs.push(pr),
+        }
+        session.pr = session.prs.last().cloned();
+    }
+
+    /// Refreshes the cached loadable skill names from the repository's OMP
+    /// roots, through the installed-skills scan and exclusions.
+    fn refresh_skills(&self) {
+        let names = crate::installed_skills::discoverable_skill_names(&self.repo_dir());
+        self.lock().skills = names;
+    }
+
+    /// Reads the pull requests the implementation recorded for its own stack.
+    /// The list is authoritative: once it holds one, the session is at the
+    /// readiness stage and the server creates no request of its own.
+    fn sync_recorded_pull_requests(&self, session: &Session) -> bool {
+        let Some(root) = self.live_flow_root() else {
+            return false;
+        };
+        let records = read_json_lines(&root.join(&session.id).join("pull-requests.jsonl"));
+        if records.is_empty() {
+            return false;
+        }
+        let mut inner = self.lock();
+        let Some(current) = inner
+            .session
+            .as_mut()
+            .filter(|current| current.id == session.id)
+        else {
+            return false;
+        };
+        let mut changed = false;
+        for record in records {
+            let Some(number) = record.get("number").and_then(Value::as_u64) else {
+                continue;
+            };
+            if current.prs.iter().any(|pr| pr.number == number) {
+                continue;
+            }
+            let state = record
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("draft");
+            let state = match state {
+                "merged" => "merged",
+                "closed" => "closed",
+                "live" => "live",
+                _ => "draft",
+            };
+            current.prs.push(FlowPr {
+                forge: record
+                    .get("forge")
+                    .and_then(Value::as_str)
+                    .unwrap_or("github")
+                    .to_string(),
+                number,
+                url: record
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                state: state.to_string(),
+                title: record
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                mergeable: "unknown".to_string(),
+                checks: "unknown".to_string(),
+                failing_checks: Vec::new(),
+                pending_checks: Vec::new(),
+            });
+            changed = true;
+        }
+        if !changed {
+            return false;
+        }
+        current.agent_pull_requests = true;
+        current.pr = current.prs.last().cloned();
+        current.updated_at = now_iso();
+        drop(inner);
+        self.persist();
+        self.broadcast_prs();
+        self.publish();
+        true
+    }
+
+    /// Re-reads every recorded request's title, state, mergeability, and
+    /// checks from the forge. An unreadable forge renders unknown, never green.
+    fn schedule_readiness(&self) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        if let Some(mode) = controller(&app) {
+            mode.start_readiness();
+        }
+    }
+
+    fn start_readiness(self: &Arc<Self>) {
+        {
+            let mut inner = self.lock();
+            if inner.readiness_busy || inner.disposed {
+                return;
+            }
+            let has_prs = inner
+                .session
+                .as_ref()
+                .is_some_and(|session| !session.prs.is_empty());
+            if !has_prs {
+                return;
+            }
+            inner.readiness_busy = true;
+        }
+        let mode = Arc::clone(self);
+        tokio::spawn(async move {
+            mode.refresh_readiness().await;
+        });
+    }
+
+    async fn refresh_readiness(self: &Arc<Self>) {
+        let session = self.lock().session.clone();
+        let Some(session) = session.filter(|session| !session.prs.is_empty()) else {
+            self.lock().readiness_busy = false;
+            return;
+        };
+        let target = self.target().await;
+        let forge = Arc::clone(&self.lock().forge);
+        let repo = self.repo_dir();
+        let mut updates: Vec<FlowPr> = Vec::new();
+        for pr in &session.prs {
+            let Some(target) = &target else {
+                let mut unknown = pr.clone();
+                unknown.mergeable = "unknown".to_string();
+                unknown.checks = "unknown".to_string();
+                updates.push(unknown);
+                continue;
+            };
+            match forge.view(&repo, target, pr.number).await {
+                Ok(state) => {
+                    let mut next = FlowPr::from_forge(&pr.forge, state);
+                    if next.title.is_empty() {
+                        next.title = pr.title.clone();
+                    }
+                    if next.url.is_empty() {
+                        next.url = pr.url.clone();
+                    }
+                    updates.push(next);
+                }
+                Err(_) => {
+                    let mut unknown = pr.clone();
+                    unknown.mergeable = "unknown".to_string();
+                    unknown.checks = "unknown".to_string();
+                    unknown.failing_checks = Vec::new();
+                    unknown.pending_checks = Vec::new();
+                    updates.push(unknown);
+                }
+            }
+        }
+        {
+            let mut inner = self.lock();
+            inner.readiness_busy = false;
+            let Some(current) = inner
+                .session
+                .as_mut()
+                .filter(|current| current.id == session.id)
+            else {
+                return;
+            };
+            let mut changed = false;
+            for update in updates {
+                if let Some(row) = current
+                    .prs
+                    .iter_mut()
+                    .find(|row| row.number == update.number)
+                {
+                    if *row != update {
+                        *row = update;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                return;
+            }
+            current.pr = current.prs.last().cloned();
+            current.updated_at = now_iso();
+        }
+        self.persist();
+        self.broadcast_prs();
+        self.publish();
     }
 
     fn session_by_id(&self, session_id: &str) -> Option<Session> {
@@ -4300,7 +4631,8 @@ impl FlowMode {
         target
     }
 
-    async fn retry_pr(&self) {
+    async fn retry_pr(&self, number: Option<Value>) {
+        let _ = number;
         let session = self.lock().session.clone();
         let Some(session) = session else {
             self.error("No Flow session exists.");
@@ -4361,13 +4693,17 @@ impl FlowMode {
         true
     }
 
-    async fn mark_pr_ready(&self) {
+    async fn mark_pr_ready(&self, number: Option<u64>) {
         let session = self.lock().session.clone();
         let Some(session) = session else {
             self.error("No Flow pull request exists.");
             return;
         };
-        let Some(pr) = session.pr.clone() else {
+        let pr = match number {
+            Some(number) => session.prs.iter().find(|pr| pr.number == number).cloned(),
+            None => session.pr.clone(),
+        };
+        let Some(pr) = pr else {
             self.error("No Flow pull request exists.");
             return;
         };
@@ -4383,9 +4719,10 @@ impl FlowMode {
             self.error("Commit or discard the Flow worktree changes before marking the pull request ready.");
             return;
         }
-        if self
-            .refuse_unpushed_tip("marking the pull request ready", &session)
-            .await
+        if !session.agent_pull_requests
+            && self
+                .refuse_unpushed_tip("marking the pull request ready", &session)
+                .await
         {
             return;
         }
@@ -4409,18 +4746,7 @@ impl FlowMode {
                 return;
             }
         };
-        let next = FlowPr {
-            forge: pr.forge.clone(),
-            number: pr.number,
-            url: state.url,
-            state: if state.state == "merged" {
-                "merged".to_string()
-            } else if state.draft {
-                "draft".to_string()
-            } else {
-                "live".to_string()
-            },
-        };
+        let next = FlowPr::from_forge(&pr.forge, state);
         {
             let mut inner = self.lock();
             let Some(current) = inner
@@ -4430,21 +4756,25 @@ impl FlowMode {
             else {
                 return;
             };
-            current.pr = Some(next.clone());
+            FlowMode::upsert_pr(current, next);
             current.updated_at = now_iso();
         }
         self.persist();
-        self.broadcast(json!({"type": "flowPr", "pr": next}));
+        self.broadcast_prs();
         self.publish();
     }
 
-    async fn merge_pr(&self) {
+    async fn merge_pr(&self, number: Option<u64>) {
         let session = self.lock().session.clone();
         let Some(session) = session else {
             self.error("No Flow pull request exists.");
             return;
         };
-        let Some(pr) = session.pr.clone() else {
+        let pr = match number {
+            Some(number) => session.prs.iter().find(|pr| pr.number == number).cloned(),
+            None => session.pr.clone(),
+        };
+        let Some(pr) = pr else {
             self.error("No Flow pull request exists.");
             return;
         };
@@ -4463,9 +4793,10 @@ impl FlowMode {
             self.error("Commit or discard the Flow worktree changes before merging.");
             return;
         }
-        if self
-            .refuse_unpushed_tip("merging the pull request", &session)
-            .await
+        if !session.agent_pull_requests
+            && self
+                .refuse_unpushed_tip("merging the pull request", &session)
+                .await
         {
             return;
         }
@@ -4508,6 +4839,17 @@ impl FlowMode {
         }
 
         let merged = self.session_by_id(&session.id).unwrap_or(session);
+        let Some(merged) = self
+            .lock()
+            .session
+            .clone()
+            .filter(|current| current.id == merged.id && current.status == "merged")
+        else {
+            // The stack still carries an unmerged request: the session keeps
+            // working and its remaining rows stay mergeable.
+            self.schedule_readiness();
+            return;
+        };
         let leftover = self.cleanup_after_merge(&merged).await;
         {
             let mut inner = self.lock();
@@ -4532,9 +4874,11 @@ impl FlowMode {
         self.publish();
     }
 
-    /// Records a merge the forge has confirmed and arms the cleanup.
+    /// Records a merge the forge has confirmed. The session settles as merged
+    /// only when every request in its stack is merged; a row merged earlier in
+    /// a live stack leaves the session stopped and arm nothing.
     fn adopt_merge(&self, session_id: &str, pr: &FlowPr, url: &str) {
-        {
+        let all_merged = {
             let mut inner = self.lock();
             let Some(current) = inner
                 .session
@@ -4543,24 +4887,31 @@ impl FlowMode {
             else {
                 return;
             };
-            current.pr = Some(FlowPr {
-                forge: pr.forge.clone(),
-                number: pr.number,
-                url: url.to_string(),
-                state: "merged".to_string(),
-            });
-            current.status = "merged".to_string();
-            current.leftover = None;
-            current.cleanup_pending = true;
+            let mut merged = pr.clone();
+            merged.url = url.to_string();
+            merged.state = "merged".to_string();
+            merged.checks = "passed".to_string();
+            merged.failing_checks = Vec::new();
+            merged.pending_checks = Vec::new();
+            FlowMode::upsert_pr(current, merged);
+            let all_merged = current.prs.iter().all(|pr| pr.state == "merged");
+            if all_merged {
+                current.status = "merged".to_string();
+                current.leftover = None;
+                current.cleanup_pending = true;
+            }
             current.updated_at = now_iso();
-        }
+            all_merged
+        };
         self.persist();
-        let merged = self.session_by_id(session_id);
-        if let Some(session) = &merged {
-            self.broadcast(json!({"type": "flowPr", "pr": session.pr}));
+        self.broadcast_prs();
+        if all_merged {
+            self.register_history();
+            self.stop_watchdog();
+        } else {
+            self.publish();
+            self.schedule_readiness();
         }
-        self.register_history();
-        self.stop_watchdog();
     }
 
     /// Removes the merged work, reporting what it could not clean up.
@@ -6125,7 +6476,7 @@ fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> 
             blockers.push(blocker);
         }
     }
-    Some(Session {
+    let mut session = Session {
         id: id.to_string(),
         base_revision: stored
             .get("baseRevision")
@@ -6155,10 +6506,27 @@ fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> 
             .filter(|value| value.is_object())
             .and_then(|value| serde_json::from_value(value.clone()).ok()),
         blockers,
+        prs: {
+            let mut parsed: Vec<FlowPr> = typed("prs")
+                .into_iter()
+                .filter_map(|value| serde_json::from_value(value).ok())
+                .collect();
+            if parsed.is_empty() {
+                if let Some(pr) = stored
+                    .get("pr")
+                    .filter(|value| value.is_object())
+                    .and_then(|value| serde_json::from_value::<FlowPr>(value.clone()).ok())
+                {
+                    parsed.push(pr);
+                }
+            }
+            parsed
+        },
         pr: stored
             .get("pr")
             .filter(|value| value.is_object())
             .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        agent_pull_requests: stored.get("agentPullRequests") == Some(&Value::Bool(true)),
         pr_error: stored
             .get("prError")
             .and_then(Value::as_str)
@@ -6191,7 +6559,11 @@ fn parse_session(stored: &Value, id: &str, started_at: &str) -> Option<Session> 
             .and_then(Value::as_str)
             .unwrap_or(started_at)
             .to_string(),
-    })
+    };
+    if !session.prs.is_empty() {
+        session.pr = session.prs.last().cloned();
+    }
+    Some(session)
 }
 
 #[cfg(test)]

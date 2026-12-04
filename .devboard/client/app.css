@@ -1775,6 +1775,55 @@ kbd {
   line-height: 1.4;
 }
 
+/* Flow Overview hosts one stage at a time in the same column the stream
+   used. The skills drop-down stays compact above the stream. */
+.flow-overview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.flow-skills {
+  flex: 0 0 auto;
+}
+
+.flow-skills__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.flow-skills__name {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.flow-readiness {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.flow-readiness-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.flow-readiness-row__header,
+.flow-readiness-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 /* Flow implementation: one column. The stream owns the top third of the
    viewport and the tracker below it scrolls as one page. */
 .flow-implementation {

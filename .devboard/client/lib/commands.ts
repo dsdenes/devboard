@@ -16,7 +16,7 @@ import type { GoalDraftsStore } from "./goal-drafts.svelte";
 import {
   FLOW_DECISION_BOARD_TAB,
   FLOW_GOAL_TAB,
-  FLOW_IMPLEMENTATION_TAB,
+  FLOW_OVERVIEW_TAB,
   FLOW_PULL_REQUEST_TAB,
   type LayoutStore,
   type WorkspaceTab,
@@ -244,7 +244,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
         },
       ],
     ),
-    ["flow", FLOW_IMPLEMENTATION_TAB],
+    ["flow", FLOW_OVERVIEW_TAB],
     ["flow", FLOW_DECISION_BOARD_TAB],
     ["flow", FLOW_PULL_REQUEST_TAB],
     ["flow", FLOW_GOAL_TAB],
@@ -594,16 +594,16 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
   });
   add({
     id: "flow.start",
-    title: "Start Flow implementation",
+    title: "Start the Flow run",
     group: "Flow",
     disabled: () => disabledWhen(flow.startDisabled, "A flow goal and an idle session are required."),
     run: () => flow.startImplementation(),
   });
   add({
     id: "flow.stop",
-    title: "Stop Flow implementation",
+    title: "Stop the Flow run",
     group: "Flow",
-    disabled: () => disabledWhen(flow.stopDisabled, "Implementation is not running."),
+    disabled: () => disabledWhen(flow.stopDisabled, "The Flow run is not running."),
     run: () => flow.stopImplementation(),
   });
   add({
@@ -611,7 +611,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     title: "Focus Flow steering",
     group: "Flow",
     run: () => {
-      ctx.openTab("flow", { ...FLOW_IMPLEMENTATION_TAB });
+      ctx.openTab("flow", { ...FLOW_OVERVIEW_TAB });
       return ctx.focusLater("flow", "#flow-steering-text");
     },
   });
@@ -677,7 +677,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     id: "flow.diff.close",
     title: "Close the diff detail",
     group: "Flow",
-    run: () => layout.activateTab("flow", FLOW_IMPLEMENTATION_TAB.id),
+    run: () => layout.activateTab("flow", FLOW_OVERVIEW_TAB.id),
   });
   for (const decision of flow.decisions) {
     add({
@@ -761,7 +761,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
       id: `flow.blocker.open.${blocker.id}`,
       title: `Open blocker ${blocker.text}`,
       group: "Flow blockers",
-      run: () => ctx.openTab("flow", { ...FLOW_IMPLEMENTATION_TAB }),
+      run: () => ctx.openTab("flow", { ...FLOW_OVERVIEW_TAB }),
     });
   }
   for (const blocker of flow.blockers.filter((entry) => !entry.dismissed)) {
@@ -799,7 +799,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
                   resourceId: conversation.decisionId,
                   title: flow.decision(conversation.decisionId)?.concept ?? "Decision",
                 }
-              : { ...FLOW_IMPLEMENTATION_TAB };
+              : { ...FLOW_OVERVIEW_TAB };
         ctx.openTab("flow", tab);
         return ctx.focusLater("flow", `#flow-answer-${target}`);
       },

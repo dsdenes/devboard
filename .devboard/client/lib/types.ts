@@ -371,10 +371,17 @@ export interface FlowBlocker {
 }
 
 export interface FlowPr {
-  forge: "github" | "gitlab";
+  forge: string;
   number: number;
   url: string;
   state: "none" | "draft" | "live" | "merged" | "closed" | "error";
+  title?: string;
+  /** `mergeable`, `conflicting`, or `unknown`. */
+  mergeable?: "mergeable" | "conflicting" | "unknown";
+  /** `passed`, `failed`, `pending`, `none`, or `unknown`. */
+  checks?: "passed" | "failed" | "pending" | "none" | "unknown";
+  failingChecks?: string[];
+  pendingChecks?: string[];
 }
 
 export interface FlowConversationMessage {
@@ -417,6 +424,10 @@ export interface FlowSnapshot {
   verification: FlowVerification | null;
   blockers: FlowBlocker[];
   pr: FlowPr | null;
+  /** Every recorded request, ordered bottom to top. */
+  prs?: FlowPr[];
+  /** The loadable skill names the skills drop-down lists. */
+  skills?: string[];
   prError: string | null;
   leftover: string | null;
   question: RunQuestion | null;

@@ -1443,11 +1443,18 @@ any other JSON type with a 400.
 The workspace representation carries `flowSnapshot`, `flowGoalStarted`, `flowGoalStopped`,
 `flowImplementationStarted`, `flowStopped`, `flowActivity`, `flowQuestion`, `flowFiles`,
 `flowDecisions`, `flowSteering`, `flowDecisions`, `flowCheckpoints`, `flowVerification`,
-`flowBlockers`, `flowPr`, `flowNotice`, `flowError`, `flowConversationStarted`,
+`flowBlockers`, `flowPr`, `flowPrs`, `flowNotice`, `flowError`, `flowConversationStarted`,
 `flowConversationActivity`, `flowConversationQuestion`, `flowConversationMessage`, and
 `flowConversationStopped`. A page load with a Flow session receives one `flowSnapshot` holding the
 whole state, so a reload never loses a decision, checkpoint, verification result, blocker, steering
-note, decision board, or pull-request state. While a stored session is still being restored, the
+note, decision board, or pull-request state. The snapshot also carries `prs`, the ordered
+pull-request list bottom to top, and `skills`, the loadable skill names the Overview's skills
+drop-down lists from the same scan and `skills.ignoredSkills` exclusions the installed-skills page
+uses. Flow's Implementation surface is Overview: stage 1 is the goal widget, stage 2 is the run
+view with the skills drop-down above the stream, and stage 3 replaces the stream with merge
+readiness rows, CI badges, and one Merge control per request. On a GitHub origin the
+implementation agent creates stacked draft pull requests with `gh stack` and records each through
+`flow_pr_record`; the server creates one request only on every other forge. While a stored session is still being restored, the
 same read answers one `flowSnapshot` whose `status` is `restoring` instead of the empty
 representation, so a restore in progress is never reported as no Flow work; a server that holds no
 Flow session answers an empty representation and the view starts empty.
@@ -1479,8 +1486,10 @@ reports the session `stopped`. A session whose pull request has merged cannot be
 a new goal.
 
 The implementation commits each coherent unit itself, records the unit's verification through
-`flow_verification_record`, and appends one checkpoint through `flow_checkpoint_record`; it never
-pushes. Each checkpoint is one commit, and the view labels it a commit: the sidebar's Commits
+`flow_verification_record`, and appends one checkpoint through `flow_checkpoint_record`. On a
+GitHub origin it creates stacked draft pull requests with `gh stack`, records each through
+`flow_pr_record`, and pushes only those branches; on every other forge it pushes nothing and the
+server owns the one request. Each checkpoint is one commit, and the view labels it a commit: the sidebar's Commits
 group shows its short sha and the verification result the agent recorded for it. The server reads
 its commits, reconciles the recorded checkpoints, follows the diff, and runs the change analyst
 whenever the diff changes. A recorded checkpoint is authoritative for its commit: when the watcher
@@ -1509,6 +1518,7 @@ never committed and never written into the host.
 |`changes.json`|The current changed files with status, insertion and deletion counts, and diffs.|
 |`accepted.json`|The decision signatures the developer accepted.|
 |`blockers.jsonl`|One JSON line per distinct `DEVBOARD-BLOCKED:` marker text an implementation printed.|
+|`pull-requests.jsonl`|One JSON line per request the implementation recorded through `flow_pr_record`: number, url, title, forge, state, head, base. The server holds the ordered list and reads each row's readiness from the forge.|
 |`session.json`|Machine state: ids, status, worktree, branch, base, decision board, decisions, checkpoints, PR. A checkpoint also carries the forge's `commitUrl` and `checksUrl` once the branch is pushed, and `ciUrl` when the forge reports a CI run for that commit; with no reported run the checks page is the verification link.|
 |`request.json`|Analyst input: goal, decision board, changed files and diffs, previous decisions.|
 |`decisions.json`|The reconciled decision list: each decision's id, category, concept, description, files, and acceptance. The change analyst registers the raw list through `flow_decisions_register`; the server rewrites the file with the list it publishes.|

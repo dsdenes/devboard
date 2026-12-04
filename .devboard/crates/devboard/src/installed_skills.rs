@@ -425,6 +425,46 @@ fn array_spread(items: &[Value]) -> Map<String, Value> {
     object
 }
 
+/// The loadable skill names, using exactly the installed-skills scan and the
+/// project `skills.ignoredSkills` exclusions. The Flow Overview's skills
+/// drop-down reads this one list instead of keeping a second convention.
+pub fn discoverable_skill_names(repo_dir: &Path) -> Vec<String> {
+    let ignored = std::fs::read_to_string(project_settings_path(repo_dir))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .map(|document| project_ignored_skills(&document))
+        .unwrap_or_default();
+    let mut names: Vec<String> = Vec::new();
+    for root in [skills_root(repo_dir), portable_skills_root(repo_dir)] {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if names.iter().any(|known| known == &name) {
+                continue;
+            }
+            // A symlink to a directory counts, exactly as the page's own scan
+            // counts it.
+            let Ok(metadata) = std::fs::metadata(root.join(&name)) else {
+                continue;
+            };
+            if !metadata.is_dir() {
+                continue;
+            }
+            if std::fs::read_to_string(root.join(&name).join("SKILL.md")).is_err() {
+                continue;
+            }
+            if first_ignored_skill_pattern(&ignored, &name).is_some() {
+                continue;
+            }
+            names.push(name);
+        }
+    }
+    names.sort_by(|left, right| locale_compare(left, right));
+    names
+}
+
 /// The installed rows as `getInstalledSkills` reports them: every loadable
 /// skill under `.omp/skills` and `.agents/skills`. The OMP root wins a name
 /// both roots carry, so one skill never renders twice.
@@ -1022,6 +1062,39 @@ mod tests {
         let directory = repo_dir.join(".omp").join("skills").join(name);
         std::fs::create_dir_all(&directory).expect("a skill directory");
         std::fs::write(directory.join("SKILL.md"), source).expect("a SKILL.md");
+    }
+
+    /// The Flow Overview's names are the same scan and exclusions the page
+    /// uses: both roots, the OMP root winning a duplicate, and an ignored
+    /// glob removing exactly its matches.
+    #[test]
+    fn discoverable_names_use_the_skills_scan_and_ignored_globs() {
+        let repo = skills_fixture("discoverable-names");
+        write_skill_document(&repo, "alpha", b"---\nname: alpha\n---\n");
+        write_skill_document(&repo, "skip-one", b"---\nname: skip-one\n---\n");
+        let portable = repo.join(".agents").join("skills");
+        std::fs::create_dir_all(portable.join("beta")).expect("a portable skill");
+        std::fs::write(
+            portable.join("beta").join("SKILL.md"),
+            "---\nname: beta\n---\n",
+        )
+        .expect("a portable SKILL.md");
+        std::fs::create_dir_all(portable.join("alpha")).expect("a duplicate skill");
+        std::fs::write(
+            portable.join("alpha").join("SKILL.md"),
+            "---\nname: alpha\n---\n",
+        )
+        .expect("a duplicate SKILL.md");
+        std::fs::write(
+            repo.join(".omp").join(PROJECT_SETTINGS_FILE),
+            r#"{"skills":{"ignoredSkills":["skip-*"]}}"#,
+        )
+        .expect("settings");
+
+        assert_eq!(
+            discoverable_skill_names(&repo),
+            vec!["alpha".to_string(), "beta".to_string()]
+        );
     }
 
     /// A document with one invalid UTF-8 byte keeps its row: the list decodes

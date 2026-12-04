@@ -954,6 +954,8 @@ paths:
     post:
       operationId: "mergeFlowPr"
       tags: ["Flow"]
+      description: >-
+        Merges one recorded pull request named by `number`, or the session's single request when it is omitted. The session settles as merged only when every request in its stack is merged.
       requestBody:
         required: false
         content:
@@ -981,6 +983,8 @@ paths:
     post:
       operationId: "retryFlowPr"
       tags: ["Flow"]
+      description: >-
+        Retries the failed pull request, optionally scoped by `number`.
       requestBody:
         required: false
         content:
@@ -1008,6 +1012,8 @@ paths:
     patch:
       operationId: "markFlowPrReady"
       tags: ["Flow"]
+      description: >-
+        Marks one draft pull request named by `number`, or the session's single request when it is omitted, ready.
       requestBody:
         required: false
         content:

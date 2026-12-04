@@ -29,12 +29,12 @@ interface LayoutSnapshot {
 
 export const LAYOUT_KEY = "devboard.layout.v1";
 
-/** The Flow implementation page: the only Flow tab that is not a detail tab. */
-export const FLOW_IMPLEMENTATION_TAB: WorkspaceTab = {
-  id: "implementation",
-  kind: "implementation",
-  resourceId: "implementation",
-  title: "Implementation",
+/** The Flow Overview page: the only Flow tab that is not a detail tab. */
+export const FLOW_OVERVIEW_TAB: WorkspaceTab = {
+  id: "overview",
+  kind: "overview",
+  resourceId: "overview",
+  title: "Overview",
 };
 
 /** The read-only decision board and the list of decisions to judge. */
@@ -70,7 +70,7 @@ function defaultTab(mode: Mode): WorkspaceTab {
   if (mode === "devboard") {
     return { id: "tools", kind: "mcp-tools", resourceId: "tools", title: "MCP tools" };
   }
-  if (mode === "flow") return { ...FLOW_IMPLEMENTATION_TAB };
+  if (mode === "flow") return { ...FLOW_OVERVIEW_TAB };
   return {
     id: "overview",
     kind: "overview",
@@ -93,7 +93,7 @@ function defaultActive(): Record<Mode, string | null> {
   return {
     goal: "overview",
     issues: "overview",
-    flow: FLOW_IMPLEMENTATION_TAB.id,
+    flow: FLOW_OVERVIEW_TAB.id,
     discover: "overview",
     devboard: "tools",
   };
@@ -149,8 +149,16 @@ function normalizeTab(mode: Mode, tab: WorkspaceTab): WorkspaceTab {
       kind: "decision",
     };
   }
-  if (mode === "flow" && (tab.id === "overview" || tab.kind === "overview" || tab.id === "steering" || tab.kind === "steering")) {
-    return { ...FLOW_IMPLEMENTATION_TAB };
+  if (
+    mode === "flow" &&
+    (tab.id === "implementation" ||
+      tab.kind === "implementation" ||
+      tab.id === "overview" ||
+      tab.kind === "overview" ||
+      tab.id === "steering" ||
+      tab.kind === "steering")
+  ) {
+    return { ...FLOW_OVERVIEW_TAB };
   }
   if (mode === "issues" && agentRegistry.get(tab.kind) !== undefined) {
     return defaultTab("issues");

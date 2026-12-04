@@ -168,7 +168,7 @@ test("a file tab shows one header, a GitHub-style unified diff, and a layout tog
   expect(view.container.querySelector(".split-diff-view")).toBeNull();
 });
 
-test("closing the file diff returns to the Implementation page", async () => {
+test("closing the file diff returns to the Overview page", async () => {
   seedFlow();
   const opened: unknown[] = [];
   const closed: unknown[] = [];
@@ -184,7 +184,7 @@ test("closing the file diff returns to the Implementation page", async () => {
   await fireEvent.click(document.querySelector('[data-testid="close-flow-diff"]') as Element);
   expect(closed).toHaveLength(1);
   expect(opened).toEqual([
-    { id: "implementation", kind: "implementation", resourceId: "implementation", title: "Implementation" },
+    { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" },
   ]);
 });
 

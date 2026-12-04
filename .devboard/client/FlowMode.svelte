@@ -5,7 +5,7 @@
   import { flow } from "./lib/flow.svelte";
   import { isHttpUrl } from "./lib/flow-presentation";
   import { createCommandBusy } from "./lib/command-busy.svelte";
-  import { FLOW_IMPLEMENTATION_TAB, layout } from "./lib/layout.svelte";
+  import { FLOW_OVERVIEW_TAB, layout } from "./lib/layout.svelte";
   import type { WorkspaceTab } from "./lib/layout.svelte";
   import type { FlowConversation, FlowFile, FlowDecision } from "./lib/types";
   import AgentActivityBar from "./lib/components/AgentActivityBar.svelte";
@@ -16,7 +16,7 @@
   import FlowCommitDetail from "./lib/components/FlowCommitDetail.svelte";
   import FlowDecisions from "./lib/components/FlowDecisions.svelte";
   import FlowGoal from "./FlowGoal.svelte";
-  import FlowImplementation from "./FlowImplementation.svelte";
+  import FlowOverview from "./FlowOverview.svelte";
   import FlowPullRequest from "./lib/components/FlowPullRequest.svelte";
   import FlowQuestion from "./lib/components/FlowQuestion.svelte";
   import Button from "./lib/components/ui/button.svelte";
@@ -96,10 +96,10 @@
     selectedFiles = { ...selectedFiles, [entry.id]: file.path };
   }
 
-  /** Closing a diff returns the operator to the Implementation page. */
+  /** Closing a diff returns the operator to the Overview page. */
   function closeDiff(detail: WorkspaceTab): void {
     closeTab(detail);
-    openTab({ ...FLOW_IMPLEMENTATION_TAB });
+    openTab({ ...FLOW_OVERVIEW_TAB });
   }
 
   const conversationSendPending = createCommandBusy({
@@ -397,8 +397,8 @@
 
   {#if tab === null}
     <p class="empty">No tab is open. Choose a surface from the sidebar.</p>
-  {:else if tab.kind === "implementation"}
-    <FlowImplementation />
+  {:else if tab.kind === "overview"}
+    <FlowOverview />
   {:else if tab.kind === "decision-board"}
     <div class="scroll-column">
       <DecisionBoard board={flow.decisionBoard} restoring={flow.restoring} />
@@ -407,7 +407,7 @@
   {:else if tab.kind === "flow-goal"}
     <FlowGoal />
   {:else if tab.kind === "pull-request"}
-    <FlowPullRequest />
+    <FlowPullRequest number={Number(tab.resourceId) || undefined} />
   {:else if tab.kind === "history"}
     <div class="scroll-column">
       <section class="panel" data-testid="flow-history">

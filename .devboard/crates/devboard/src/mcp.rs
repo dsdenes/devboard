@@ -252,6 +252,25 @@ fn catalog() -> Vec<Value> {
             None,
         ),
         tool(
+            "flow_pr_record",
+            "Record a Flow pull request",
+            "Appends one pull request the implementation created for its own stack to the session's pull-request log and returns the recorded identity. The server holds the recorded stack and creates no request of its own.",
+            object_schema(
+                json!({
+                    "sessionDir": string_schema(),
+                    "number": integer_schema(),
+                    "url": string_schema(),
+                    "title": string_schema(),
+                    "forge": string_schema(),
+                    "state": json!({"type": "string", "enum": json!(["draft", "live"])}),
+                    "head": string_schema(),
+                    "base": string_schema(),
+                }),
+                &["sessionDir", "number", "url", "title"],
+            ),
+            None,
+        ),
+        tool(
             "flow_control",
             "Control Flow mode",
             "Delegates create_goal, start_implementation, or stop_implementation to the live dashboard and returns the resulting Flow snapshot.",

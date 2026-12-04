@@ -217,8 +217,18 @@
     open("flow", `checkpoint:${entry.id}`, "checkpoint", entry.id, `${entry.commit} ${entry.summary}`);
   }
 
-  function openFlowPullRequest(): void {
-    open("flow", "pull-request", "pull-request", "pull-request", "Pull request");
+  function openFlowPullRequest(number: number): void {
+    if (number <= 0) {
+      open("flow", "pull-request", "pull-request", "pull-request", "Pull request");
+      return;
+    }
+    open(
+      "flow",
+      `pull-request:${number}`,
+      "pull-request",
+      String(number),
+      `Pull request #${number}`,
+    );
   }
 
   /** Opens a lane and keeps focus on its tab, so focus and selection move together. */
@@ -501,12 +511,12 @@
         <Button
           bare
           class="sidebar-item"
-          aria-current={isActive("implementation")}
-          data-command="open.flow.implementation"
+          aria-current={isActive("overview")}
+          data-command="open.flow.overview"
           data-run-state={flowRun()}
-          onclick={() => open("flow", "implementation", "implementation", "implementation", "Implementation")}
+          onclick={() => open("flow", "overview", "overview", "overview", "Overview")}
         >
-          <span class="sidebar-item__label">Implementation</span>
+          <span class="sidebar-item__label">Overview</span>
           {#if flow.status !== "none"}
             <span class="badge" data-tone={statusTone(flow.status)}>
               {flow.status}
