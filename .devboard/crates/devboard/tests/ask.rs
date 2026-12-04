@@ -187,10 +187,6 @@ fn streamed(answer: &str) -> String {
     format!("{}{}", answer[..split].trim(), answer[split..].trim())
 }
 
-const READ_ONLY_SENTENCE: &str = "This conversation is read-only. Never edit or create files, add code comments, write documentation, run mutating commands, file issues, commit, or push.";
-const BREVITY_SENTENCE: &str = "Answer in at most three short sentences and about 400 characters. No preamble and no restating the question.";
-const PLAIN_SENTENCE: &str = "Reply in plain text without Markdown.";
-
 const ANSWER_ONE: &str = "The issues indicator shows the lifecycle the detached worker published for this repository. It turns amber while a run is working and shows failed when the last run failed. It sits in the status bar and opens the Issues mode.";
 const ANSWER_TWO: &str = "The status bar renders that label in StatusBar.svelte from the issues snapshot the server sends. The count is the open issues the tracker returned for the host repository. No other status item opens a mode.";
 
@@ -206,23 +202,11 @@ fn context() -> Value {
     })
 }
 
-/// The first prompt of a conversation, exactly as `server/ask.ts` composes it.
+/// The first prompt of a conversation, composed from the shipped templates.
 fn first_prompt(question: &str) -> String {
     let captured = context();
-    let mut lines = vec![
-        "You are answering a question about a UI element in the running Devboard interface."
-            .to_string(),
-        "Answer from the captured context and this conversation; change nothing.".to_string(),
-        String::new(),
-        READ_ONLY_SENTENCE.to_string(),
-        BREVITY_SENTENCE.to_string(),
-        PLAIN_SENTENCE.to_string(),
-        String::new(),
-        format!("Question: {question}"),
-        String::new(),
-        "Captured element context:".to_string(),
-    ];
-    for name in [
+    let guidance = devboard::prompt::render(devboard::prompt::ASK_GUIDANCE, &[]);
+    let context: Vec<String> = [
         "route",
         "url",
         "selector",
@@ -230,21 +214,27 @@ fn first_prompt(question: &str) -> String {
         "captured_at",
         "visible_text",
         "dom_excerpt",
-    ] {
-        lines.push(format!("{name}: {}", captured[name].as_str().unwrap()));
-    }
-    lines.join("\n")
+    ]
+    .iter()
+    .map(|name| format!("{name}: {}", captured[name].as_str().unwrap()))
+    .collect();
+    devboard::prompt::render(
+        devboard::prompt::ASK,
+        &[
+            ("guidance", &guidance),
+            ("earlier", ""),
+            ("question", question),
+            ("context", &context.join("\n")),
+        ],
+    )
 }
 
 fn follow_up_prompt(question: &str) -> String {
-    [
-        READ_ONLY_SENTENCE,
-        BREVITY_SENTENCE,
-        PLAIN_SENTENCE,
-        "",
-        &format!("Question: {question}"),
-    ]
-    .join("\n")
+    let guidance = devboard::prompt::render(devboard::prompt::ASK_GUIDANCE, &[]);
+    devboard::prompt::render(
+        devboard::prompt::ASK_FOLLOW_UP,
+        &[("guidance", &guidance), ("question", question)],
+    )
 }
 
 /// The durable transcript of one conversation.

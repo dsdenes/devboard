@@ -1,0 +1,1 @@
+Every entry is a Devboard session tool, never a bash command: call its `binding` with the schema's argument names as one object. A cancelled permission request is an invocation-path error to fix once; no flag form is ever an argument.

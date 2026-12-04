@@ -7753,11 +7753,17 @@ impl IssuesWorker {
             .then(|| active.branch.clone())
             .flatten()
             .map(|branch| {
-                format!(
-                    "Continue issue #{} in this session. No pull request exists yet, so commit your change locally, push the branch `{branch}`, and open exactly one ready (non-draft) pull request against the integration branch with `Closes #{}` in its body. Never run `devboard land`, never push to or merge the integration branch, and never merge the pull request. Follow-up turn {turns} of {}.",
-                    issue.number,
-                    issue.number,
-                    MAX_FOLLOW_UP_TURNS + 1
+                let number = issue.number.to_string();
+                let turn = turns.to_string();
+                let limit = (MAX_FOLLOW_UP_TURNS + 1).to_string();
+                crate::prompt::render(
+                    crate::prompt::IMPLEMENT_ISSUE_PR_CONTINUATION,
+                    &[
+                        ("number", &number),
+                        ("branch", &branch),
+                        ("turn", &turn),
+                        ("limit", &limit),
+                    ],
                 )
             });
         eprintln!(
@@ -8281,64 +8287,28 @@ fn prompt_for(issue: &Issue) -> String {
     format!("{command} {}", issue.number)
 }
 
-/// The worktree rule a pull-request run shares with the `/implement-issue`
-/// prompt: one worktree cut from the integration branch, committed in there,
-/// never in the canonical checkout the dashboard serves.
-const PR_WORKTREE_RULE: &str = concat!(
-    "Cut exactly one worktree at `<REPO_DIR>/.worktree/issue-{number}` from the integration ",
-    "branch, commit there, and never work in the canonical checkout.",
-);
-
 fn prompt_for_delivery(issue: &Issue, branch: &str) -> String {
     let command = if issue.labels.iter().any(|label| label == GOAL_LABEL) {
         IMPLEMENT_GOAL_COMMAND
     } else {
         IMPLEMENT_ISSUE_COMMAND
     };
-    let instructions = [
-        "Delivery mode: Open pull request.",
-        PR_WORKTREE_RULE,
-        concat!(
-            "Push exactly one branch `{branch}` and open exactly one ready (non-draft) pull ",
-            "request against the integration branch whose body contains `Closes #{number}`.",
-        ),
-        concat!(
-            "Never run `devboard land`, never push to or merge the integration branch, and ",
-            "never merge the pull request.",
-        ),
-        "If the pull request already exists for `{branch}`, reuse it.",
-        concat!(
-            "After the request is open, maintain it: answer each new review comment once and ",
-            "briefly with at most 600 bytes, resolve every thread you addressed or explicitly ",
-            "refused with one concrete safety or correctness reason, leave a thread you cannot ",
-            "answer unresolved, change the implementation and push a new commit to `{branch}` ",
-            "when a required check fails, and integrate the base into `{branch}` when the ",
-            "request conflicts.",
-        ),
-        "Never force-push and never rewrite a published commit.",
-    ]
-    .join(" ");
-    let instructions = instructions
-        .replace("{branch}", branch)
-        .replace("{number}", &issue.number.to_string());
+    let number = issue.number.to_string();
+    let instructions = crate::prompt::render(
+        crate::prompt::IMPLEMENT_ISSUE_PR,
+        &[("number", &number), ("branch", branch)],
+    );
     format!("{command} {}\n\n{instructions}", issue.number)
 }
 
 fn continuation_prompt(issue: &Issue, turn: u32, limit: u32) -> String {
-    [
-        format!(
-            "Continue issue #{} in this session. Your previous turn ended while the issue was still open.",
-            issue.number
-        ),
-        "Nothing prompts this session again, so ending a turn before the issue is closed leaves it unhandled."
-            .to_string(),
-        "If you started a background job, wait for it (`wait`) and read its result before you finish."
-            .to_string(),
-        "Do not repeat work that already landed: check the pushed revision and the issue state first."
-            .to_string(),
-        format!("Finish the task and close the issue, or stop with the one concrete blocker. Follow-up turn {turn} of {limit}."),
-    ]
-    .join(" ")
+    let number = issue.number.to_string();
+    let turn = turn.to_string();
+    let limit = limit.to_string();
+    crate::prompt::render(
+        crate::prompt::IMPLEMENT_ISSUE_CONTINUATION,
+        &[("number", &number), ("turn", &turn), ("limit", &limit)],
+    )
 }
 
 fn load_runs(state_dir: &Path, repo_dir: &Path) -> Vec<(RunFile, PathBuf, usize)> {
@@ -10441,9 +10411,9 @@ mod tests {
     #[test]
     fn delivery_prompt_shares_the_prompt_worktree_rule() {
         let prompt = prompt_for_delivery(&issue(2190, &["scout"]), "issue-2190");
-        let worktree = PR_WORKTREE_RULE.replace("{number}", "2190");
+        let worktree = "Cut exactly one worktree at `<REPO_DIR>/.worktree/issue-2190` from the integration branch, commit there, and never work in the canonical checkout.";
         assert!(
-            prompt.contains(&worktree),
+            prompt.contains(worktree),
             "the appended instruction names no worktree: {prompt}"
         );
         assert!(
@@ -10464,7 +10434,7 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prompts/implement-issue.md"),
         )
         .expect("the implement-issue prompt");
-        let shared = PR_WORKTREE_RULE.replace("{number}", "<number>");
+        let shared = worktree.replace("issue-2190", "issue-<number>");
         let words: Vec<&str> = document.split_whitespace().collect();
         assert!(
             words.join(" ").contains(&shared),

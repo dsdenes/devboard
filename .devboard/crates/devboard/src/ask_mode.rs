@@ -57,13 +57,6 @@ const ASK_CONTEXT_LIMITS: [(&str, usize); 7] = [
     ("dom_excerpt", 4000),
 ];
 
-const READ_ONLY_SENTENCE: &str = "This conversation is read-only. Never edit or create files, \
-                                  add code comments, write documentation, run mutating \
-                                  commands, file issues, commit, or push.";
-const BREVITY_SENTENCE: &str = "Answer in at most three short sentences and about 400 \
-                                characters. No preamble and no restating the question.";
-const PLAIN_SENTENCE: &str = "Reply in plain text without Markdown.";
-
 /// One validated client ask.
 #[derive(Debug, Clone)]
 struct AskRequest {
@@ -201,13 +194,13 @@ fn minutes_label(timeout_ms: u64) -> String {
 }
 
 /// The prompt's invariant instruction block, repeated on every turn.
-fn instructions() -> [&'static str; 3] {
-    [READ_ONLY_SENTENCE, BREVITY_SENTENCE, PLAIN_SENTENCE]
+fn instructions() -> String {
+    crate::prompt::render(crate::prompt::ASK_GUIDANCE, &[])
 }
 
-fn earlier_turns(transcript: &[TranscriptEntry]) -> Vec<String> {
+fn earlier_turns(transcript: &[TranscriptEntry]) -> String {
     if transcript.is_empty() {
-        return Vec::new();
+        return String::new();
     }
     let mut lines = vec!["Earlier in this conversation:".to_string()];
     for entry in transcript {
@@ -218,33 +211,30 @@ fn earlier_turns(transcript: &[TranscriptEntry]) -> Vec<String> {
         lines.push(format!("{speaker}: {}", entry.text));
     }
     lines.push(String::new());
-    lines
+    let mut text = lines.join("\n");
+    text.push('\n');
+    text
 }
 
 /// The first prompt of a conversation, or of a replacement peer.
 fn ask_prompt(request: &AskRequest, transcript: &[TranscriptEntry]) -> String {
-    let mut lines = vec![
-        "You are answering a question about a UI element in the running Devboard interface."
-            .to_string(),
-        "Answer from the captured context and this conversation; change nothing.".to_string(),
-        String::new(),
-    ];
-    lines.extend(instructions().iter().map(|line| line.to_string()));
-    lines.push(String::new());
-    lines.extend(earlier_turns(transcript));
-    lines.push(format!("Question: {}", request.question));
-    lines.push(String::new());
-    lines.push("Captured element context:".to_string());
-    lines.extend(context_lines(&request.context));
-    lines.join("\n")
+    crate::prompt::render(
+        crate::prompt::ASK,
+        &[
+            ("guidance", &instructions()),
+            ("earlier", &earlier_turns(transcript)),
+            ("question", &request.question),
+            ("context", &context_lines(&request.context).join("\n")),
+        ],
+    )
 }
 
 /// A follow-up keeps the live session's context and repeats the instructions.
 fn follow_up_prompt(question: &str) -> String {
-    let mut lines: Vec<String> = instructions().iter().map(|line| line.to_string()).collect();
-    lines.push(String::new());
-    lines.push(format!("Question: {question}"));
-    lines.join("\n")
+    crate::prompt::render(
+        crate::prompt::ASK_FOLLOW_UP,
+        &[("guidance", &instructions()), ("question", question)],
+    )
 }
 
 /// The file name for one conversation: the first 32 hex digits of its id.
@@ -1434,30 +1424,14 @@ mod tests {
     #[test]
     fn the_first_prompt_frames_the_captured_context() {
         let prompt = ask_prompt(&request("id", "What does it show?"), &[]);
-        assert_eq!(
-            prompt,
-            [
-                "You are answering a question about a UI element in the running Devboard \
-                 interface.",
-                "Answer from the captured context and this conversation; change nothing.",
-                "",
-                READ_ONLY_SENTENCE,
-                BREVITY_SENTENCE,
-                PLAIN_SENTENCE,
-                "",
-                "Question: What does it show?",
-                "",
-                "Captured element context:",
-                "route: /issues",
-                "url: http://127.0.0.1:8080/issues",
-                "selector: #issues-indicator",
-                "viewport: 1280x800",
-                "captured_at: 2026-11-03T12:00:00.000Z",
-                "visible_text: Issues",
-                "dom_excerpt: <button id=\"issues-indicator\">Issues</button>",
-            ]
-            .join("\n")
-        );
+        assert!(prompt.starts_with("## Manifesto"));
+        assert!(prompt.contains("Question: What does it show?"));
+        assert!(prompt.contains("This conversation is read-only."));
+        assert!(prompt.contains(
+            "Captured element context:\nroute: /issues\nurl: http://127.0.0.1:8080/issues"
+        ));
+        assert!(prompt.ends_with("dom_excerpt: <button id=\"issues-indicator\">Issues</button>"));
+        assert!(!prompt.contains("Earlier in this conversation:"));
     }
 
     #[test]
@@ -1473,25 +1447,23 @@ mod tests {
             },
         ];
         let prompt = ask_prompt(&request("id", "Second?"), &transcript);
-        assert!(prompt.contains(
-            "Earlier in this conversation:\nDeveloper: First?\nAgent: An answer.\n\nQuestion: \
-             Second?"
-        ));
+        let earlier = prompt
+            .find("Earlier in this conversation:\nDeveloper: First?\nAgent: An answer.")
+            .expect("the earlier turns");
+        let question = prompt.find("Question: Second?").expect("the question");
+        assert!(earlier < question, "{prompt}");
+        assert!(
+            prompt.contains("Agent: An answer.\n\nQuestion: Second?"),
+            "{prompt}"
+        );
     }
 
     #[test]
     fn a_follow_up_repeats_the_instructions_only() {
         let prompt = follow_up_prompt("Second?");
-        assert_eq!(
-            prompt,
-            [
-                READ_ONLY_SENTENCE,
-                BREVITY_SENTENCE,
-                PLAIN_SENTENCE,
-                "",
-                "Question: Second?",
-            ]
-            .join("\n")
-        );
+        assert!(prompt.starts_with("## Manifesto"));
+        assert!(prompt.contains("This conversation is read-only."));
+        assert!(prompt.contains("Question: Second?"));
+        assert!(!prompt.contains("Captured element context:"));
     }
 }

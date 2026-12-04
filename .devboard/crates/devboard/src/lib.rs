@@ -54,6 +54,7 @@ pub mod omp_commands;
 pub mod pr_style;
 pub mod process;
 pub mod project_kind;
+pub mod prompt;
 pub mod providers;
 pub mod publish;
 pub mod records;

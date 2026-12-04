@@ -61,16 +61,6 @@ pub const RESTORE_HOLD_FILE: &str = "restore-hold";
 /// on. The implementation prompt reads it, so the directive reaches the agent
 /// without changing the `/flow-implement <session-dir>` invocation.
 const SURGICAL_CHANGE_FILE: &str = "surgical-change.md";
-/// The directive an enabled session's file carries.
-const SURGICAL_CHANGE_DIRECTIVE: &str = concat!(
-    "# Surgical change\n\n",
-    "This session is a surgical change. Make the smallest modification that completes the goal.\n\n",
-    "- Perform no small refactor, no large refactor, and no opportunistic cleanup.\n",
-    "- Leave a refactor that could be done later for later.\n",
-    "- Minimality is not permission for sloppy or lower-quality work, and the repository's quality\n",
-    "  and architectural conventions still apply.\n\n",
-    "This directive applies to every unit of work in this session.\n",
-);
 /// The bound on a connect-time restore: a command waits at most this long for
 /// it, and a held restore never outlasts it.
 const RESTORE_BOUND: Duration = Duration::from_secs(120);
@@ -582,7 +572,7 @@ fn read_json(path: &Path) -> Option<Value> {
 fn sync_surgical_change_document(directory: &Path, enabled: bool) -> std::io::Result<()> {
     let path = directory.join(SURGICAL_CHANGE_FILE);
     if enabled {
-        write_text(&path, SURGICAL_CHANGE_DIRECTIVE)
+        write_text(&path, crate::prompt::FLOW_SURGICAL_CHANGE)
     } else {
         match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
@@ -3718,22 +3708,9 @@ impl FlowMode {
         // A stale result must never be mistaken for this run's answer.
         let _ = std::fs::write(&decisions_path, "");
 
-        let mut context_parts: Vec<String> = vec![
-            "Session goal:".to_string(),
-            session.goal.clone(),
-            String::new(),
-            "Decision board:".to_string(),
-            session.decision_board.clone(),
-            String::new(),
-            "Previous decision list:".to_string(),
-            crate::jsjson::stringify(
-                &serde_json::to_value(&session.decisions).unwrap_or(Value::Null),
-            ),
-            String::new(),
-            "Current diff:".to_string(),
-        ];
-        for file in files.iter() {
-            context_parts.push(
+        let diffs = files
+            .iter()
+            .map(|file| {
                 [
                     format!(
                         "--- {} ({}, +{} -{}) ---",
@@ -3741,17 +3718,22 @@ impl FlowMode {
                     ),
                     file.diff.clone(),
                 ]
-                .join("\n"),
-            );
-        }
-        context_parts.push(String::new());
-        context_parts
-            .push("The same data is in request.json in the session directory.".to_string());
-        context_parts.push(
-            "Register the complete decision list with the flow_decisions_register MCP tool, using this session directory and the complete decisions array."
-                .to_string(),
+                .join("\n")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let previous = crate::jsjson::stringify(
+            &serde_json::to_value(&session.decisions).unwrap_or(Value::Null),
         );
-        let context = context_parts.join("\n");
+        let context = crate::prompt::render(
+            crate::prompt::FLOW_CHANGE_CONTEXT,
+            &[
+                ("goal", &session.goal),
+                ("board", &session.decision_board),
+                ("previous", &previous),
+                ("diffs", &diffs),
+            ],
+        );
 
         let started = std::time::Instant::now();
         let mut binding_failure: Option<String> = None;
@@ -5486,32 +5468,28 @@ impl FlowMode {
                     .cloned()
             })
             .collect();
-        let mut context_parts = vec![
-            format!("Decision category: {}", decision.category),
-            format!("Decision concept: {}", decision.concept),
-            format!("Decision summary: {}", decision.summary),
-            String::new(),
-            "Session goal:".to_string(),
-            session.goal.clone(),
-            String::new(),
-            "Decision board:".to_string(),
-            session.decision_board.clone(),
-            String::new(),
-            "Files and diffs:".to_string(),
-        ];
-        for file in files {
-            context_parts.push(
+        let diffs = files
+            .iter()
+            .map(|file| {
                 [
                     format!("--- {} ({}) ---", file.path, file.status),
-                    file.diff,
+                    file.diff.clone(),
                 ]
-                .join("\n"),
-            );
-        }
-        context_parts.push(String::new());
-        context_parts
-            .push("This conversation is read-only. Never edit code or the worktree.".to_string());
-        let context = context_parts.join("\n");
+                .join("\n")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let context = crate::prompt::render(
+            crate::prompt::FLOW_DECISION_CONTEXT,
+            &[
+                ("category", &decision.category),
+                ("concept", &decision.concept),
+                ("summary", &decision.summary),
+                ("goal", &session.goal),
+                ("board", &session.decision_board),
+                ("diffs", &diffs),
+            ],
+        );
 
         let mode = Arc::clone(self);
         let worktree = session.worktree.clone();
