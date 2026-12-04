@@ -1530,6 +1530,28 @@ async fn a_worktree_is_refused() {
     assert!(format!("{error:#}").contains("not a worktree"), "{error:#}");
 }
 
+/// A directory inside the integration checkout resolves to that checkout's
+/// repository, so publishing from it would read and release the enclosing
+/// checkout's `main`. Verification creates fixture directories exactly there.
+#[tokio::test]
+async fn a_checkout_subdirectory_is_refused() {
+    let scratch = Scratch::new("subdirectory");
+    let (origin, github) = origin_repository(&scratch.root);
+    let app = application_base(&scratch, &origin, &github);
+    commit_message(&app, "feat: base");
+    let nested = app.join(".devboard");
+    let gitea = StubServer::start(|_| not_found()).await;
+    let gh = StubServer::start(|_| not_found()).await;
+    let error = publish(test_args(&nested, &gitea, &gh, None))
+        .await
+        .expect_err("a subdirectory is refused");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("run publish from the integration checkout root"),
+        "{message}"
+    );
+}
+
 #[tokio::test]
 async fn a_branch_other_than_main_is_refused() {
     let scratch = Scratch::new("branch");

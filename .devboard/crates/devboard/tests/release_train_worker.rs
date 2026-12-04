@@ -3056,8 +3056,9 @@ async fn a_stripped_shell_records_publish_progress_only_after_sourcing_env_sh() 
     std::fs::create_dir_all(&checkout).expect("a checkout");
     let binary = env!("CARGO_BIN_EXE_devboard");
 
-    // The checkout is not a git repository, so publish records its start phase
-    // and stops at preflight. The record path is the whole subject here.
+    // The directory is not the root of a git checkout, so publish records its
+    // start phase and stops at preflight. The record path is the whole subject
+    // here.
     let sourced = Command::new("sh")
         .arg("-c")
         .arg("set -a; . \"$1\"; set +a; exec \"$2\" publish --repo \"$3\"")

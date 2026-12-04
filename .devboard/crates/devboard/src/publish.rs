@@ -3429,6 +3429,24 @@ async fn preflight(args: &PublishArgs, runner: &dyn CommandRunner) -> Result<Pre
         }
     }
 
+    // git resolves a directory inside another checkout up to that checkout's
+    // own repository, so without this refusal `publish --repo <subdir>` reads
+    // and releases the enclosing checkout's `main` instead. A fixture
+    // directory created inside the checkout, which verification uses, is
+    // exactly such a subdirectory.
+    let prefix = git
+        .must(
+            &["rev-parse", "--show-prefix"],
+            "could not read the checkout root",
+        )
+        .await?;
+    let prefix = prefix.trim();
+    if !prefix.is_empty() {
+        bail!(
+            "run publish from the integration checkout root, not the subdirectory {prefix} of it"
+        );
+    }
+
     let branch = git
         .must(
             &["symbolic-ref", "--short", "HEAD"],
