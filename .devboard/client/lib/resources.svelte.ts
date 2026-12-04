@@ -22,7 +22,7 @@ export interface ResourceSettings {
 export interface ResourceLive {
   /** Live peers that hold the global cap. */
   activeAgents: number;
-  /** Live Discover peers outside the cap. */
+  /** Live Codebase peers outside the cap. */
   exemptAgents: number;
   availableMb: number;
   slicePresent: boolean;

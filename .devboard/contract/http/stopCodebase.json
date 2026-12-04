@@ -1,0 +1,15 @@
+{
+  "name": "stopCodebase",
+  "method": "DELETE",
+  "path": "/codebases/scans",
+  "status": 200,
+  "body": {
+    "frames": [
+      {
+        "type": "codebaseError",
+        "message": "No Codebase run is active.",
+        "command": "stopCodebase"
+      }
+    ]
+  }
+}

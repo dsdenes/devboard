@@ -120,7 +120,7 @@ test("a changed budget still reseeds the form", async () => {
   expect(input.value).toBe("8");
 });
 
-test("the live panel keeps the cap count beside the exempt Discover count", async () => {
+test("the live panel keeps the cap count beside the exempt Codebase count", async () => {
   const view = render(DevboardResources);
   await tick();
   await deliver(BUDGET, { activeAgents: 3, exemptAgents: 1 });

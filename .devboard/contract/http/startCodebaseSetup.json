@@ -1,0 +1,9 @@
+{
+  "name": "startCodebaseSetup",
+  "method": "POST",
+  "path": "/codebases/setup-scans",
+  "status": 201,
+  "body": {
+    "frames": []
+  }
+}

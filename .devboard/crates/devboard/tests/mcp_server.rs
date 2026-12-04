@@ -1657,7 +1657,7 @@ async fn a_staged_skill_description_is_capped_in_characters() {
     let staging = context
         .repo_dir
         .join(".omp")
-        .join("discover")
+        .join("codebase")
         .join("staging")
         .join("run-1");
     std::fs::create_dir_all(&staging).expect("the staging directory");
@@ -1728,13 +1728,13 @@ async fn a_staged_skill_description_is_capped_in_characters() {
 async fn a_staged_skill_is_refused_exactly_as_publication_refuses_it() {
     let mut context = fixture("skill-staging-validation");
     context.environment.insert(
-        devboard::discover_mode::DISCOVER_AGENT_ENV.to_string(),
+        devboard::codebase_mode::DISCOVER_AGENT_ENV.to_string(),
         "discover-glossary".to_string(),
     );
     let staging = context
         .repo_dir
         .join(".omp")
-        .join("discover")
+        .join("codebase")
         .join("staging")
         .join("run-1");
     std::fs::create_dir_all(&staging).expect("the staging directory");
@@ -1823,7 +1823,7 @@ async fn a_staged_skill_is_refused_exactly_as_publication_refuses_it() {
     );
 
     context.environment.insert(
-        devboard::discover_mode::DISCOVER_AGENT_ENV.to_string(),
+        devboard::codebase_mode::DISCOVER_AGENT_ENV.to_string(),
         "discover-pr-knowledge".to_string(),
     );
     let frames = drive(
@@ -2224,13 +2224,13 @@ async fn a_recorded_checkpoint_carries_the_verification_it_names() {
 async fn a_pr_style_profile_with_forge_links_stages_under_its_checkout() {
     let mut context = fixture("pr-style-links");
     context.environment.insert(
-        devboard::discover_mode::DISCOVER_AGENT_ENV.to_string(),
+        devboard::codebase_mode::DISCOVER_AGENT_ENV.to_string(),
         "discover-pr-style".to_string(),
     );
     let staging = context
         .repo_dir
         .join(".omp")
-        .join("discover")
+        .join("codebase")
         .join("staging")
         .join("run-1");
     std::fs::create_dir_all(&staging).expect("the staging directory");

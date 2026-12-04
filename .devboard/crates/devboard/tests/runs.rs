@@ -536,18 +536,18 @@ async fn discover_runs_survive_a_replacement_and_stop() {
     let base = first.base();
     wait_ready(&base).await;
 
-    rest(&base, json!({"type": "discoverProject"})).await;
+    rest(&base, json!({"type": "codebaseProject"})).await;
     let workspace = poll_frames(
         &base,
-        json!({"type": "getDiscover"}),
-        |frame| frame["type"] == "discoverState" && frame["state"]["runId"].is_string(),
+        json!({"type": "getCodebase"}),
+        |frame| frame["type"] == "codebaseState" && frame["state"]["runId"].is_string(),
         Duration::from_secs(20),
         "the discover run started",
     )
     .await;
     let discover_run = workspace
         .iter()
-        .find(|frame| frame["type"] == "discoverState")
+        .find(|frame| frame["type"] == "codebaseState")
         .and_then(|frame| frame["state"]["runId"].as_str())
         .map(str::to_string)
         .expect("a run id");
@@ -595,9 +595,9 @@ async fn discover_runs_survive_a_replacement_and_stop() {
 
     let replayed = poll_frames(
         &base,
-        json!({"type": "getDiscover"}),
+        json!({"type": "getCodebase"}),
         |frame| {
-            frame["type"] == "discoverState"
+            frame["type"] == "codebaseState"
                 && frame["state"]["runId"] == json!(discover_run)
                 && frame["state"]["active"] == json!(true)
         },
@@ -607,7 +607,7 @@ async fn discover_runs_survive_a_replacement_and_stop() {
     .await;
     let state_frame = replayed
         .iter()
-        .find(|frame| frame["type"] == "discoverState")
+        .find(|frame| frame["type"] == "codebaseState")
         .expect("a state frame");
     assert_eq!(state_frame["state"]["activeAgent"], json!("sheet"));
     assert_eq!(
@@ -651,15 +651,15 @@ async fn discover_runs_survive_a_replacement_and_stop() {
     // has no pending question to reach.
     let asking = poll_frames(
         &base,
-        json!({"type": "getDiscover"}),
-        |frame| frame["type"] == "discoverQuestion",
+        json!({"type": "getCodebase"}),
+        |frame| frame["type"] == "codebaseQuestion",
         Duration::from_secs(30),
         "the replacement reported the pending question",
     )
     .await;
     let question_id = asking
         .iter()
-        .find(|frame| frame["type"] == "discoverQuestion")
+        .find(|frame| frame["type"] == "codebaseQuestion")
         .map(|frame| frame["id"].clone())
         .expect("a pending question");
     assert_eq!(
@@ -674,13 +674,13 @@ async fn discover_runs_survive_a_replacement_and_stop() {
     // discarded, never delivered.
     let answered = rest(
         &base,
-        json!({"type": "answerDiscover", "id": question_id, "value": "yes"}),
+        json!({"type": "answerCodebase", "id": question_id, "value": "yes"}),
     )
     .await;
     assert!(
         !answered
             .iter()
-            .any(|frame| frame["type"] == "discoverError"),
+            .any(|frame| frame["type"] == "codebaseError"),
         "the pending question accepts its answer: {answered:?}"
     );
     wait_until(
@@ -693,7 +693,7 @@ async fn discover_runs_survive_a_replacement_and_stop() {
         "the answer reached the same run",
     )
     .await;
-    rest(&base, json!({"type": "stopDiscover"})).await;
+    rest(&base, json!({"type": "stopCodebase"})).await;
     wait_until(|| !alive(owner), Duration::from_secs(20), "the owner ended").await;
     wait_until(
         || !alive(peer),
@@ -711,7 +711,7 @@ async fn discover_runs_survive_a_replacement_and_stop() {
     let stopped_state = run_state(&scratch);
     assert_eq!(stopped_state["status"], "stopped");
     let workspace: Value = reqwest::Client::new()
-        .get(format!("{base}/discoveries/workspace"))
+        .get(format!("{base}/codebases/workspace"))
         .header("accept", "application/json")
         .send()
         .await
@@ -721,7 +721,7 @@ async fn discover_runs_survive_a_replacement_and_stop() {
         .expect("JSON");
     if let Some(state) = workspace["frames"]
         .as_array()
-        .and_then(|frames| frames.iter().find(|frame| frame["type"] == "discoverState"))
+        .and_then(|frames| frames.iter().find(|frame| frame["type"] == "codebaseState"))
     {
         assert!(state["state"]["runId"].is_null(), "{workspace}");
     }

@@ -1,5 +1,5 @@
 import type {
-  DiscoverAgentState,
+  CodebaseAgentState,
   IssuesAgent,
   Lane,
   RunQuestion,
@@ -55,12 +55,12 @@ export interface GoalQuestionSource {
   laneLabel(lane: Lane): string;
 }
 
-export interface DiscoverQuestionSource {
+export interface CodebaseQuestionSource {
   question: RunQuestion | null;
   agentQuestions: Record<string, RunQuestion | null>;
-  agents: readonly DiscoverAgentState[];
+  agents: readonly CodebaseAgentState[];
   runId: string | null;
-  /** True while a Discover run owns the cards; a stopped run keeps no question. */
+  /** True while a Codebase run owns the cards; a stopped run keeps no question. */
   active: boolean;
 }
 
@@ -84,7 +84,7 @@ export interface GoalDraftsQuestionSource {
 
 export interface QuestionSources {
   goal: GoalQuestionSource;
-  discover: DiscoverQuestionSource;
+  codebase: CodebaseQuestionSource;
   flow: FlowQuestionSource;
   issues: IssuesQuestionSource;
   goalDrafts: GoalDraftsQuestionSource;
@@ -130,30 +130,30 @@ function goalQuestions(source: GoalQuestionSource): PendingQuestion[] {
   return questions;
 }
 
-function discoverQuestions(discover: DiscoverQuestionSource): PendingQuestion[] {
+function codebaseQuestions(codebase: CodebaseQuestionSource): PendingQuestion[] {
   // A stopped run leaves the last question on its agent record, but nothing is
   // waiting on the operator any more.
-  if (!discover.active) return [];
+  if (!codebase.active) return [];
   const questions: PendingQuestion[] = [];
-  const agents = new Map(discover.agents.map((agent) => [agent.id, agent]));
-  const asking = Object.keys(discover.agentQuestions).sort();
+  const agents = new Map(codebase.agents.map((agent) => [agent.id, agent]));
+  const asking = Object.keys(codebase.agentQuestions).sort();
   for (const id of asking) {
-    const question = discover.agentQuestions[id];
+    const question = codebase.agentQuestions[id];
     if (question === null || question === undefined) continue;
     const agent = agents.get(id);
     if (agent !== undefined && agent.state !== "running") continue;
     questions.push(
-      pending(`discover:agent:${id}`, `Discover agent · ${agent?.label ?? id}`, question),
+      pending(`codebase:agent:${id}`, `Codebase agent · ${agent?.label ?? id}`, question),
     );
   }
-  const question = discover.question;
+  const question = codebase.question;
   if (
     question !== null &&
     !questions.some(
       (entry) => entry.key.endsWith(`|${String(question.id)}|${question.message}`),
     )
   ) {
-    questions.push(pending(`discover:run:${discover.runId ?? "active"}`, "Discover", question));
+    questions.push(pending(`codebase:run:${codebase.runId ?? "active"}`, "Codebase", question));
   }
   return questions;
 }
@@ -213,11 +213,11 @@ function goalDraftsQuestions(goalDrafts: GoalDraftsQuestionSource): PendingQuest
   return questions;
 }
 
-/** Every pending agent question across Goal, Discover, Flow, Issues, and drafts. */
+/** Every pending agent question across Goal, Codebase, Flow, Issues, and drafts. */
 export function collectPendingQuestions(sources: QuestionSources): PendingQuestion[] {
   return [
     ...goalQuestions(sources.goal),
-    ...discoverQuestions(sources.discover),
+    ...codebaseQuestions(sources.codebase),
     ...flowQuestions(sources.flow),
     ...issuesQuestions(sources.issues),
     ...goalDraftsQuestions(sources.goalDrafts),

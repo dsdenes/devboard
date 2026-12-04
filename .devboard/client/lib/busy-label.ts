@@ -9,7 +9,7 @@
 /**
  * Participles that a mechanical `-ing` rule would get wrong. The mechanical
  * rule handles every other verb this interface uses, including a phrase label
- * such as "Discover project", which becomes "Discovering…".
+ * such as "Codebase project", which becomes "Discovering…".
  */
 const PARTICIPLES: Record<string, string> = {
   cancel: "cancelling",
@@ -20,7 +20,7 @@ const PARTICIPLES: Record<string, string> = {
   submit: "submitting",
 };
 
-/** `Start` → `Starting…`, `Stop` → `Stopping…`, `Discover project` → `Discovering…`. */
+/** `Start` → `Starting…`, `Stop` → `Stopping…`, `Codebase project` → `Discovering…`. */
 export function busyWord(label: string): string {
   const verb = label.trim().split(/\s+/)[0] ?? "";
   if (verb.length === 0) return "";

@@ -1,0 +1,228 @@
+{
+  "name": "getCodebase",
+  "method": "GET",
+  "path": "/codebases/workspace",
+  "status": 200,
+  "body": {
+    "frames": [
+      {
+        "type": "codebaseState",
+        "state": {
+          "active": false,
+          "starting": false,
+          "runId": null,
+          "startedAt": null,
+          "activeAgent": null,
+          "questionId": null,
+          "runningAll": false,
+          "allFailed": null,
+          "agents": [
+            {
+              "id": "sheet",
+              "label": "Data Sheet",
+              "command": "/discover-sheet",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "sheet",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-testing-strategy",
+              "label": "Testing Strategy",
+              "command": "/discover-testing-strategy",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "discover-testing-strategy",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-naming-conventions",
+              "label": "Naming Conventions",
+              "command": "/discover-naming-conventions",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "discover-naming-conventions",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-coding-conventions",
+              "label": "Coding Conventions",
+              "command": "/discover-coding-conventions",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "discover-coding-conventions",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-architecture-boundaries",
+              "label": "Architecture & Boundaries",
+              "command": "/discover-architecture-boundaries",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "discover-architecture-boundaries",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-glossary",
+              "label": "Glossary Agent",
+              "command": "/discover-glossary",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "discover-glossary",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-pr-style",
+              "label": "PR Style",
+              "command": "/discover-pr-style",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "discover-pr-style",
+                "text": null,
+                "error": ""
+              }
+            },
+            {
+              "id": "discover-pr-knowledge",
+              "label": "PR Comment Knowledge",
+              "command": "/discover-pr-knowledge",
+              "state": "never run",
+              "startedAt": null,
+              "endedAt": null,
+              "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
+              "prompt": {
+                "agent": "discover-pr-knowledge",
+                "text": null,
+                "error": ""
+              }
+            }
+          ],
+          "interrupted": false,
+          "stale": false,
+          "warnings": [],
+          "busy": null,
+          "error": null,
+          "remoteAvailable": false,
+          "retained": [],
+          "repository": "fixture/repo",
+          "target": {
+            "kind": "host"
+          },
+          "cloning": null,
+          "running": null,
+          "manifest": null,
+          "freshness": null,
+          "sheet": null,
+          "commandAliases": [],
+          "dependencyRepositories": {},
+          "overviewLinks": {},
+          "glossaries": [],
+          "prStyle": null,
+          "prKnowledge": null,
+          "glossaryUsage": {},
+          "glossarySignificance": {},
+          "decisions": [],
+          "skills": [],
+          "setup": [
+            {
+              "id": "design",
+              "label": "Design system",
+              "satisfied": false,
+              "reasons": [
+                "design/tokens.json is missing.",
+                "valid DESIGN.md with mandatory spacing conventions: Fix the DESIGN.md findings; add a ## Layout section with base unit, scale, rhythm, component padding, gaps, section spacing, container widths, and token mapping; rerun `node_modules/.bin/design-md lint --format json DESIGN.md`. Layout: missing a ## Layout or ## Layout & Spacing section",
+                "DTCG token file: Generate it from DESIGN.md with `npx --yes @google/design.md@0.4.0 export --format dtcg DESIGN.md > design/tokens.json`, or add the project's existing DTCG source."
+              ],
+              "running": false,
+              "error": null
+            },
+            {
+              "id": "ast-grep",
+              "label": "ast-grep rules",
+              "satisfied": false,
+              "reasons": [
+                "The ast-grep binary is not installed or not on PATH."
+              ],
+              "running": false,
+              "error": null
+            }
+          ],
+          "setupRun": null
+        }
+      }
+    ]
+  }
+}

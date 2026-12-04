@@ -7,7 +7,7 @@ metadata:
 
 # Devboard
 
-Local browser interface for a repository's goal, Flow implementation, and Discover artifacts.
+Local browser interface for a repository's goal, Flow implementation, and Codebase artifacts.
 It renders one full-viewport, dark-first administration workspace with a mode rail, a
 contextual sidebar, one workspace page per mode, resizable split panes, read-only document views, xterm
 terminals, a command palette, and a status bar. Every mode is a client-side view over the REST API; the server still owns all work and durable state.
@@ -59,7 +59,7 @@ carries no content of its own shows the resting label it was given.
   reuses existing role tokens and adds no color token.
 - A control whose activation performs a dashboard action replaces its visible label with the
   present participle of its own verb followed by `…` — `Start` → `Starting…`, `Save` → `Saving…`,
-  `Check` → `Checking…`, `Discover project` → `Discovering…` — carries `aria-busy="true"`, and
+  `Check` → `Checking…`, `Crawl project` → `Crawling…` — carries `aria-busy="true"`, and
   takes no second activation from a pointer or the keyboard while it waits.
 - Busy ends when the confirming server state arrives, and the control then renders the resting
   label from that state. No control flips a domain flag to fake immediacy.
@@ -89,7 +89,7 @@ pass its resting label, and let the primitive paint the pressed fill and own the
 The 72px rail presents exactly five modes in this order as `role="tab"` controls:
 `data-testid="mode-goal"`, `data-testid="mode-issues"`, `data-testid="mode-flow"`,
 `data-testid="mode-discover"`, and `data-testid="mode-devboard"`. Each is a 64×52px control with a
-Lucide icon above a visible 10px uppercase label (`Goal`, `Issues`, `Flow`, `Discover`,
+Lucide icon above a visible 10px uppercase label (`Goal`, `Issues`, `Flow`, `Codebase`,
 `Devboard`), an accessible name that also names the shortcut, `aria-selected`, and `aria-controls`
 naming its workspace panel. The labels never collapse to icon-only and never overflow the tab at
 the 1024×720 boundary. A fresh profile starts on Goal. Clicking a tab or pressing Alt+1, Alt+2,
@@ -123,7 +123,7 @@ The width survives a reload.
   No entry is repeated per tool, per command, per skill, or per recorded date, so adding or
   removing one never changes the menu. No tool, command, skill, or file name appears in the
   sidebar.
-- **Discover** lists the overview, glossary, and contribution sections, the six skills under their
+- **Codebase** lists the overview, glossary, and contribution sections, the six skills under their
   own group, and warnings only while at least one exists. The glossary entry carries the published
   term count, omitted while that agent is running or waiting on a question with no term published
   yet, so a crawl's starting point never reads as a project fact. A skill carries a `generated`
@@ -179,14 +179,14 @@ a per-repository switch with two options: `Merge to main` (the default) and `Ope
   maintenance path never merges a pull request; the operator merges.
 - Runs carry `pullRequest: {number, url, state}` in the Issues run record and row. A GitHub or
   Gitea origin is supported; a GitLab origin keeps the Issues console's existing preflight
-  refusal. Flow, Goal, Discover, Release Train, Deploy on main, and `devboard land` keep their
+  refusal. Flow, Goal, Codebase, Release Train, Deploy on main, and `devboard land` keep their
   behavior; an agent-opened request reaches Deploy on main only after the operator merges it to
   the served `main`.
 
 ### Workspace page
 
 Each mode shows exactly one page at a time and renders no tab strip. Opening an ADR, a Flow
-decision, changed file, or checkpoint, or a Discover skill replaces the visible page; the previous
+decision, changed file, or checkpoint, or a Codebase skill page replaces the visible page; the previous
 selection is reachable again from the sidebar or the palette. Close controls inside a page return
 to an empty page; no document page carries unsaved state, so closing one never asks to discard
 anything.
@@ -437,7 +437,7 @@ the page. The left mode rail and the footer status bar are unchanged.
 ### Split panes
 
 PaneForge groups provide the sidebar/workspace split and the workspace/detail split used by Flow
-decisions and diffs and by the Discover skill detail. Separators are focusable, carry
+decisions and diffs and by the Codebase skill detail. Separators are focusable, carry
 `role="separator"` with `aria-orientation`, `aria-valuemin`, `aria-valuemax`, and `aria-valuenow`,
 resize by drag and arrow keys, reset to their defaults on double-click, keep both panes at least
 160 CSS px wide, persist their sizes, and never cover the status bar.
@@ -453,7 +453,7 @@ Commands that need text focus the relevant input rather than inventing a value.
 
 The palette covers navigation, opening every record, lane, decision, file, checkpoint, term, and
 skill, lifecycle start/pause/resume/stop, Goal commands, Flow goal and decision editing, Flow
-start/stop and PR actions, Discover start/stop and skill editing, the theme toggle, reset layout,
+start/stop and PR actions, Codebase start/stop and skill editing, the theme toggle, reset layout,
 reload when stale, and the `Report UI issue`, `Remove element`, and `Redesign element` actions
 (`app.report`, `app.remove`, `app.redesign`, and `app.report.cancel`).
 
@@ -462,7 +462,7 @@ reload when stale, and the `Report UI issue`, `Remove element`, and `Redesign el
 |Shortcut|Action|
 |---|---|
 |Ctrl/Cmd+K|Open the command palette|
-|Alt+1 / Alt+2 / Alt+3 / Alt+4|Switch to Goal / Issues / Flow / Discover|
+|Alt+1 / Alt+2 / Alt+3 / Alt+4|Switch to Goal / Issues / Flow / Codebase|
 |Escape|Close the palette, dialogs, and overlays|
 
 Shortcuts are inert while text is being typed, except palette and Escape. Every shortcut
@@ -496,7 +496,7 @@ shared marker: `data-testid="source-only-marker"`, the word `devboard`, the tool
 `Only available when Devboard serves a harness source checkout`, the `.badge` primitive with no
 tone, and `SourceOnlyMarker.svelte` as its only implementation. It is a child of its region header
 immediately after the title, and a trailing count or subtitle stays on the header's trailing edge.
-Discover's manual-testing target panel header carries it; an installed host renders no marker
+Codebase's manual-testing target panel header carries it; an installed host renders no marker
 anywhere. Agent prompt sections never carry it: they are read-only in every host.
 
 ### Read-only documents and terminals
@@ -554,7 +554,7 @@ refresh cadence until it settles. A record a stopped dashboard left `FILING` is 
 and a `FAILED` key is filed again under the same record.
 Notifications never replace mode content or steal focus, and several arrivals are all retained.
 Flow blockers and verification results also remain in their mode context. A Discover failure stays
-on the Discover surface and is not repeated as a notification card: a run failure on its agent's
+on the Codebase surface and is not repeated as a notification card: a run failure on its agent's
 card, every other failure in the notice stack above the page.
 
 ### Background latency guard
@@ -656,7 +656,7 @@ The status bar's OS notifications control (`os-notifications`) is a separate cha
 default. Its first click asks the browser for notification permission; after a grant it reads
 `OS notifications on`, after a denial or a blocked site it reads `OS notifications blocked`, and
 a dismissed prompt leaves it off. While it is on, the open dashboard raises one OS
-notification per pending agent question in Goal, Discover, Flow, and Issues — a lifecycle lane,
+notification per pending agent question in Goal, Codebase, Flow, and Issues — a lifecycle lane,
 a manual run, goal creation, revision, skills preparation, a Discover agent, a Flow session,
 Flow goal creation, a Flow conversation, or an issues draft elaboration — carrying the dashboard's
 name, the asking surface's label, and the question itself. Repeated snapshots, polls, and
@@ -710,7 +710,7 @@ bun run dev                      # client with HMR, http://127.0.0.1:5173 by def
 ```
 
 Vite proxies the REST roots (`/records`, `/goal`, `/issues`, `/agents`, `/flows`,
-`/discoveries`, `/inquiries`, `/providers`, `/resources`, `/skills`, `/versions`, `/reports`,
+`/codebases`, `/inquiries`, `/providers`, `/resources`, `/skills`, `/versions`, `/reports`,
 `/goal-proposals`, and `/agent-runs`) to `DEVBOARD_BACKEND` (default
 `http://127.0.0.1:8080`). Set it to the server's address when the backend runs elsewhere, for
 example `DEVBOARD_BACKEND=http://127.0.0.1:9000 bun run dev`. The mutating entries come from
@@ -1283,7 +1283,7 @@ unavailable-restart error is reported and the flag is cleared.
 
 Every agentic run the dashboard starts owns a detached process, not a peer inside the server: the
 lifecycle lanes, a manual ADR run, goal creation, goal revision, skills preparation, goal-draft
-elaboration, Discover, Flow, and Ask. Each owner spawns the ACP peer, appends activity to a
+elaboration, Codebase, Flow, and Ask. Each owner spawns the ACP peer, appends activity to a
 run-keyed file, publishes its question, and consumes answer, stop, pause, and resume commands.
 A goal-draft owner consumes commands every 250 ms and records the id of the answer it applied in
 its published state, because a peer that asks its next question at once replaces the applied run
@@ -1406,7 +1406,7 @@ instead of restarting forever; the record is `<STATE_DIR>/stall-watchdog.json`.
 
 ## Flow Mode
 
-The mode rail carries five client-only modes, `Goal`, `Issues`, `Flow`, `Discover`, and
+The mode rail carries five client-only modes, `Goal`, `Issues`, `Flow`, `Codebase`, and
 `Devboard` (`data-testid="mode-goal"`, `data-testid="mode-flow"`,
 `data-testid="mode-discover"`, and `data-testid="mode-devboard"`). Switching is a view change
 only: it sends no action request and starts, stops, pauses, or resumes no work in any mode. The
@@ -1647,20 +1647,20 @@ that request's branch: create, update, mark ready, view, merge, and delete the r
 never writes `GOAL.md` and never writes `adrs/`; the flow goal belongs only to its session
 directory, and the decision board is never an ADR record.
 
-## Discover Mode
+## Codebase Mode
 
-The Discover mode is the fourth client-only view, opened from the mode rail. It exists for an
+The Codebase mode is the fourth client-only view, opened from the mode rail. It exists for an
 existing host project and is produced by seven independently triggerable discovery agents:
 **Data Sheet**, **Contribution Agent**, **Testing Strategy**, **Naming Conventions**, **Coding
 Conventions**, **Architecture & Boundaries**, and **Glossary Agent**. Each agent is one ACP turn
 with its own prompt file, its own slash command, its own staging directory, and its own slice of
 the published artifacts. Switching
-to Discover, opening a card, and switching its pages send no action request and start, stop,
+to Codebase, opening a card, and switching its pages send no action request and start, stop,
 reset, or clear nothing; all four views stay mounted, so native details, scroll state, and focus
-survive. Discover events render only in this view and never touch Goal Mode's activity, question,
+survive. Codebase events render only in this view and never touch Goal Mode's activity, question,
 or error state.
 
-The Discover sidebar opens a **Discovery** group with exactly seven entries
+The Codebase sidebar opens a **Discovery** group with exactly seven entries
 (`data-testid="discover-agent-tab"` with `data-agent` values `sheet`,
 `discover-contribution`, `discover-testing-strategy`, `discover-naming-conventions`,
 `discover-coding-conventions`, `discover-architecture-boundaries`, and `discover-glossary`),
@@ -1670,7 +1670,7 @@ Conventions`, `Architecture & Boundaries`, and `Glossary Agent`. Selecting one o
 badge or `failed` badge. The Discovery group carries no run control: the Overview page owns Run
 all, and no other page or sidebar entry starts it.
 The same sidebar opens the established pages for `Overview`, `Glossary`, and `Contribution`
-without a group heading, in that order. Once Discover artifacts are published it also lists the
+without a group heading, in that order. Once Codebase artifacts are published it also lists the
 six skills `Testing Strategy`, `Naming Conventions`, `Coding Conventions`, `Architecture &
 Boundaries`, `Glossary`, and `Contribution` under **Skills** (`data-testid="discover-tab"` with
 `data-tab` values `overview`, `glossary`, `contribution`, `testing-strategy`,
@@ -1692,8 +1692,8 @@ of the three non-idle values. `idle` renders no run badge. Existing counts, arti
 (including the Contribution skill's `missing`), and lifecycle badges stay exactly as they were.
 Entries outside this contract carry no `data-run-state`.
 
-The Discover Overview entry is marked only by the full seven-agent Run all suite; starting a single
-agent never marks it. Every other Discover entry reads only its own agent:
+The Codebase Overview entry is marked only by the full seven-agent Run all suite; starting a single
+agent never marks it. Every other Codebase entry reads only its own agent:
 
 | Sidebar entry | Test hook | State source |
 |---|---|---|
@@ -1717,7 +1717,7 @@ agent never marks it. Every other Discover entry reads only its own agent:
 The Overview entry keeps `data-testid="discover-running"` for its suite run badge. During Run all
 the Overview is `running` and the current step's entries are `running`; a question on the step makes
 both `answer`, and a step failure ends the step's entries and the Overview `failed` while later
-agents stay `idle`. A successful suite returns every Discover entry to `idle`.
+agents stay `idle`. A successful suite returns every Codebase entry to `idle`.
 
 The same vocabulary covers the other modes:
 
@@ -1753,9 +1753,9 @@ One card per agent carries its run state (`data-testid="discover-agent-status"` 
 while it runs, a Start control (`data-testid="discover-agent-start"`), and its own pending
 question. A card carries no activity log: the run tag shows the latest line for the agent that is
 running. An error the agent reported stays on its card (`data-testid="discover-agent-error"`), so
-it raises no notification-region entry and no other Discover page shows it; the agent's sidebar
+it raises no notification-region entry and no other Codebase page shows it; the agent's sidebar
 entry carries the `failed` badge.
-`discoverQuestion`, `discoverStarted`, and `discoverStopped` carry `agent`, so no card shows
+`codebaseQuestion`, `codebaseStarted`, and `codebaseStopped` carry `agent`, so no card shows
 another agent's question.
 
 | Agent | `data-agent` | Command | Prompt file |
@@ -1772,9 +1772,9 @@ Seven command wrappers under `.devboard/omp/commands/` carry the same seven name
 runs without a dashboard: it reads `.devboard/prompts/discover-standalone.md`, creates an isolated
 worktree under `<host>/.worktree/`, creates a private staging directory under the invoking
 checkout, runs the agent prompt against the worktree, finalizes the staged slice into the worktree
-with `devboard discover finalize`, commits the Discover artifacts, and lands them with one
-`devboard land` call. `devboard discover staging` creates the temporary run directory and prints
-its path; `devboard discover finalize --agent <id> --staging <dir> --repo-dir <worktree>` validates
+with `devboard codebase finalize`, commits the Codebase artifacts, and lands them with one
+`devboard land` call. `devboard codebase staging` creates the temporary run directory and prints
+its path; `devboard codebase finalize --agent <id> --staging <dir> --repo-dir <worktree>` validates
 that slice and writes the final artifacts there. The dashboard still supplies staging and
 publishes on peer exit; the standalone path changes no server behavior.
 
@@ -1782,8 +1782,8 @@ No two agents share a prompt file, and each turn stages only its own slice throu
 MCP staging tools: `discover_sheet_stage`, `discover_contribution_stage`,
 `discover_glossary_stage`, `discover_significance_stage`, and `discover_skill_stage`. Each tool
 writes the same staged path the server publishes and returns the path and identity it wrote; no
-prompt asks for a staged file written by hand. A prompt may name `.omp/discover/sheet.json` and
-`.omp/discover/glossary/` as optional reference it reads, but no agent needs another agent's
+prompt asks for a staged file written by hand. A prompt may name `.omp/codebase/sheet.json` and
+`.omp/codebase/glossary/` as optional reference it reads, but no agent needs another agent's
 artifact to succeed.
 
 Every card renders its own prompt file's complete bytes in the read-only region
@@ -1795,7 +1795,7 @@ card renders `discover-agent-prompt-editor`, `discover-agent-prompt-save`,
 `discover-agent-prompt-send`, and no `editable` field rides in the prompt payload. A read failure
 shows `discover-agent-prompt-error`; opening a card writes no file and starts no peer.
 
-Every Discover page shares one frame: an optional uppercase eyebrow, one `h1`, a subtitle, an
+Every Codebase page shares one frame: an optional uppercase eyebrow, one `h1`, a subtitle, an
 optional meta row, and a right-aligned action group. The Overview frame holds the repository as
 `owner/name` from its GitHub remote (falling back to the directory name when no remote names one;
 the full path stays in the tooltip), the discovery date, and the single
@@ -1809,14 +1809,14 @@ on the right.
 The manual-testing strip is the last region of the page, so a source checkout never pushes it above
 the project identity. One notice stack renders above the page: an error that names no agent (a
 clone refusal, a read failure) and an interrupted-run notice. A run failure names its agent, so it
-stays on that agent's card and no other Discover page carries it.
+stays on that agent's card and no other Codebase page carries it.
 
 The Glossary row is a plain section link: it has no disclosure control and no nested submenu, so
 individual terms are never repeated as sidebar menu items. A term opens from its row on the
 Glossary page.
 
 With no published artifacts the Overview page shows the header's first-run explanation and a
-`Discover project` button (`data-testid="discover-start"`); with artifacts it shows `Re-discover`.
+`Crawl project` button (`data-testid="codebase-start"`); with artifacts it shows `Re-crawl`.
 The button is the only Run all control in the interface and runs all seven agents. It is disabled
 when the socket is not open, while any discovery agent or Run all is active, or while Goal or Flow
 work is active, and the title names the reason. A start never happens on page load, reconnect, mode
@@ -1831,11 +1831,11 @@ the stop for a live run of its agent, and re-running that agent stays on its own
 The warnings page follows the seven-agent suite and carries no start or stop control.
 
 **One at a time.** A card's Start and the Glossary page's control each send
-`discoverAgent { agent }`. The server starts exactly one ACP peer whose working directory is
+`codebaseAgent { agent }`. The server starts exactly one ACP peer whose working directory is
 the active target root, whose prompt is exactly `<that agent's command> <staging-dir>`, and whose
-staging directory is `<target>/.omp/discover/staging/<run-id>/`. No other agent starts. While any
+staging directory is `<target>/.omp/codebase/staging/<run-id>/`. No other agent starts. While any
 discovery agent or Run all is active, every other Start control is disabled with a title naming the
-reason, and a programmatic `discoverAgent` for another agent is refused with one `discoverError`
+reason, and a programmatic `codebaseAgent` for another agent is refused with one `codebaseError`
 and spawns no peer. **Run all** runs the seven in this fixed order: `sheet`, `discover-glossary`,
 `discover-testing-strategy`, `discover-naming-conventions`, `discover-coding-conventions`,
 `discover-architecture-boundaries`, `discover-contribution`. The agents run one at a time, and
@@ -1845,27 +1845,32 @@ starts, and later cards stay idle. Run all is disabled while an individual agent
 individual starts are refused while Run all runs.
 
 The run is server-owned: closing the browser or switching views does not stop it. A reconnect
-receives `discoverState`, the active agent's `discoverStarted`, every recorded activity line, and
+receives `codebaseState`, the active agent's `codebaseStarted`, every recorded activity line, and
 any pending question before its own command replies, plus each card's prompt state. The agents are
 not an interview: an ambiguity is recorded as `unknown` with a reason, never a blocking question.
-`answerDiscover` with the pending id and a non-empty value answers it once; a second answer, a stale
-id, or an empty value is refused with one `discoverError`. `stopDiscover` closes the active peer,
+`answerCodebase` with the pending id and a non-empty value answers it once; a second answer, a stale
+id, or an empty value is refused with one `codebaseError`. `stopCodebase` closes the active peer,
 clears the pending question, removes its staging, marks that agent failed, broadcasts
 `discoverStopped { completed: false, agent, mode }`, and leaves every published artifact
 byte-identical; it spawns no replacement peer.
 
-Discover uses REST at `/discoveries`. The page polls `GET /discoveries/workspace` and posts its
-actions: `POST /discoveries/agent-scans` (with `agent`), `POST /discoveries/scans` (Run all),
-`DELETE /discoveries/scans`, `POST /discoveries/answers` (with `id` and `value`),
-`POST /discoveries/remotes`, `PATCH /discoveries/remotes`, `DELETE /discoveries/remotes/{url}`, and
-`DELETE /discoveries/remote-selections`. The API also accepts `PUT` and `DELETE` on
-`/discoveries/glossary-terms/{id}` (with `context`, and a non-empty `reason` for a rejection) for
+Codebase uses REST at `/codebases`. The page polls `GET /codebases/workspace` and posts its
+actions: `POST /codebases/agent-scans` (with `agent`), `POST /codebases/scans` (Run all),
+`DELETE /codebases/scans`, `POST /codebases/answers` (with `id` and `value`),
+`POST /codebases/remotes`, `PATCH /codebases/remotes`, `DELETE /codebases/remotes/{url}`, and
+`DELETE /codebases/remote-selections`. The API also accepts `PUT` and `DELETE` on
+`/codebases/glossary-terms/{id}` (with `context`, and a non-empty `reason` for a rejection) for
+the glossary decisions. `POST /codebases/setup-scans` with `step` (`design` or `ast-grep`) starts
+one setup peer and `DELETE /codebases/setup-scans` stops it; the state payload's `setup` array
+names each step's `satisfied` state, its `reasons`, and its live `error`, and `setupRun` carries the
+live step, run id, start time, and activity. Setup steps belong to the served checkout: a saved
+remote target's payload carries no setup step and refuses a setup start.
 tooling, but the Glossary page does not use them. An unknown agent value, a non-string agent, or a
-start while another discovery run is active is refused with one `discoverError`, changes no
-artifact, and spawns no peer. The workspace representation carries `discoverState`,
-`discoverStarted`, `discoverActivity`, `discoverQuestion`, `discoverStopped`, `discoverError`, and
-the prompt frame `discoverPromptState`; it never carries `activity`, `question`, `error`,
-`runStarted`, or `runStopped` for Discover. `discoverState` keeps the active and interrupt
+start while another discovery run is active is refused with one `codebaseError`, changes no
+artifact, and spawns no peer. The workspace representation carries `codebaseState`,
+`codebaseStarted`, `codebaseActivity`, `codebaseQuestion`, `codebaseStopped`, `codebaseError`, and
+the prompt frame `codebasePromptState`; it never carries `activity`, `question`, `error`,
+`runStarted`, or `runStopped` for Codebase. `codebaseState` keeps the active and interrupt
 flags, staleness, warnings, the busy reason, the last read error, the manifest, freshness, sheet,
 repository links for installed packages, the VS Code handoff for each Overview path reference
 (`overviewLinks`, keyed by the displayed text), `contribution` (the published contribution
@@ -1876,48 +1881,48 @@ hashes, and state. It adds `activeAgent`, `questionId` (the decision the run is 
 `null`, so a page drops a question another page answered), `runningAll`, and `agents`: the seven
 cards in sidebar order with `id`, `label`, `command`, `state`, `startedAt`, `endedAt`, `error`,
 and `prompt` (`{ agent, text, error }`).
-`discoverQuestion`, `discoverActivity`, and `discoverStopped` carry `agent`; a question also
+`codebaseQuestion`, `codebaseActivity`, and `codebaseStopped` carry `agent`; a question also
 carries `id`, `message`, and `options` of `{ label, description?, recommended }`.
 
 When the peer exits, the server publishes only the triggered agent's slice. Publication parses the
 staged documents itself and publishes only the artifacts that agent owns; there is no separate
 post-write validation phase and no re-ask. A failure, stop, invalid, unreadable, or incomplete slice
-publishes nothing: its staging is removed, one `discoverError` names the reason, and the agent's
+publishes nothing: its staging is removed, one `codebaseError` names the reason, and the agent's
 previous artifacts and every other artifact stay byte-identical. Parsing reads only the staged
 slice, the human decisions the glossary merge requires, and the live-skill state that agent owns;
 it never requires another agent's sheet, glossary, or skill to exist, so a host with no published
 artifacts can publish any one slice and the Overview, Glossary, and skill pages render their absent
-or empty states without a `discoverError`.
+or empty states without a `codebaseError`.
 Published artifacts are read from disk when a client connects, so no prior run in the process is
-required; an unreadable or invalid published artifact is reported with one `discoverError` and the
+required; an unreadable or invalid published artifact is reported with one `codebaseError` and the
 files are never overwritten.
 
 | Agent | Owned artifacts |
 |---|---|
-| `sheet` | `.omp/discover/sheet.json` |
-| `discover-contribution` | `.omp/discover/contribution.json`, `.omp/discover/skills/discover-contribution/SKILL.md`, `.omp/skills/discover-contribution/SKILL.md` |
-| `discover-testing-strategy` | `.omp/discover/skills/discover-testing-strategy/SKILL.md`, `.omp/skills/discover-testing-strategy/SKILL.md` |
-| `discover-naming-conventions` | `.omp/discover/skills/discover-naming-conventions/SKILL.md`, `.omp/skills/discover-naming-conventions/SKILL.md` |
-| `discover-coding-conventions` | `.omp/discover/skills/discover-coding-conventions/SKILL.md`, `.omp/skills/discover-coding-conventions/SKILL.md` |
-| `discover-architecture-boundaries` | `.omp/discover/skills/discover-architecture-boundaries/SKILL.md`, `.omp/skills/discover-architecture-boundaries/SKILL.md` |
-| `discover-glossary` | `.omp/discover/glossary/<context>.glossary.yaml`, `.omp/discover/significance.json`, `.omp/discover/skills/discover-glossary/SKILL.md`, `.omp/skills/discover-glossary/SKILL.md` |
+| `sheet` | `.omp/codebase/sheet.json` |
+| `discover-contribution` | `.omp/codebase/contribution.json`, `.omp/codebase/skills/discover-contribution/SKILL.md`, `.omp/skills/discover-contribution/SKILL.md` |
+| `discover-testing-strategy` | `.omp/codebase/skills/discover-testing-strategy/SKILL.md`, `.omp/skills/discover-testing-strategy/SKILL.md` |
+| `discover-naming-conventions` | `.omp/codebase/skills/discover-naming-conventions/SKILL.md`, `.omp/skills/discover-naming-conventions/SKILL.md` |
+| `discover-coding-conventions` | `.omp/codebase/skills/discover-coding-conventions/SKILL.md`, `.omp/skills/discover-coding-conventions/SKILL.md` |
+| `discover-architecture-boundaries` | `.omp/codebase/skills/discover-architecture-boundaries/SKILL.md`, `.omp/skills/discover-architecture-boundaries/SKILL.md` |
+| `discover-glossary` | `.omp/codebase/glossary/<context>.glossary.yaml`, `.omp/codebase/significance.json`, `.omp/codebase/skills/discover-glossary/SKILL.md`, `.omp/skills/discover-glossary/SKILL.md` |
 
-Artifacts live only under the host: `.omp/discover/manifest.json`, `.omp/discover/sheet.json`,
-`.omp/discover/contribution.json`, `.omp/discover/decisions.json`,
-`.omp/discover/significance.json`,
-`.omp/discover/glossary/<bounded-context>.glossary.yaml`,
-`.omp/discover/skills/<skill>/SKILL.md` for the generated baselines, and the live
+Artifacts live only under the host: `.omp/codebase/manifest.json`, `.omp/codebase/sheet.json`,
+`.omp/codebase/contribution.json`, `.omp/codebase/decisions.json`,
+`.omp/codebase/significance.json`,
+`.omp/codebase/glossary/<bounded-context>.glossary.yaml`,
+`.omp/codebase/skills/<skill>/SKILL.md` for the generated baselines, and the live
 `.omp/skills/<skill>/SKILL.md`. Staging mirrors only the triggered agent's relative layout without
 `manifest.json` or `decisions.json`, and the staged sheet omits freshness. The manifest carries a
 schema version, the discovery fingerprint, the publication time, the run id, the sheet's structural
 digest or `null` before the sheet agent has published, one structural digest per published
 glossary, the published skill names, each live skill's baseline and current hash, each skill's
 edited or missing state, and artifact paths relative to the host; it contains no secrets and no
-absolute path. `.omp/discover/manifest.json` and `.omp/discover/decisions.json` are rewritten as
+absolute path. `.omp/codebase/manifest.json` and `.omp/codebase/decisions.json` are rewritten as
 bookkeeping and always name every artifact that is present. A manifest written by this code carries
-`paths.significance: ".omp/discover/significance.json"` once the glossary agent has published; a
+`paths.significance: ".omp/codebase/significance.json"` once the glossary agent has published; a
 manifest without that path predates the significance sidecar and is read as legacy, with no error.
-`paths.contribution: ".omp/discover/contribution.json"` appears once the Contribution Agent has
+`paths.contribution: ".omp/codebase/contribution.json"` appears once the Contribution Agent has
 published; a manifest without it predates the contribution sheet, and an unreadable contribution
 file leaves every other published artifact readable and reports no error.
 
@@ -2003,7 +2008,7 @@ matching term keep an explicit empty state.
 Every Overview reference that resolves to an existing file or directory in the host checkout is a
 link: its text is the displayed repository-relative path and its `href` is a `vscode://file/` URL
 carrying that path's absolute location, so activating it — by click or by Tab and Enter — opens
-the file or folder in the developer's local VS Code while the dashboard page stays on Discover →
+the file or folder in the developer's local VS Code while the dashboard page stays on Codebase →
 Overview. The rule covers the bounded-context entry points, the `manifests` fact, and the shared
 kernels. A reference that names no existing path stays its plain `.code-chip` text with no anchor
 and no `href`, and a value that is absolute, carries a `..` segment, or resolves outside the
@@ -2037,14 +2042,14 @@ Sheet: `data-testid="discover-agent-tab"` with `data-agent="discover-contributio
 `.devboard/prompts/discover-contribution.md` (`data-testid="discover-agent-prompt-text"`). The
 command wrapper is `.devboard/omp/commands/discover-contribution.md`; no other agent uses either
 file. A trigger stages exactly `contribution.json` and
-`skills/discover-contribution/SKILL.md` under `<target>/.omp/discover/staging/<run-id>/`. The
+`skills/discover-contribution/SKILL.md` under `<target>/.omp/codebase/staging/<run-id>/`. The
 server reads only that slice: it validates the document and the skill and publishes exactly
-`.omp/discover/contribution.json`, the baseline
-`.omp/discover/skills/discover-contribution/SKILL.md`, and the live
-`.omp/skills/discover-contribution/SKILL.md`. `.omp/discover/manifest.json` and
-`.omp/discover/decisions.json` remain the only bookkeeping files it rewrites; every artifact owned
+`.omp/codebase/contribution.json`, the baseline
+`.omp/codebase/skills/discover-contribution/SKILL.md`, and the live
+`.omp/skills/discover-contribution/SKILL.md`. `.omp/codebase/manifest.json` and
+`.omp/codebase/decisions.json` remain the only bookkeeping files it rewrites; every artifact owned
 by another agent stays byte-identical. A failed, stopped, invalid, unreadable, or incomplete slice
-publishes nothing, reports one `discoverError`, and removes staging. This agent never requires the
+publishes nothing, reports one `codebaseError`, and removes staging. This agent never requires the
 sheet, a glossary, or another skill to exist; on a host with no published artifacts it publishes
 its own slice while every other page keeps its existing absent or empty state.
 
@@ -2082,7 +2087,7 @@ recently merged pull requests (fewer when the sample is smaller), each introduce
 from the merged statistics, the required description structure and section order, the tone,
 length, and vocabulary targets, the exact commands and test evidence, issue linking, commit and
 branch conventions, the review and CI gates, and the documentation or changelog expectation, and
-name `.omp/discover/contribution.json`. The secret and absolute-host-path guards read the authored
+name `.omp/codebase/contribution.json`. The secret and absolute-host-path guards read the authored
 bullets and every other authored field; they never read a merged pull request's quoted title or
 body, in the skill or in `contribution.json`, so a merged body that names a system path or carries
 a token shape publishes verbatim and no redaction is possible. With no merged evidence the body
@@ -2094,7 +2099,7 @@ baseline, and a deleted one shows `Live file missing` with its generated baselin
 the same commit and merge set publish structurally identical contribution artifacts apart from the
 publication time, the freshness header, and bounded prose.
 
-The Glossary page and `.omp/discover/glossary/` implement the UbiLang glossary format: one YAML
+The Glossary page and `.omp/codebase/glossary/` implement the UbiLang glossary format: one YAML
 document per bounded context named `<bounded-context>.glossary.yaml`, top-level `boundedContext`,
 `titles`, and `concepts`, and concepts carrying `id`, `prefLabels`, `altLabels`, `hiddenLabels`,
 `definitions`, `scopeNote`, `example`, `historyNote`, `status`, `origin`, `standardRef`, `kind`,
@@ -2128,9 +2133,9 @@ that exact term as a project concept grounded in at least two distinct host file
 score from `0` to `100` with a one-line reason for every included concept, where 50 is the
 significance floor and a lower score means an incidental term. `glossary/significance.json` is the
 staged sidecar; the server validates it, then publishes it atomically as
-`.omp/discover/significance.json` beside the glossary artifacts. Its shape is
+`.omp/codebase/significance.json` beside the glossary artifacts. Its shape is
 `{"schemaVersion": 1, "contexts": {"<boundedContext>": {"<concept-id>": {"score": 0, "reason":
-"One line of evidence."}}}}`. The run fails with one `discoverError` and publishes nothing when the
+"One line of evidence."}}}}`. The run fails with one `codebaseError` and publishes nothing when the
 sidecar is absent, is not valid JSON or not an object, carries a top-level key other than
 `schemaVersion` and `contexts`, carries a `schemaVersion` other than `1`, names a context or concept
 the staged glossaries do not stage, omits a staged context or concept, carries an entry key other
@@ -2168,7 +2173,7 @@ every confirmed or invalidated concept's labels, definitions, notes, status, ori
 reference, kind, and related ids; it may refresh grounding and add confirmed concepts, but it never
 resurrects an invalidated id, never overwrites a human decision, and removes an undecided concept
 only when the new crawl no longer grounds it. A malformed or structurally invalid glossary fails
-the run atomically with one `discoverError` naming the file and rule.
+the run atomically with one `codebaseError` naming the file and rule.
 
 A published glossary is crawl evidence: its grounding is proved against the host when the crawl
 publishes it, never again on read. A deleted or renamed source file leaves the published set
@@ -2236,7 +2241,7 @@ history notes, and unknown reasons); skill bodies and descriptions are not part 
 against the same unchanged host fingerprint produce the same sheet digest and the same digest for
 every unchanged glossary, while bounded prose may differ. The fingerprint covers the host `HEAD`
 and the content of tracked and untracked non-ignored files, excluding `.devboard/`, `.worktree/`,
-`.omp/discover/`, `.omp/skills/`, VCS internals, and ignored files. Only regular files are read:
+`.omp/codebase/`, `.omp/skills/`, VCS internals, and ignored files. Only regular files are read:
 a symlink contributes its target string and a FIFO, device, socket, or other special entry a type
 marker, so the fingerprint never opens one; a regular file's content streams through the hash in
 fixed-size chunks, so a large file cannot exhaust memory. Each digest and the aggregate are cached
@@ -2252,21 +2257,21 @@ network traffic is the model endpoint that serves the peer. Each turn excludes `
 `.worktree/`, `.git/` internals, `.omp/`, dependency caches, build outputs, and ignored files, but
 reads `README`, `AGENTS.md`, `GOAL.md`, `adrs/`, manifests, configuration, source, tests, and CI
 files that remain. It never modifies `GOAL.md`, `adrs/`, or host source and never writes
-`.omp/discover` or `.omp/skills` directly; its only write is the staging directory. Environment
+`.omp/codebase` or `.omp/skills` directly; its only write is the staging directory. Environment
 and configuration names may be recorded, but their values, tokens, credentials, private URLs, and
 URLs with user info are never copied into an artifact.
 
 A discovery run is active work. While one agent or Run all runs, `startRun`, `startLifecycle`,
 `resumeLifecycle`, `reviseGoal`, `createGoal`, `prepareSkills`, every Flow start, and a
-second `discoverAgent` or `discoverProject` are refused with one error naming the active run and
+second `codebaseAgent` or `codebaseProject` are refused with one error naming the active run and
 spawn no peer; view and tab switching, read-only commands, and `resetImplementation` stay
 available. While any Goal or Flow work is active, a discovery start is refused with one
-`discoverError` naming the active work.
+`codebaseError` naming the active work.
 `restartServer` with `whenIdle: true` treats a discovery run as active and answers
 `upgradePending`, and an immediate restart ends the recorded child before it can publish. The
 replacement re-spawns that agent against the same target with a fresh staging directory, so nothing
 from the killed turn is published but the run itself survives the restart.
-`resetImplementation` cancels a run the same way and leaves `.omp/discover` and the Discover skills
+`resetImplementation` cancels a run the same way and leaves `.omp/codebase` and the Discover skills
 untouched because reset preserves `.omp`. Only one run exists at a time; a stopped or interrupted
 run leaves the previous artifacts readable, and a later start uses a fresh staging directory.
 
@@ -2283,7 +2288,7 @@ optional `.git` suffix. Owner and repository are 1–100 letters, digits, dots, 
 hyphens, and the whole URL is at most 2048 bytes. `http://`, `git@github.com:`, `ssh://`, another
 host, a port, user information, a query, a fragment, an empty or whitespace-only value, an empty
 owner or repository, `.`, `..`, more than two path segments, and absolute or Windows path shapes are
-refused with one `discoverError` naming the reason; nothing is spawned and no directory is created.
+refused with one `codebaseError` naming the reason; nothing is spawned and no directory is created.
 Branch or ref selection, private repositories, and credentials are out of scope; any number of
 public repositories may be retained.
 
@@ -2291,7 +2296,7 @@ The retained root is `<STATE_DIR>/discover-remote/` and must resolve inside `<RE
 one directory per discovered repository, named `<owner>~<repo>` in lowercase, and nothing else once
 a run ends. The `~` cannot occur in either URL segment, so distinct `owner/repo` pairs — including
 `a/b-c` and `a-b/c` — always get different directories. Each directory keeps the bytes the agents
-published — `.omp/discover/` and, once a skill agent published, `.omp/skills/` — beside
+published — `.omp/codebase/` and, once a skill agent published, `.omp/skills/` — beside
 `project.json`, which records `url`,
 `owner`, `repo`, and the ISO `completedAt` time, and beside `.checkout/`, the one clone that target
 reuses for every run. A save still clones into a transient `.staging-<run-id>` directory beside the
@@ -2304,23 +2309,23 @@ or unrestorable checkout is cloned once more. While a clone runs it owns a claim
 `.runs/<staging-name>.json` naming its process, and the claim and the `.runs/` directory leave with
 the staging clone.
 
-A save broadcasts `discoverState` with `cloning = { url }` before spawning anything, then runs
+A save broadcasts `codebaseState` with `cloning = { url }` before spawning anything, then runs
 exactly one child: `git clone --depth 1 --single-branch --no-tags -- <url> .staging-<run-id>` with
 the retained root as its working directory, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=true`,
 `NO_COLOR=1`, and a 300-second timeout. The timeout ends the clone even when a helper inherits
 and holds the stderr pipe: the child's process group is killed, the staging checkout is removed,
 and the next Discover command is accepted. On success the staging clone is moved to
 `<owner>~<repo>/.checkout` and kept for every later run, and the saved target directory is created
-or refreshed: its published `.omp/discover` and `.omp/skills` are kept, `project.json` records the
+or refreshed: its published `.omp/codebase` and `.omp/skills` are kept, `project.json` records the
 URL and keeps the completion time a published run recorded (a newly saved target records the save
 time), every card starts idle, the previous run's error and interrupted notice are cleared, and the
 repository becomes the active scope. Saving the same URL again clones once more and replaces that
 checkout, so a save is also how a stale checkout is refreshed. A save starts no
 agent, no run, and no sequence. A malformed URL is refused before any clone, and a failed
-clone reports exactly one `discoverError` while the previously active scope and the saved-target
+clone reports exactly one `codebaseError` while the previously active scope and the saved-target
 list stay unchanged. A failure raised after the HTTP answer window closed — a clone that fails
-after its first `discoverState` — is kept as the mode's notice and travels with the next
-`/discoveries/workspace` read, so the polling page shows the reason instead of silently returning
+after its first `codebaseState` — is kept as the mode's notice and travels with the next
+`/codebases/workspace` read, so the polling page shows the reason instead of silently returning
 to the previous scope.
 
 Every agent start, `Run all`, PR Style, PR Comment Knowledge, and the Glossary and skill pages use
@@ -2332,17 +2337,17 @@ only a missing or damaged checkout is cloned once.
 Every peer starts with `--no-skills`, so neither a clone's nor a host's `.omp/skills` are discovered
 or loaded; each agent contract excludes every `.omp` path, and OMP's background description
 compression of a foreign skill would otherwise log a warning the watchdog files. A failed clone or
-a failed agent reports exactly one `discoverError` and leaves the saved target's last publication
+a failed agent reports exactly one `codebaseError` and leaves the saved target's last publication
 untouched.
 
 With a remote target every Discover read and write uses the saved directory: the Overview,
 staleness, warnings, skill saves and restores, glossary decisions, and the manifest all come from
 `<owner>~<repo>/.omp`. Remote grounding evidence is stored in the glossary, so the saved snapshot
-renders without the source tree. This checkout's `.omp/discover` and `.omp/skills` stay
+renders without the source tree. This checkout's `.omp/codebase` and `.omp/skills` stay
 byte-identical, and a remote operation writes nothing outside `<STATE_DIR>/discover-remote/` apart
 from the dashboard's own state file. Saving, switching, or clearing while a clone or a Discover run
-is active is refused with one `discoverError` and never cancels the live work; a second
-`discoverAgent`, `discoverProject`, `saveDiscoverRemote`, `switchDiscoverRemote`,
+is active is refused with one `codebaseError` and never cancels the live work; a second
+`codebaseAgent`, `codebaseProject`, `saveDiscoverRemote`, `switchDiscoverRemote`,
 `removeDiscoverRemote`, or `clearDiscoverRemote` while `cloning` is non-null is refused the same
 way. A clone is never resumed.
 
@@ -2350,14 +2355,14 @@ Every saved target is listed, so the list holds exactly one entry per lowercased
 saving the same repository again in any letter case, with a trailing slash, or with a `.git` suffix
 updates that entry's URL and keeps its completion time; a newly saved target is listed first. A
 target with no published results stays listed, because entering a target keeps whatever it
-published. `discoverState` carries this
+published. `codebaseState` carries this
 list as `retained` (`{url, owner, repo, completedAt}[]`) and `target.checkout`, which is true only
 while a run holds the active target's saved checkout.
 
 Durable state stores the active target as URL, owner, and repository only. A replacement restores
 it whenever `<owner>~<repo>` holds a readable `project.json`, without a clone or a new run and even
-when it has no `.omp/discover`; otherwise it starts on the host target, drops that one stored
-target, keeps every other saved entry, and sends one `discoverError` naming the missing project to
+when it has no `.omp/codebase`; otherwise it starts on the host target, drops that one stored
+target, keeps every other saved entry, and sends one `codebaseError` naming the missing project to
 the next client. Startup removes every transient `.staging-*` directory and any leftover top-level
 directory containing `.git` before a recorded run resumes; a saved target's `.checkout` survives,
 so the resumed run reuses it. The one exception is a transient another live dashboard still
@@ -2373,23 +2378,23 @@ The protocol adds `{ "type": "saveDiscoverRemote", "url": string }`,
 `{ "type": "removeDiscoverRemote", "url": string }`, and `{ "type": "clearDiscoverRemote" }`. A
 malformed payload, a missing or non-string `url`, and an unknown command receive the existing
 unknown-command treatment and change nothing; an unknown or malformed URL in a switch or removal
-receives one `discoverError` naming it. `saveDiscoverRemote` clones the repository once, keeps that
+receives one `codebaseError` naming it. `saveDiscoverRemote` clones the repository once, keeps that
 clone as the target's checkout for every later run, saves it as the active scope, and starts no
 discovery; `switchDiscoverRemote` changes the active target to a saved repository, deletes that
-target's published `.omp/discover` and `.omp/skills`, resets every card to idle, and renders an
+target's published `.omp/codebase` and `.omp/skills`, resets every card to idle, and renders an
 empty UI without cloning, crawling, or network access; `removeDiscoverRemote` deletes exactly that
 project's directory — its `.checkout` included — and its list entry, returning to the host target
 when it was the active one; `clearDiscoverRemote` returns to the host target and keeps every
-project, its checkout, and its bytes. All three are refused with one `discoverError`, changing
+project, its checkout, and its bytes. All three are refused with one `codebaseError`, changing
 nothing, while a clone or a Discover run is active or while the existing busy rules refuse
 `clearDiscoverRemote`.
 
-`discoverState` keeps every existing field and adds `remoteAvailable`, `retained`, `target`
+`codebaseState` keeps every existing field and adds `remoteAvailable`, `retained`, `target`
 (`{ "kind": "host" }` or `{ "kind": "remote", "url", "owner", "repo", "checkout" }`), and
-`cloning` (`{ "url" }` or `null`). `getDiscover` answers with the same snapshot, and a connecting
+`cloning` (`{ "url" }` or `null`). `getCodebase` answers with the same snapshot, and a connecting
 client still receives it before its own command replies.
 
-Every Discover page renders the same scope strip as its first region, above the project header
+Every Codebase page renders the same scope strip as its first region, above the project header
 and the page body. The strip always names the active scope exactly once: the served checkout's
 project or the saved target's URL. Only the Overview page offers the manual target, and only while
 `remoteAvailable` is true, so every other Discover page is read-only: it names the scope in one
@@ -2407,7 +2412,7 @@ saved target is active and listed, its row is the strip's only statement of the 
 one mono scope line names it. The form holds an input (`data-testid="discover-remote-url"`)
 labelled `GitHub repository URL` with the placeholder `https://github.com/owner/repo` and a
 submit control (`data-testid="discover-remote-start"`) labelled `Save URL`. A source checkout
-with nothing published still learns the gate: the server replays one `discoverState` on connect
+with nothing published still learns the gate: the server replays one `codebaseState` on connect
 when `remoteAvailable` is true, even with no artifacts and no run. The submit control is disabled
 while the socket is closed, `cloning` is non-null, a run is active, or `discoverState.busy` is set,
 and its `title` names the reason; it is also disabled for empty or whitespace-only input and for
@@ -2425,7 +2430,7 @@ and exit status. The alert does not depend on the request that started the work 
 the next workspace read delivers it. A scope
 change clears the previous run's local error, so entering a saved target shows its previously
 published results rather than the last failure. Entering a saved target, and re-saving its URL,
-keeps that target's published `.omp/discover` and `.omp/skills`; only Remove deletes them.
+keeps that target's published `.omp/codebase` and `.omp/skills`; only Remove deletes them.
 
 `server/discover.test.ts` proves with the stub ACP peer and a fixture host under `.devboard/.tmp`
 that each of the seven triggers sends exactly its own command and staging path, that a successful
@@ -2468,10 +2473,10 @@ ADRS_DIR=../adrs REPO_DIR=.. cargo run -p devboard -- serve
 Open Discover, enter `https://github.com/octocat/Hello-World`, and press `Save URL`. Confirm the
 cloning state, that no run starts, and that the saved target at
 `.devboard/.tmp/discover-remote/octocat~hello-world/` holds `project.json` and no
-`.omp/discover`. Confirm the strip names `https://github.com/octocat/Hello-World` on the Overview,
+`.omp/codebase`. Confirm the strip names `https://github.com/octocat/Hello-World` on the Overview,
 Glossary, PR Style, PR Comment Knowledge, an agent page, a skill page, and Warnings, and that only
-Overview renders a URL field or `Save URL`. Press `Discover project`, and
-confirm the completed sequence, the checkout gone, the target's `.omp/discover` and `.omp/skills`
+Overview renders a URL field or `Save URL`. Press `Crawl project`, and
+confirm the completed sequence, the checkout gone, the target's `.omp/codebase` and `.omp/skills`
 publication, and a skill save landing under the saved target.
 Press `Clear`, confirm the served checkout's own results return. Restart the server, reload, and
 confirm the saved target list survives. Save a second repository, switch between the two from the
@@ -4132,7 +4137,7 @@ from those headers and parses only the matching file, so one read does not cost 
   `verification.json` and returns the recorded status. The session directory must sit under `<STATE_DIR>/flow/`.
 - `discover_sheet_stage`, `discover_contribution_stage`, `discover_glossary_stage`,
   `discover_significance_stage`, and `discover_skill_stage` write one Discover agent's staged slice
-  under `<REPO_DIR>/.omp/discover/staging/` and return the path and identity. Publication reads
+  under `<REPO_DIR>/.omp/codebase/staging/` and return the path and identity. Publication reads
   exactly those paths.
 - `design_release_request` records one cycle's documentation push summary and rationale as
   `<cycle>/release-request.json`; the Design System worker commits and pushes the documents and
@@ -5129,7 +5134,7 @@ action would fail on a missing executable. The container runs as root while the 
 belongs to the invoking user, so the image's system git config trusts the mount; every
 git-backed action reads it as the same repository without a "dubious ownership" refusal.
 
-The container reads `/repo/adrs` and listens on port `8080`. The repository mount is writable because agent runs write their worktrees, goal documents, and Discover artifacts into `/repo`; the dashboard itself writes no document by hand. Docker publishes the port on the host's loopback interface only. The container process binds `0.0.0.0` because Docker forwards published traffic to the container interface; the local-only access boundary is enforced by the `127.0.0.1` host publish.
+The container reads `/repo/adrs` and listens on port `8080`. The repository mount is writable because agent runs write their worktrees, goal documents, and Codebase artifacts into `/repo`; the dashboard itself writes no document by hand. Docker publishes the port on the host's loopback interface only. The container process binds `0.0.0.0` because Docker forwards published traffic to the container interface; the local-only access boundary is enforced by the `127.0.0.1` host publish.
 
 ## REST transport
 

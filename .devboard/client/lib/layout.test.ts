@@ -35,7 +35,7 @@ function installStorage(): MemoryStorage {
   return storage;
 }
 
-const MODE_NAMES = ["goal", "issues", "flow", "discover", "devboard"];
+const MODE_NAMES = ["goal", "issues", "flow", "codebase", "devboard"];
 
 beforeEach(() => {
   installStorage();
@@ -89,7 +89,7 @@ test("restores a stored five-mode snapshot", () => {
         goal: [{ id: "adrs", kind: "adrs", resourceId: "adrs", title: "ADRs" }],
         issues: [{ id: "drafts", kind: "drafts", resourceId: "drafts", title: "Draft goals" }],
         flow: [{ id: "history", kind: "history", resourceId: "history", title: "History" }],
-        discover: [
+        codebase: [
           { id: "glossary", kind: "glossary", resourceId: "glossary", title: "Glossary" },
         ],
         devboard: [{ id: "tools", kind: "mcp-tools", resourceId: "tools", title: "MCP tools" }],
@@ -98,7 +98,7 @@ test("restores a stored five-mode snapshot", () => {
         goal: "adrs",
         issues: "drafts",
         flow: "history",
-        discover: "glossary",
+        codebase: "glossary",
         devboard: "tools",
       },
     }),
@@ -112,7 +112,7 @@ test("restores a stored five-mode snapshot", () => {
   expect(store.tabs.goal[0]?.id).toBe("adrs");
   expect(store.tabs.issues[0]?.id).toBe("drafts");
   expect(store.tabs.flow[0]?.id).toBe("history");
-  expect(store.tabs.discover[0]?.id).toBe("glossary");
+  expect(store.tabs.codebase[0]?.id).toBe("glossary");
 });
 
 test("restores a snapshot written before Devboard existed without losing a mode", () => {
@@ -121,13 +121,13 @@ test("restores a snapshot written before Devboard existed without losing a mode"
     LAYOUT_KEY,
     JSON.stringify({
       version: 1,
-      mode: "discover",
+      mode: "codebase",
       theme: "dark",
       tabs: {
         goal: [{ id: "overview", kind: "overview", resourceId: "overview", title: "Implementation" }],
         issues: [{ id: "agents", kind: "agents", resourceId: "agents", title: "Agents" }],
         flow: [{ id: "overview", kind: "overview", resourceId: "overview", title: "Overview" }],
-        discover: [
+        codebase: [
           {
             id: "testing-strategy",
             kind: "skill",
@@ -140,16 +140,16 @@ test("restores a snapshot written before Devboard existed without losing a mode"
         goal: "overview",
         issues: "agents",
         flow: "overview",
-        discover: "testing-strategy",
+        codebase: "testing-strategy",
       },
     }),
   );
 
   const store = new LayoutStore();
 
-  expect(store.mode).toBe("discover");
+  expect(store.mode).toBe("codebase");
   expect(store.tabs.issues[0]?.id).toBe("agents");
-  expect(store.tabs.discover[0]?.id).toBe("testing-strategy");
+  expect(store.tabs.codebase[0]?.id).toBe("testing-strategy");
   // The absent mode keeps its default page rather than a lost mode.
   expect(store.tabs.devboard).toEqual([
     { id: "tools", kind: "mcp-tools", resourceId: "tools", title: "MCP tools" },

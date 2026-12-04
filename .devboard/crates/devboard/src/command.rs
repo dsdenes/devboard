@@ -171,27 +171,31 @@ pub enum Command {
         value: Option<Value>,
         lane: Option<Value>,
     },
-    DiscoverProject,
-    DiscoverAgent {
+    CodebaseProject,
+    CodebaseAgent {
         agent: Option<Value>,
         count: Option<Value>,
     },
-    SaveDiscoverRemote {
+    SaveCodebaseRemote {
         url: String,
     },
-    SwitchDiscoverRemote {
+    SwitchCodebaseRemote {
         url: String,
     },
-    RemoveDiscoverRemote {
+    RemoveCodebaseRemote {
         url: String,
     },
-    ClearDiscoverRemote,
-    StopDiscover,
-    AnswerDiscover {
+    ClearCodebaseRemote,
+    StopCodebase,
+    AnswerCodebase {
         id: Option<Value>,
         value: Option<Value>,
     },
-    GetDiscover,
+    GetCodebase,
+    StartCodebaseSetup {
+        step: Option<Value>,
+    },
+    StopCodebaseSetup,
     ConfirmGlossaryTerm {
         context: Option<Value>,
         id: Option<Value>,
@@ -310,15 +314,17 @@ impl Command {
             Self::DismissFlowBlocker { .. } => "dismissFlowBlocker",
             Self::FlowAnswer { .. } => "flowAnswer",
             Self::Answer { .. } => "answer",
-            Self::DiscoverProject => "discoverProject",
-            Self::DiscoverAgent { .. } => "discoverAgent",
-            Self::SaveDiscoverRemote { .. } => "saveDiscoverRemote",
-            Self::SwitchDiscoverRemote { .. } => "switchDiscoverRemote",
-            Self::RemoveDiscoverRemote { .. } => "removeDiscoverRemote",
-            Self::ClearDiscoverRemote => "clearDiscoverRemote",
-            Self::StopDiscover => "stopDiscover",
-            Self::AnswerDiscover { .. } => "answerDiscover",
-            Self::GetDiscover => "getDiscover",
+            Self::CodebaseProject => "codebaseProject",
+            Self::CodebaseAgent { .. } => "codebaseAgent",
+            Self::SaveCodebaseRemote { .. } => "saveCodebaseRemote",
+            Self::SwitchCodebaseRemote { .. } => "switchCodebaseRemote",
+            Self::RemoveCodebaseRemote { .. } => "removeCodebaseRemote",
+            Self::ClearCodebaseRemote => "clearCodebaseRemote",
+            Self::StopCodebase => "stopCodebase",
+            Self::AnswerCodebase { .. } => "answerCodebase",
+            Self::GetCodebase => "getCodebase",
+            Self::StartCodebaseSetup { .. } => "startCodebaseSetup",
+            Self::StopCodebaseSetup => "stopCodebaseSetup",
             Self::ConfirmGlossaryTerm { .. } => "confirmGlossaryTerm",
             Self::RejectGlossaryTerm { .. } => "rejectGlossaryTerm",
             Self::Ask { .. } => "ask",
@@ -361,7 +367,7 @@ impl Command {
                 | Self::RefreshAgent { .. }
                 | Self::GetAgentPrompt { .. }
                 | Self::GetSkills
-                | Self::GetDiscover
+                | Self::GetCodebase
                 | Self::GetInquiry { .. }
                 | Self::CloseAsk { .. }
                 | Self::GetProviders
@@ -537,27 +543,31 @@ pub fn command_from_json(text: &str) -> Option<Command> {
             value: field("value"),
             lane: field("lane"),
         },
-        "discoverProject" => Command::DiscoverProject,
-        "discoverAgent" => Command::DiscoverAgent {
+        "codebaseProject" => Command::CodebaseProject,
+        "codebaseAgent" => Command::CodebaseAgent {
             agent: field("agent"),
             count: field("count"),
         },
-        "saveDiscoverRemote" => Command::SaveDiscoverRemote {
+        "saveCodebaseRemote" => Command::SaveCodebaseRemote {
             url: object.get("url")?.as_str()?.to_string(),
         },
-        "switchDiscoverRemote" => Command::SwitchDiscoverRemote {
+        "switchCodebaseRemote" => Command::SwitchCodebaseRemote {
             url: object.get("url")?.as_str()?.to_string(),
         },
-        "removeDiscoverRemote" => Command::RemoveDiscoverRemote {
+        "removeCodebaseRemote" => Command::RemoveCodebaseRemote {
             url: object.get("url")?.as_str()?.to_string(),
         },
-        "clearDiscoverRemote" => Command::ClearDiscoverRemote,
-        "stopDiscover" => Command::StopDiscover,
-        "answerDiscover" => Command::AnswerDiscover {
+        "clearCodebaseRemote" => Command::ClearCodebaseRemote,
+        "stopCodebase" => Command::StopCodebase,
+        "answerCodebase" => Command::AnswerCodebase {
             id: field("id"),
             value: field("value"),
         },
-        "getDiscover" => Command::GetDiscover,
+        "getCodebase" => Command::GetCodebase,
+        "startCodebaseSetup" => Command::StartCodebaseSetup {
+            step: field("step"),
+        },
+        "stopCodebaseSetup" => Command::StopCodebaseSetup,
         "confirmGlossaryTerm" => Command::ConfirmGlossaryTerm {
             context: field("context"),
             id: field("id"),

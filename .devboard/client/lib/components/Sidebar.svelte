@@ -2,20 +2,20 @@
   import Button from "./ui/button.svelte";
   import SaveFeedback from "./SaveFeedback.svelte";
   import { DISCOVER_AGENTS } from "../../../lib/discover-agents.ts";
-  import { SECTION_TABS, SKILL_TABS } from "../discover-format";
+  import { SECTION_TABS, SKILL_TABS } from "../codebase-format";
   import {
     agentLifecycleRunState,
-    discoverAgentRunState,
-    discoverRunSummary,
-    discoverSuiteRunState,
+    codebaseAgentRunState,
+    codebaseRunSummary,
+    codebaseSuiteRunState,
     flowRunState,
     issuesRunState,
     runStateTone,
-    type DiscoverRunSummary,
+    type CodebaseRunSummary,
     type RunState,
   } from "../run-state";
   import { DEVBOARD_SIDEBAR } from "../devboard.svelte";
-  import { discover } from "../discover.svelte";
+  import { codebase } from "../codebase.svelte";
   import { flow } from "../flow.svelte";
   import { goal, goalSkills } from "../goal.svelte";
   import { laneLabel } from "../goal-presentation";
@@ -27,7 +27,7 @@
   import { statusTone } from "../status-tone";
   import { layout } from "../layout.svelte";
   import type { WorkspaceTab } from "../layout.svelte";
-  import type { DiscoverSkillState, DiscoverTab, FlowCheckpoint, FlowFile, Lane, Mode } from "../types";
+  import type { CodebaseSkillState, CodebaseTab, FlowCheckpoint, FlowFile, Lane, Mode } from "../types";
   import FlowChangedFilesGroup from "./FlowChangedFilesGroup.svelte";
   import FlowCommitsGroup from "./FlowCommitsGroup.svelte";
   import FlowPullRequestGroup from "./FlowPullRequestGroup.svelte";
@@ -62,8 +62,8 @@
         ? "Issues"
         : layout.mode === "flow"
           ? "Flow"
-          : layout.mode === "discover"
-            ? "Discover"
+          : layout.mode === "codebase"
+            ? "Codebase"
             : "Devboard",
   );
   const resolvedCount = $derived(goal.records.filter((record) => !record.pending).length);
@@ -85,7 +85,7 @@
               : "finished",
   );
   const termCount = $derived(
-    discover.contexts.reduce(
+    codebase.contexts.reduce(
       (total, context) =>
         total + context.concepts.filter((concept) => concept.status !== "invalidated").length,
       0,
@@ -101,24 +101,24 @@
     return runState !== "running" && runState !== "answer";
   }
 
-  function skillState(name: string): DiscoverSkillState {
-    return discover.skillState(name);
+  function skillState(name: string): CodebaseSkillState {
+    return codebase.skillState(name);
   }
 
-  /** One Discover agent's own entry state; never another agent's or the suite's. */
+  /** One Codebase agent's own entry state; never another agent's or the suite's. */
   function agentRun(id: string): RunState {
-    return discoverAgentRunState(
-      discover.agent(id)?.state ?? null,
-      discover.agentQuestionOf(id) !== null,
+    return codebaseAgentRunState(
+      codebase.agent(id)?.state ?? null,
+      codebase.agentQuestionOf(id) !== null,
     );
   }
 
   /**
-   * The agent page a Discover section or skill entry belongs to: the Overview
+   * The agent page a Codebase section or skill entry belongs to: the Overview
    * reports the suite and names no single agent, and every other entry reads
    * the agent that publishes its document or skill.
    */
-  function tabAgentId(tab: DiscoverTab): string | null {
+  function tabAgentId(tab: CodebaseTab): string | null {
     if (tab.id === "overview") return null;
     if (tab.id === "glossary") return "discover-glossary";
     if (tab.id === "pr-style") return "discover-pr-style";
@@ -126,31 +126,31 @@
     return DISCOVER_AGENTS.find((agent) => agent.skill === tab.skill)?.id ?? null;
   }
 
-  /** One Discover agent's last-run line, question included. */
-  function agentLastRun(id: string): DiscoverRunSummary {
-    return discoverRunSummary(
-      discover.agent(id),
-      discover.agentQuestionOf(id) !== null,
+  /** One Codebase agent's last-run line, question included. */
+  function agentLastRun(id: string): CodebaseRunSummary {
+    return codebaseRunSummary(
+      codebase.agent(id),
+      codebase.agentQuestionOf(id) !== null,
     );
   }
 
   /** The last-run line one section or skill entry shows, or null for the suite. */
-  function tabLastRun(tab: DiscoverTab): DiscoverRunSummary | null {
+  function tabLastRun(tab: CodebaseTab): CodebaseRunSummary | null {
     const id = tabAgentId(tab);
     return id === null ? null : agentLastRun(id);
   }
 
   /**
-   * A Discover section or skill entry reads only the source its page belongs
+   * A Codebase section or skill entry reads only the source its page belongs
    * to: the Overview reads the eight-agent suite, the section entries read
    * their own agent, and every skill entry reads the agent that owns it.
    */
-  function tabRun(tab: DiscoverTab): RunState {
+  function tabRun(tab: CodebaseTab): RunState {
     if (tab.id === "overview") {
-      return discoverSuiteRunState(
-        discover.runningAll,
-        discover.allFailed !== null,
-        discover.question !== null,
+      return codebaseSuiteRunState(
+        codebase.runningAll,
+        codebase.allFailed !== null,
+        codebase.question !== null,
       );
     }
     const owner = tabAgentId(tab);
@@ -274,14 +274,14 @@
   }
 </script>
 
-{#snippet entryLabel(label: string, last: DiscoverRunSummary | null)}
+{#snippet entryLabel(label: string, last: CodebaseRunSummary | null)}
   <span class="sidebar-item__text">
     <span class="sidebar-item__label">{label}</span>
     {#if last !== null}
       <span
         class="sidebar-item__last-run"
         data-result={last.outcome}
-        data-testid="discover-last-run"
+        data-testid="codebase-last-run"
         title={last.title}
       >
         {last.text}
@@ -583,8 +583,8 @@
           <span class="sidebar-item__meta">{flow.history.length}</span>
         </Button>
       </section>
-    {:else if layout.mode === "discover"}
-      <section class="sidebar-group" aria-label="Discover sections">
+    {:else if layout.mode === "codebase"}
+      <section class="sidebar-group" aria-label="Codebase sections">
         {#each SECTION_TABS as tab (tab.id)}
           {@const runState = tabRun(tab)}
           {@const lastRun = tabLastRun(tab)}
@@ -592,18 +592,18 @@
             bare
             class="sidebar-item"
             aria-current={isActive(tab.id)}
-            data-testid="discover-tab"
+            data-testid="codebase-tab"
             data-tab={tab.id}
             data-run-state={runState}
-            data-command={`discover.tab.${tab.id}`}
-            onclick={() => open("discover", tab.id, tab.id, tab.id, tab.label)}
+            data-command={`codebase.tab.${tab.id}`}
+            onclick={() => open("codebase", tab.id, tab.id, tab.id, tab.label)}
           >
             {@render entryLabel(tab.label, lastRun)}
             {#if tab.id === "overview" && runState !== "idle"}
               <span
                 class="badge"
                 data-tone={runStateTone(runState)}
-                data-testid="discover-running"
+                data-testid="codebase-running"
               >
                 {runState}
               </span>
@@ -620,33 +620,33 @@
       <section
         class="sidebar-group"
         aria-label="Discovery"
-        data-testid="discover-agents"
+        data-testid="codebase-agents"
       >
         <div class="sidebar-group__title">
           <span>Discovery</span>
         </div>
         {#each DISCOVER_AGENTS as agent (agent.id)}
-          {@const status = discover.agent(agent.id)?.state ?? "idle"}
+          {@const status = codebase.agent(agent.id)?.state ?? "idle"}
           {@const runState = agentRun(agent.id)}
           {@const lastRun = agentLastRun(agent.id)}
           <Button
             bare
             class="sidebar-item"
             aria-current={isActive(agent.id)}
-            data-testid="discover-agent-tab"
+            data-testid="codebase-agent-tab"
             data-agent={agent.id}
             data-state={status}
             data-run-state={runState}
-            data-command={`discover.agent.${agent.id}`}
+            data-command={`codebase.agent.${agent.id}`}
             title={agent.command}
-            onclick={() => open("discover", agent.id, "agent", agent.id, agent.label)}
+            onclick={() => open("codebase", agent.id, "agent", agent.id, agent.label)}
           >
             {@render entryLabel(agent.label, lastRun)}
           </Button>
         {/each}
       </section>
 
-      {#if discover.hasArtifacts}
+      {#if codebase.hasArtifacts}
       <section class="sidebar-group" aria-label="Skills">
         <div class="sidebar-group__title">
           <span>Skills</span>
@@ -658,13 +658,13 @@
             bare
             class="sidebar-item"
             aria-current={isActive(tab.id)}
-            data-testid="discover-tab"
+            data-testid="codebase-tab"
             data-tab={tab.id}
             data-skill={tab.skill ?? undefined}
             data-state={state}
             data-run-state={runState}
-            data-command={`discover.tab.${tab.id}`}
-            onclick={() => open("discover", tab.id, "skill", tab.skill ?? tab.id, tab.label)}
+            data-command={`codebase.tab.${tab.id}`}
+            onclick={() => open("codebase", tab.id, "skill", tab.skill ?? tab.id, tab.label)}
           >
             {@render entryLabel(tab.label, tabLastRun(tab))}
             {#if state !== "generated"}
@@ -680,17 +680,17 @@
       </section>
       {/if}
 
-      {#if discover.displayedWarnings.length > 0}
+      {#if codebase.displayedWarnings.length > 0}
         <section class="sidebar-group sidebar-group--separated" aria-label="Warnings">
           <div class="sidebar-group__title">
             <span>Warnings</span>
-            <span>{discover.displayedWarnings.length}</span>
+            <span>{codebase.displayedWarnings.length}</span>
           </div>
           <Button
             bare
             class="sidebar-item"
-            data-command="open.discover.warnings"
-            onclick={() => open("discover", "warnings", "warnings", "warnings", "Warnings")}
+            data-command="open.codebase.warnings"
+            onclick={() => open("codebase", "warnings", "warnings", "warnings", "Warnings")}
           >
             <span class="sidebar-item__label">Review warnings</span>
           </Button>

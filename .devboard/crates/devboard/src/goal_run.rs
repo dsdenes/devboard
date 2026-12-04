@@ -4268,7 +4268,7 @@ impl GoalRun {
     /// and Discover. Flow, Issues, and Agents keep their work exactly as the
     /// TypeScript reset leaves them.
     fn stop_active_work_for_reset(self: &Arc<Self>, app: &Arc<App>) {
-        app.shared.abort_gate("discover");
+        app.shared.abort_gate("codebase");
         app.shared.abort_gate("goal-authoring");
         self.abort_goal_work(app);
     }
@@ -5045,11 +5045,11 @@ fn refuse_flow(app: &Arc<App>, target: &Target) -> bool {
 }
 
 fn refuse_discover(app: &Arc<App>, target: &Target) -> bool {
-    if !app.shared.gate_active("discover") {
+    if !app.shared.gate_active("codebase") {
         return false;
     }
-    let message = app.shared.gate_reason("discover").unwrap_or_else(|| {
-        "A Discover run is active. Finish or stop it before starting other work.".to_string()
+    let message = app.shared.gate_reason("codebase").unwrap_or_else(|| {
+        "A Codebase run is active. Finish or stop it before starting other work.".to_string()
     });
     target.send(error_event(message));
     true

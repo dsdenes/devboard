@@ -1,0 +1,12 @@
+{
+  "name": "saveCodebaseRemote",
+  "method": "POST",
+  "path": "/codebases/remotes",
+  "status": 400,
+  "body": {
+    "type": "about:blank",
+    "title": "Bad Request",
+    "status": 400,
+    "detail": "The request names an unknown operation."
+  }
+}

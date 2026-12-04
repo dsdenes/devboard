@@ -1,0 +1,9 @@
+{
+  "name": "codebaseProject",
+  "method": "POST",
+  "path": "/codebases/scans",
+  "status": 201,
+  "body": {
+    "frames": []
+  }
+}

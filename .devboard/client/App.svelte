@@ -7,7 +7,7 @@
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import ReloadButton from "./lib/components/ReloadButton.svelte";
   import DevboardWorkspace from "./lib/components/DevboardWorkspace.svelte";
-  import DiscoverWorkspace from "./lib/components/DiscoverWorkspace.svelte";
+  import CodebaseWorkspace from "./lib/components/CodebaseWorkspace.svelte";
   import FeedbackOverlay from "./FeedbackOverlay.svelte";
   import FlowMode from "./FlowMode.svelte";
   import GoalWorkspace from "./lib/components/GoalWorkspace.svelte";
@@ -23,7 +23,7 @@
   import { complexity } from "./lib/complexity.svelte";
   import { connection } from "./lib/connection.svelte";
   import { devboardSkills } from "./lib/devboard-skills.svelte";
-  import { discover } from "./lib/discover.svelte";
+  import { codebase } from "./lib/codebase.svelte";
   import { flow } from "./lib/flow.svelte";
   import { goal, goalSkills } from "./lib/goal.svelte";
   import { laneLabel } from "./lib/goal-presentation";
@@ -55,7 +55,7 @@
     cancelReport: () => void;
   }
 
-  const MODES: Mode[] = ["goal", "issues", "flow", "discover", "devboard"];
+  const MODES: Mode[] = ["goal", "issues", "flow", "codebase", "devboard"];
 
   let paletteOpen = $state(false);
   let paletteReturnFocus: HTMLElement | null = null;
@@ -67,7 +67,7 @@
     goal: null,
     issues: null,
     flow: null,
-    discover: null,
+    codebase: null,
     devboard: null,
   };
 
@@ -199,7 +199,7 @@
             : event.key === "3"
               ? "flow"
               : event.key === "4"
-                ? "discover"
+                ? "codebase"
                 : event.key === "5"
                   ? "devboard"
                   : null;
@@ -254,7 +254,7 @@
     goal,
     goalSkills,
     flow,
-    discover,
+    codebase,
     issues,
     goalDrafts,
     layout,
@@ -322,7 +322,7 @@
 
     connection.onOpen(() => {
       goal.resetActiveOperations();
-      discover.resetActiveOperations();
+      codebase.resetActiveOperations();
       providers.resetActiveOperations();
       issues.resetActiveOperations();
       goalDrafts.resetActiveOperations();
@@ -334,7 +334,7 @@
       goalDrafts.handleEvent(record);
       agents.handleEvent(record);
       flow.handleEvent(record);
-      discover.handleEvent(record);
+      codebase.handleEvent(record);
       mcpTools.handleEvent(record);
       ompCommands.handleEvent(record);
       devboardSkills.handleEvent(record);
@@ -358,7 +358,7 @@
             runTitle: goal.runTitle,
             laneLabel,
           },
-          discover,
+          codebase,
           flow,
           issues,
           goalDrafts,
@@ -415,8 +415,8 @@
                 openTab={(tab) => openTab("flow", tab)}
                 closeTab={(tab) => closeTab("flow", tab)}
               />
-            {:else if mode === "discover"}
-              <DiscoverWorkspace tab={workspaceTab("discover")} />
+            {:else if mode === "codebase"}
+              <CodebaseWorkspace tab={workspaceTab("codebase")} />
             {:else}
               <DevboardWorkspace tab={workspaceTab("devboard")} />
             {/if}

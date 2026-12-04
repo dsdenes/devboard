@@ -64,7 +64,7 @@ export const FLOW_PULL_REQUEST_TAB: WorkspaceTab = {
 export const THEME_KEY = "devboard.theme";
 export const PANE_KEY_PREFIX = "paneforge:";
 
-const MODES: Mode[] = ["goal", "issues", "flow", "discover", "devboard"];
+const MODES: Mode[] = ["goal", "issues", "flow", "codebase", "devboard"];
 
 function defaultTab(mode: Mode): WorkspaceTab {
   if (mode === "devboard") {
@@ -84,7 +84,7 @@ export function defaultTabs(): Record<Mode, WorkspaceTab[]> {
     goal: [defaultTab("goal")],
     issues: [defaultTab("issues")],
     flow: [defaultTab("flow")],
-    discover: [defaultTab("discover")],
+    codebase: [defaultTab("codebase")],
     devboard: [defaultTab("devboard")],
   };
 }
@@ -94,7 +94,7 @@ function defaultActive(): Record<Mode, string | null> {
     goal: "overview",
     issues: "overview",
     flow: FLOW_OVERVIEW_TAB.id,
-    discover: "overview",
+    codebase: "overview",
     devboard: "tools",
   };
 }
@@ -104,7 +104,7 @@ function isMode(value: unknown): value is Mode {
     value === "goal" ||
     value === "issues" ||
     value === "flow" ||
-    value === "discover" ||
+    value === "codebase" ||
     value === "devboard"
   );
 }
@@ -166,7 +166,7 @@ function normalizeTab(mode: Mode, tab: WorkspaceTab): WorkspaceTab {
   if (mode === "issues" && tab.kind === "issues") {
     return { ...tab, kind: "queue", id: "issues" };
   }
-  if (mode === "discover" && tab.kind === "term") {
+  if (mode === "codebase" && tab.kind === "term") {
     return { id: "glossary", kind: "glossary", resourceId: "glossary", title: "Glossary" };
   }
   if (mode === "goal" && tab.id === "overview") return { ...tab, title: "Implementation" };

@@ -1,0 +1,15 @@
+{
+  "name": "codebaseAgent",
+  "method": "POST",
+  "path": "/codebases/agent-scans",
+  "status": 201,
+  "body": {
+    "frames": [
+      {
+        "type": "codebaseError",
+        "message": "A Codebase start needs an agent id.",
+        "command": "codebaseAgent"
+      }
+    ]
+  }
+}

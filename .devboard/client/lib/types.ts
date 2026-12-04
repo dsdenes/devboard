@@ -1,4 +1,4 @@
-export type Mode = "goal" | "issues" | "flow" | "discover" | "devboard";
+export type Mode = "goal" | "issues" | "flow" | "codebase" | "devboard";
 export type Theme = "dark" | "light";
 
 /**
@@ -497,7 +497,7 @@ export interface ConceptSignificance {
 /** Significance keyed by bounded context, then concept id. */
 export type GlossarySignificance = Record<string, Record<string, ConceptSignificance>>;
 
-export interface DiscoverSkill {
+export interface CodebaseSkill {
   name: string;
   state: "generated" | "edited" | "missing";
   baseline: string | null;
@@ -506,10 +506,10 @@ export interface DiscoverSkill {
 
 /**
  * A skill page's state: `pending` while the published manifest lists no entry,
- * because no Discover agent has generated the file yet; `missing` stays the
+ * because no Codebase agent has generated the file yet; `missing` stays the
  * published entry whose live file is gone.
  */
-export type DiscoverSkillState = "pending" | DiscoverSkill["state"];
+export type CodebaseSkillState = "pending" | CodebaseSkill["state"];
 
 export interface Freshness {
   project: string;
@@ -638,8 +638,8 @@ export interface RetainedRemoteProject {
   completedAt: string;
 }
 
-/** The target Discover reads and writes: this host, or a saved manual target. */
-export type DiscoverTarget =
+/** The target Codebase reads and writes: this host, or a saved manual target. */
+export type CodebaseTarget =
   | { kind: "host" }
   | {
       kind: "remote";
@@ -651,25 +651,51 @@ export type DiscoverTarget =
     };
 
 /** One discovery card's prompt, as the server read it. */
-export interface DiscoverAgentPrompt {
+export interface CodebaseAgentPrompt {
   agent: string;
   text: string | null;
   error: string | null;
 }
 
+/** The artifact one discovery agent publishes, as the Overview reads it. */
+export interface CodebaseAgentArtifact {
+  name: string | null;
+  path: string | null;
+  exists: boolean;
+}
+
 /** One discovery card's run state and its own prompt file. */
-export interface DiscoverAgentState {
+export interface CodebaseAgentState {
   id: string;
   label: string;
   command: string;
-  state: "idle" | "running" | "succeeded" | "failed";
+  state: "never run" | "idle" | "running" | "answer" | "succeeded" | "failed";
   startedAt: string | null;
   endedAt: string | null;
   error: string | null;
-  prompt: DiscoverAgentPrompt | null;
+  artifact?: CodebaseAgentArtifact;
+  prompt: CodebaseAgentPrompt | null;
 }
 
-export interface DiscoverStatePayload {
+/** One one-time setup step the served checkout still owes Codebase. */
+export interface CodebaseSetupStep {
+  id: string;
+  label: string;
+  satisfied: boolean;
+  reasons: string[];
+  running: boolean;
+  error: string | null;
+}
+
+/** The live setup run the Overview reports and stops. */
+export interface CodebaseSetupRun {
+  step: string;
+  runId: string;
+  startedAt: string;
+  activity: string[];
+}
+
+export interface CodebaseStatePayload {
   active: boolean;
   /**
    * The server's clone-to-first-run phase: `discover_active` holds while no
@@ -694,7 +720,7 @@ export interface DiscoverStatePayload {
    */
   allFailed?: string | null;
   /** The eight discovery cards in sidebar order. */
-  agents: DiscoverAgentState[];
+  agents: CodebaseAgentState[];
   interrupted: boolean;
   stale: boolean;
   warnings: string[];
@@ -706,7 +732,7 @@ export interface DiscoverStatePayload {
   retained: RetainedRemoteProject[];
   /** `owner/name` of the repository being read, or null outside a GitHub remote. */
   repository: string | null;
-  target: DiscoverTarget;
+  target: CodebaseTarget;
   cloning: { url: string } | null;
   /**
    * The live checkout's project while it differs from the selected target. The
@@ -730,10 +756,14 @@ export interface DiscoverStatePayload {
   glossaryUsage: GlossaryUsage;
   glossarySignificance: GlossarySignificance;
   decisions: unknown[];
-  skills: DiscoverSkill[];
+  skills: CodebaseSkill[];
+  /** Additive: an older server sends no setup step, so none renders. */
+  setup?: CodebaseSetupStep[];
+  /** Additive: null unless a setup run is live. */
+  setupRun?: CodebaseSetupRun | null;
 }
 
-export type DiscoverTabId =
+export type CodebaseTabId =
   | "overview"
   | "glossary"
   | "pr-style"
@@ -746,8 +776,8 @@ export type DiscoverTabId =
   | "pr-style-profile"
   | "pr-comment-knowledge-skill";
 
-export interface DiscoverTab {
-  id: DiscoverTabId;
+export interface CodebaseTab {
+  id: CodebaseTabId;
   label: string;
   skill: string | null;
 }

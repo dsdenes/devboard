@@ -554,61 +554,77 @@ pub static ROUTES: &[Route] = &[
         202,
         true
     ),
-    route!("discoverProject", POST, "/discoveries/scans", [], 201, true),
+    route!("codebaseProject", POST, "/codebases/scans", [], 201, true),
     route!(
-        "discoverAgent",
+        "codebaseAgent",
         POST,
-        "/discoveries/agent-scans",
+        "/codebases/agent-scans",
         [body_field!("agent", "agent"), body_field!("count", "count")],
         201,
         true
     ),
     route!(
-        "saveDiscoverRemote",
+        "saveCodebaseRemote",
         POST,
-        "/discoveries/remotes",
+        "/codebases/remotes",
         [body_field!("url", "url")],
         201,
         true
     ),
     route!(
-        "switchDiscoverRemote",
+        "switchCodebaseRemote",
         PATCH,
-        "/discoveries/remotes",
+        "/codebases/remotes",
         [body_field!("url", "url")],
         200,
         false
     ),
     route!(
-        "removeDiscoverRemote",
+        "removeCodebaseRemote",
         DELETE,
-        "/discoveries/remotes/{url}",
+        "/codebases/remotes/{url}",
         [path_field!("url", "url")],
         200,
         false
     ),
     route!(
-        "clearDiscoverRemote",
+        "clearCodebaseRemote",
         DELETE,
-        "/discoveries/remote-selections",
+        "/codebases/remote-selections",
         [],
         200,
         false
     ),
-    route!("stopDiscover", DELETE, "/discoveries/scans", [], 200, false),
+    route!("stopCodebase", DELETE, "/codebases/scans", [], 200, false),
     route!(
-        "answerDiscover",
+        "answerCodebase",
         POST,
-        "/discoveries/answers",
+        "/codebases/answers",
         [body_field!("id", "id"), body_field!("value", "value"),],
         202,
         true
     ),
-    route!("getDiscover", GET, "/discoveries/workspace", [], 200, false),
+    route!(
+        "startCodebaseSetup",
+        POST,
+        "/codebases/setup-scans",
+        [body_field!("step", "step")],
+        201,
+        true
+    ),
+    route!(
+        "stopCodebaseSetup",
+        DELETE,
+        "/codebases/setup-scans",
+        [],
+        200,
+        false
+    ),
+    route!("getCodebase", GET, "/codebases/workspace", [], 200, false),
     route!(
         "confirmGlossaryTerm",
         PUT,
-        "/discoveries/glossary-terms/{id}",
+        "/codebases/glossary-terms/{id}",
         [path_field!("id", "id"), body_field!("context", "context"),],
         200,
         false
@@ -616,7 +632,7 @@ pub static ROUTES: &[Route] = &[
     route!(
         "rejectGlossaryTerm",
         DELETE,
-        "/discoveries/glossary-terms/{id}",
+        "/codebases/glossary-terms/{id}",
         [
             path_field!("id", "id"),
             body_field!("context", "context"),
@@ -1380,7 +1396,7 @@ const REFUSAL_FRAMES: &[&str] = &[
     "error",
     "agentPromptError",
     "askError",
-    "discoverError",
+    "codebaseError",
     "flowError",
     "issuesDraftError",
     "providerError",

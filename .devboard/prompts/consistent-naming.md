@@ -102,7 +102,7 @@ whole word, case-insensitively, so `price` matches `The price` and never `pricel
 ## UbiLang glossary authority
 
 Where `request.json` lists published glossaries at
-`.omp/discover/glossary/<bounded-context>.glossary.yaml`, that glossary is the authoritative
+`.omp/codebase/glossary/<bounded-context>.glossary.yaml`, that glossary is the authoritative
 vocabulary of its bounded context. Read each listed file before you file.
 
 - A concept a glossary defines has one preferred label. Name it in `## Glossary` with the glossary
@@ -115,7 +115,7 @@ vocabulary of its bounded context. Read each listed file before you file.
 - With no glossary published for a concept, the skill governs naming on its own and the domain's
   own established names are the reference.
 
-Never edit or create a glossary. Discover owns `.omp/discover/glossary/**`.
+Never edit or create a glossary. Codebase owns `.omp/codebase/glossary/**`.
 
 ## Evidence
 

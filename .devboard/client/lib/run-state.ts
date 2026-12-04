@@ -45,11 +45,11 @@ export function flowRunState(status: string, hasQuestion: boolean): RunState {
 }
 
 /**
- * The Discover rail's dot: any agent's pending question outranks the live run,
+ * The Codebase rail's dot: any agent's pending question outranks the live run,
  * and a failed agent or stale artifacts need the operator before the mode
  * reports idle. `busy` is a transient change the operator started.
  */
-export function discoverModeState(facts: {
+export function codebaseModeState(facts: {
   active: boolean;
   stale: boolean;
   busy: boolean;
@@ -78,8 +78,8 @@ export function runStateTone(state: RunState): BadgeTone | undefined {
   }
 }
 
-/** One Discover agent's own entry state; a pending question means the run waits. */
-export function discoverAgentRunState(
+/** One Codebase agent's own entry state; a pending question means the run waits. */
+export function codebaseAgentRunState(
   status: string | null,
   hasQuestion: boolean,
 ): RunState {
@@ -93,7 +93,7 @@ export function discoverAgentRunState(
  * The eight-agent Run all suite's own entry state. The Overview entry is the
  * only entry sourced by the suite: starting one agent never marks it.
  */
-export function discoverSuiteRunState(
+export function codebaseSuiteRunState(
   runningAll: boolean,
   failed: boolean,
   hasQuestion: boolean,
@@ -119,23 +119,23 @@ export function agentLifecycleRunState(lifecycle: string, hasQuestion: boolean):
 }
 
 /** What the last run of one discovery function did, or that it never ran. */
-export type DiscoverRunOutcome = "never" | "running" | "answer" | "succeeded" | "failed";
+export type CodebaseRunOutcome = "never" | "running" | "answer" | "succeeded" | "failed";
 
-/** One Discover entry's last-run line: its word, its time, and its tooltip. */
-export interface DiscoverRunSummary {
-  outcome: DiscoverRunOutcome;
+/** One Codebase entry's last-run line: its word, its time, and its tooltip. */
+export interface CodebaseRunSummary {
+  outcome: CodebaseRunOutcome;
   text: string;
   title: string;
 }
 
 /**
- * The one last-run reading every Discover section, agent, and skill entry
+ * The one last-run reading every Codebase section, agent, and skill entry
  * shows. A live run or a waiting question names its start; a finished run
  * names its end. "Never run" is a real result, not an idle label: the server
  * resolves a published artifact to a success, so only a function with neither
  * a record nor an artifact reaches it.
  */
-export function discoverRunSummary(
+export function codebaseRunSummary(
   agent:
     | {
         state?: string | null;
@@ -147,16 +147,17 @@ export function discoverRunSummary(
     | undefined,
   hasQuestion = false,
   now: number = Date.now(),
-): DiscoverRunSummary {
+): CodebaseRunSummary {
   const state = agent?.state ?? "idle";
   const error = agent?.error ?? "";
   const detail = error.length > 0 ? `: ${error}` : "";
 
-  if (state === "running") {
+  if (state === "running" || state === "answer") {
+    const waiting = hasQuestion || state === "answer";
     const at = agent?.startedAt ?? null;
     const elapsed = at === null ? "" : relativeTime(at, now);
     const started = elapsed.length > 0 ? ` · started ${elapsed}` : "";
-    return hasQuestion
+    return waiting
       ? {
           outcome: "answer",
           text: `Waiting for an answer${started}`,

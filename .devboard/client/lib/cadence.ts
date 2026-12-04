@@ -33,7 +33,7 @@ export const RESOURCE_CADENCE_MS: Readonly<Record<string, ResourceCadence>> = {
   getGoal: { background: 10_000, body: 2_000, live: 0 },
   getIssues: { background: 10_000, body: 2_000, live: 0 },
   getFlow: { background: 10_000, body: 2_000, live: 1_000 },
-  getDiscover: { background: 10_000, body: 2_000, live: 1_000 },
+  getCodebase: { background: 10_000, body: 2_000, live: 1_000 },
   getGoalDrafts: { background: 10_000, body: 2_000, live: 0 },
   listRecords: { background: 10_000, body: 10_000, live: 0 },
   getSkills: { background: 10_000, body: 10_000, live: 0 },

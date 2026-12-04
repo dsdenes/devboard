@@ -2,20 +2,20 @@
  * The reads the surfaces on screen ask for, with the scope each one earns.
  *
  * One plan per render pass: the background chrome always shows the status,
- * goal draft, issue, flow, discover, goal, agent, and provider resources; the
+ * goal draft, issue, flow, codebase, goal, agent, and provider resources; the
  * active mode's body adds its own tab's resource; and the two goal-mode-only
  * resources follow the Goal mode. Nothing a closed surface, a hidden mode, or
  * a closed tab shows is claimed, so the scheduler never reads it.
  *
  * `live` is emitted only while the open body's snapshot reports a run that is
  * running or paused: an agent page whose agent runs, a run tab whose run is
- * live, and the Flow and Discover bodies while their own run is active.
+ * live, and the Flow and Codebase bodies while their own run is active.
  */
 import { agentRegistry } from "../../lib/agent-registry.ts";
 import type { AgentSnapshot } from "./types";
 import { agents } from "./agents.svelte";
 import { connection } from "./connection.svelte";
-import { discover } from "./discover.svelte";
+import { codebase } from "./codebase.svelte";
 import { flow } from "./flow.svelte";
 import { goalDrafts } from "./goal-drafts.svelte";
 import { issues } from "./issues.svelte";
@@ -44,7 +44,7 @@ export function backgroundClaims(): PollClaim[] {
     { command: { type: "getGoal" }, scope: "background" },
     { command: { type: "getIssues" }, scope: "background" },
     { command: { type: "getFlow" }, scope: "background" },
-    { command: { type: "getDiscover" }, scope: "background" },
+    { command: { type: "getCodebase" }, scope: "background" },
     { command: { type: "getGoalDrafts" }, scope: "background" },
     { command: { type: "getAgents" }, scope: "background" },
     { command: { type: "getProviders" }, scope: "background" },
@@ -75,8 +75,8 @@ export function bodyClaims(): PollClaim[] {
       return issuesClaims(tab.kind, tab.resourceId);
     case "flow":
       return flowClaims();
-    case "discover":
-      return discoverClaims();
+    case "codebase":
+      return codebaseClaims();
     case "devboard":
       return devboardClaims(tab.kind);
   }
@@ -103,9 +103,9 @@ function flowClaims(): PollClaim[] {
   return claims;
 }
 
-function discoverClaims(): PollClaim[] {
-  const claims: PollClaim[] = [{ command: { type: "getDiscover" }, scope: "body" }];
-  if (discoverLive()) claims.push({ command: { type: "getDiscover" }, scope: "live" });
+function codebaseClaims(): PollClaim[] {
+  const claims: PollClaim[] = [{ command: { type: "getCodebase" }, scope: "body" }];
+  if (codebaseLive()) claims.push({ command: { type: "getCodebase" }, scope: "live" });
   return claims;
 }
 
@@ -136,11 +136,11 @@ function flowLive(): boolean {
   return flow.status === "running" || flow.goalCreation !== null;
 }
 
-/** True while the Discover body shows a run of its own. */
-function discoverLive(): boolean {
-  if (discover.active || discover.starting) return true;
-  if (discover.runningAll) return true;
-  return (discover.state?.agents ?? []).some((agent) => agent.state === "running");
+/** True while the Codebase body shows a run of its own. */
+function codebaseLive(): boolean {
+  if (codebase.active || codebase.starting) return true;
+  if (codebase.runningAll) return true;
+  return (codebase.state?.agents ?? []).some((agent) => agent.state === "running");
 }
 
 /** True while one background agent reports a run the page must follow. */

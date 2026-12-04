@@ -267,6 +267,15 @@ impl Stub {
             return Ok(());
         }
 
+        if self.arguments.contains("setup")
+            && text
+                .as_deref()
+                .is_some_and(|text| text.contains("codebase-setup-"))
+        {
+            self.log(&format!("prompt {first_line}"));
+            return self.run_setup_step(text.as_deref().unwrap_or(""));
+        }
+
         if self.arguments.contains("discover") {
             let commands = [
                 "/discover-sheet",

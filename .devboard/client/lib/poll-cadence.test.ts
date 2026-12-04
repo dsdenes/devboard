@@ -23,12 +23,12 @@ const { layout } = await import("./layout.svelte");
 const { agents } = await import("./agents.svelte");
 const { issues } = await import("./issues.svelte");
 const { flow } = await import("./flow.svelte");
-const { discover } = await import("./discover.svelte");
+const { codebase } = await import("./codebase.svelte");
 const { REST_OPERATIONS } = await import("./rest-map");
 const { RESOURCE_CADENCE_MS, ONE_SHOT_READS, cadenceFor } = await import("./cadence");
 const { pollClaims } = await import("./poll-plan");
 
-import type { AgentSnapshot, DiscoverStatePayload, IssuesSnapshot, Mode } from "./types";
+import type { AgentSnapshot, CodebaseStatePayload, IssuesSnapshot, Mode } from "./types";
 import type { WorkspaceTab } from "./layout.svelte";
 
 /** Resolves the promise chains a read starts without waiting on real timers. */
@@ -306,9 +306,9 @@ afterEach(() => {
   issues.resetActiveOperations();
   flow.status = "none";
   flow.goalCreation = null;
-  discover.active = false;
-  discover.starting = false;
-  discover.runningAll = false;
+  codebase.active = false;
+  codebase.starting = false;
+  codebase.runningAll = false;
   Date.now = realNow;
   setGlobal("window", realWindow);
   setGlobal("fetch", realFetch);
@@ -354,7 +354,7 @@ test("cadence of the Goal mode: background chrome and the Implementation body", 
   expectCadence(page.paths, "/skills", 5, 7);
   expectCadence(page.paths, "/issues", 5, 7);
   expectCadence(page.paths, "/flows", 5, 7);
-  expectCadence(page.paths, "/discoveries/workspace", 5, 7);
+  expectCadence(page.paths, "/codebases/workspace", 5, 7);
   expectCadence(page.paths, "/goal-drafts", 5, 7);
   expectCadence(page.paths, "/version", 1, 3);
   expectCadence(page.paths, "/agents", 0, 2);
@@ -372,7 +372,7 @@ test("cadence of the Issues Overview body", async () => {
   expectCadence(page.paths, "/issues", 29, 31);
   expectCadence(page.paths, "/goal", 5, 7);
   expectCadence(page.paths, "/flows", 5, 7);
-  expectCadence(page.paths, "/discoveries/workspace", 5, 7);
+  expectCadence(page.paths, "/codebases/workspace", 5, 7);
   expectCadence(page.paths, "/goal-drafts", 5, 7);
   expectCadence(page.paths, "/version", 1, 3);
   expectCadence(page.paths, "/agents", 0, 2);
@@ -396,7 +396,7 @@ test("cadence of the Devboard Auto Scout body", async () => {
   expectCadence(page.paths, "/goal", 5, 7);
   expectCadence(page.paths, "/issues", 5, 7);
   expectCadence(page.paths, "/flows", 5, 7);
-  expectCadence(page.paths, "/discoveries/workspace", 5, 7);
+  expectCadence(page.paths, "/codebases/workspace", 5, 7);
   expectCadence(page.paths, "/goal-drafts", 5, 7);
   expectCadence(page.paths, "/version", 1, 3);
   expectCadence(page.paths, "/providers", 0, 2);
@@ -484,11 +484,11 @@ test("cadence of a live Flow body follows its run every second", async () => {
   expectCadence(page.paths, "/goal", 5, 7);
 });
 
-test("cadence of a live Discover body follows its run every second", async () => {
-  discover.active = true;
-  const page = await openPage("discover");
+test("cadence of a live Codebase body follows its run every second", async () => {
+  codebase.active = true;
+  const page = await openPage("codebase");
   await page.clock.advance(60_000);
-  expectCadence(page.paths, "/discoveries/workspace", 59, 61);
+  expectCadence(page.paths, "/codebases/workspace", 59, 61);
   expectCadence(page.paths, "/goal", 5, 7);
 });
 
@@ -564,7 +564,7 @@ test("cadence issues nothing while the document is hidden", async () => {
     "/goal",
     "/issues",
     "/flows",
-    "/discoveries/workspace",
+    "/codebases/workspace",
     "/goal-drafts",
     "/records",
     "/skills",
@@ -575,18 +575,18 @@ test("cadence issues nothing while the document is hidden", async () => {
   }
 });
 
-test("cadence of a live Discover body keeps the background reads on time", async () => {
+test("cadence of a live Codebase body keeps the background reads on time", async () => {
   // One agent reporting itself running is the live body; its snapshot replaces
   // the store's state on every read, exactly as the real one does. A plan
   // recomputation may not postpone the resources the body does not own.
   const running = {
-    agents: [{ id: "scout", label: "Scout", command: "discover", state: "running" }],
-  } as unknown as DiscoverStatePayload;
-  discover.state = running;
-  const page = await openPage("discover");
+    agents: [{ id: "scout", label: "Scout", command: "codebase", state: "running" }],
+  } as unknown as CodebaseStatePayload;
+  codebase.state = running;
+  const page = await openPage("codebase");
   for (let step = 0; step < 10; step += 1) {
     await page.clock.advance(2_000);
-    discover.state = { ...running } as unknown as DiscoverStatePayload;
+    codebase.state = { ...running } as unknown as CodebaseStatePayload;
     await settle();
   }
   expectCadence(page.paths, "/goal", 2, 3);
@@ -597,7 +597,7 @@ test("cadence of a fresh Issues connect reads only what is on screen", async () 
   const page = await openPage("issues", ISSUES_OVERVIEW);
   expect([...page.paths].sort()).toEqual([
     "/agents",
-    "/discoveries/workspace",
+    "/codebases/workspace",
     "/flows",
     "/goal",
     "/goal-drafts",

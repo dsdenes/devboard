@@ -363,7 +363,7 @@ fn sigterm_ends_the_child_and_removes_the_staging() {
         let client = reqwest::Client::new();
         client
             .post(format!(
-                "http://127.0.0.1:{}/discoveries/agent-scans",
+                "http://127.0.0.1:{}/codebases/agent-scans",
                 dashboard.port
             ))
             .header("accept", "application/json")
@@ -375,7 +375,7 @@ fn sigterm_ends_the_child_and_removes_the_staging() {
         loop {
             let response = client
                 .get(format!(
-                    "http://127.0.0.1:{}/discoveries/workspace",
+                    "http://127.0.0.1:{}/codebases/workspace",
                     dashboard.port
                 ))
                 .header("accept", "application/json")
@@ -385,7 +385,7 @@ fn sigterm_ends_the_child_and_removes_the_staging() {
             let body: Value = response.json().await.expect("JSON");
             if let Some(run_id) = body["frames"].as_array().and_then(|frames| {
                 frames.iter().find_map(|frame| {
-                    if frame["type"] == "discoverState" {
+                    if frame["type"] == "codebaseState" {
                         frame["state"]["runId"].as_str().map(str::to_string)
                     } else {
                         None
@@ -401,7 +401,7 @@ fn sigterm_ends_the_child_and_removes_the_staging() {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     });
-    let staging = dashboard.repo.join(".omp/discover/staging").join(&run_id);
+    let staging = dashboard.repo.join(".omp/codebase/staging").join(&run_id);
     let deadline = Instant::now() + Duration::from_secs(30);
     while !staging.exists() {
         if Instant::now() >= deadline {

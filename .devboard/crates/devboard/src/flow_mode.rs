@@ -917,11 +917,11 @@ pub fn init(app: &Arc<App>) {
 /// Goal Mode own the checkout while they work, so Flow refuses to start or
 /// merge beside them.
 fn default_checkout_blocker(app: &Arc<App>) -> Option<CheckoutBlocker> {
-    if app.shared.gate_active("discover") {
+    if app.shared.gate_active("codebase") {
         return Some(CheckoutBlocker {
-            label: "Discover is active (a Discover run)".to_string(),
-            start: "Stop it in Discover before starting Flow work.".to_string(),
-            merge: "Stop it in Discover before starting Flow work.".to_string(),
+            label: "Codebase is active (a Codebase run)".to_string(),
+            start: "Stop it in Codebase before starting Flow work.".to_string(),
+            merge: "Stop it in Codebase before starting Flow work.".to_string(),
         });
     }
     if app.shared.gate_active("goal-run") || app.shared.gate_active("goal-authoring") {

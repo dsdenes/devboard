@@ -647,7 +647,7 @@ async fn retired_command_frames_change_no_state() {
         json!({"type": "createGoal"}),
         json!({"type": "setResources", "maxAgentPeers": 2}),
         json!({"type": "startFlowImplementation"}),
-        json!({"type": "discoverProject"}),
+        json!({"type": "codebaseProject"}),
         json!({"type": "unknownCommand"}),
     ];
     for frame in frames {

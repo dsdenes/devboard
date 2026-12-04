@@ -402,69 +402,69 @@
       "status": 202,
       "creation": true
     },
-    "discoverProject": {
+    "codebaseProject": {
       "method": "POST",
-      "path": "/discoveries/scans",
+      "path": "/codebases/scans",
       "status": 201,
       "creation": true
     },
-    "discoverAgent": {
+    "codebaseAgent": {
       "method": "POST",
-      "path": "/discoveries/agent-scans",
+      "path": "/codebases/agent-scans",
       "status": 201,
       "creation": true
     },
-    "saveDiscoverRemote": {
+    "saveCodebaseRemote": {
       "method": "POST",
-      "path": "/discoveries/remotes",
+      "path": "/codebases/remotes",
       "status": 201,
       "creation": true
     },
-    "switchDiscoverRemote": {
+    "switchCodebaseRemote": {
       "method": "PATCH",
-      "path": "/discoveries/remotes",
+      "path": "/codebases/remotes",
       "status": 200,
       "creation": false
     },
-    "removeDiscoverRemote": {
+    "removeCodebaseRemote": {
       "method": "DELETE",
-      "path": "/discoveries/remotes/{url}",
+      "path": "/codebases/remotes/{url}",
       "status": 200,
       "creation": false
     },
-    "clearDiscoverRemote": {
+    "clearCodebaseRemote": {
       "method": "DELETE",
-      "path": "/discoveries/remote-selections",
+      "path": "/codebases/remote-selections",
       "status": 200,
       "creation": false
     },
-    "stopDiscover": {
+    "stopCodebase": {
       "method": "DELETE",
-      "path": "/discoveries/scans",
+      "path": "/codebases/scans",
       "status": 200,
       "creation": false
     },
-    "answerDiscover": {
+    "answerCodebase": {
       "method": "POST",
-      "path": "/discoveries/answers",
+      "path": "/codebases/answers",
       "status": 202,
       "creation": true
     },
-    "getDiscover": {
+    "getCodebase": {
       "method": "GET",
-      "path": "/discoveries/workspace",
+      "path": "/codebases/workspace",
       "status": 200,
       "creation": false
     },
     "confirmGlossaryTerm": {
       "method": "PUT",
-      "path": "/discoveries/glossary-terms/{id}",
+      "path": "/codebases/glossary-terms/{id}",
       "status": 200,
       "creation": false
     },
     "rejectGlossaryTerm": {
       "method": "DELETE",
-      "path": "/discoveries/glossary-terms/{id}",
+      "path": "/codebases/glossary-terms/{id}",
       "status": 200,
       "creation": false
     },
@@ -521,6 +521,18 @@
       "path": "/provider-refreshes",
       "status": 202,
       "creation": true
+    },
+    "startCodebaseSetup": {
+      "method": "POST",
+      "path": "/codebases/setup-scans",
+      "status": 201,
+      "creation": true
+    },
+    "stopCodebaseSetup": {
+      "method": "DELETE",
+      "path": "/codebases/setup-scans",
+      "status": 200,
+      "creation": false
     }
   }
 }

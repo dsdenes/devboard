@@ -166,6 +166,10 @@
     {
       "name": "asOf",
       "reason": "the instant a snapshot observed the family, which differs per run"
+    },
+    {
+      "name": "setup",
+      "reason": "the served host's one-time setup state and installed toolchain (ast-grep on PATH), which differs per installation"
     }
   ]
 }

@@ -9,7 +9,7 @@
         "type": "implementationResetStarted"
       },
       {
-        "type": "discoverState",
+        "type": "codebaseState",
         "state": {
           "active": false,
           "starting": false,
@@ -24,10 +24,15 @@
               "id": "sheet",
               "label": "Data Sheet",
               "command": "/discover-sheet",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "sheet",
                 "text": null,
@@ -38,10 +43,15 @@
               "id": "discover-testing-strategy",
               "label": "Testing Strategy",
               "command": "/discover-testing-strategy",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "discover-testing-strategy",
                 "text": null,
@@ -52,10 +62,15 @@
               "id": "discover-naming-conventions",
               "label": "Naming Conventions",
               "command": "/discover-naming-conventions",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "discover-naming-conventions",
                 "text": null,
@@ -66,10 +81,15 @@
               "id": "discover-coding-conventions",
               "label": "Coding Conventions",
               "command": "/discover-coding-conventions",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "discover-coding-conventions",
                 "text": null,
@@ -80,10 +100,15 @@
               "id": "discover-architecture-boundaries",
               "label": "Architecture & Boundaries",
               "command": "/discover-architecture-boundaries",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "discover-architecture-boundaries",
                 "text": null,
@@ -94,10 +119,15 @@
               "id": "discover-glossary",
               "label": "Glossary Agent",
               "command": "/discover-glossary",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "discover-glossary",
                 "text": null,
@@ -108,10 +138,15 @@
               "id": "discover-pr-style",
               "label": "PR Style",
               "command": "/discover-pr-style",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "discover-pr-style",
                 "text": null,
@@ -122,10 +157,15 @@
               "id": "discover-pr-knowledge",
               "label": "PR Comment Knowledge",
               "command": "/discover-pr-knowledge",
-              "state": "idle",
+              "state": "never run",
               "startedAt": null,
               "endedAt": null,
               "error": null,
+              "artifact": {
+                "name": null,
+                "path": null,
+                "exists": false
+              },
               "prompt": {
                 "agent": "discover-pr-knowledge",
                 "text": null,
@@ -158,7 +198,9 @@
           "glossaryUsage": {},
           "glossarySignificance": {},
           "decisions": [],
-          "skills": []
+          "skills": [],
+          "setup": [],
+          "setupRun": null
         }
       }
     ]

@@ -2105,7 +2105,7 @@ fn staging_directory(context: &McpContext, value: Option<&Value>) -> Result<Path
     let root = context
         .repo_dir
         .join(".omp")
-        .join("discover")
+        .join("codebase")
         .join("staging");
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     let (directory, _) = resolve_within(&root, value, "stagingDir", true)?;
@@ -2158,8 +2158,8 @@ fn stage_discover_pr_style(
     let Some(facts) = profile.get("facts").and_then(Value::as_object) else {
         return Err("profile.facts must be the analyzer's structured facts.".to_string());
     };
-    let text = crate::discover_mode::discover_skill_text("pr-style-profile", description, body);
-    crate::discover_mode::validate_prose_skill_text(
+    let text = crate::codebase_mode::discover_skill_text("pr-style-profile", description, body);
+    crate::codebase_mode::validate_prose_skill_text(
         "pr-style-profile",
         &text,
         "skills/pr-style-profile/SKILL.md",
@@ -2229,9 +2229,9 @@ fn stage_discover_glossary(
         format!("{yaml}\n")
     };
     let source = format!("glossary/{bounded_context}.glossary.yaml");
-    let files = crate::discover_mode::host_files(&context.repo_dir);
+    let files = crate::codebase_mode::host_files(&context.repo_dir);
     if let Err(error) =
-        crate::discover_mode::parse_glossary(&text, &source, &context.repo_dir, &files, false, true)
+        crate::codebase_mode::parse_glossary(&text, &source, &context.repo_dir, &files, false, true)
     {
         // A content error is the agent's to repair in this same turn. Return
         // it as a result, not a failed call, so the peer keeps its turn and
@@ -2259,14 +2259,14 @@ fn stage_discover_significance(
 fn stage_discover_skill(context: &McpContext, args: &Map<String, Value>) -> Result<Value, String> {
     let directory = staging_directory(context, args.get("stagingDir"))?;
     let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
-    let running_agent = environment_value(context, crate::discover_mode::DISCOVER_AGENT_ENV)
+    let running_agent = environment_value(context, crate::codebase_mode::DISCOVER_AGENT_ENV)
         .filter(|agent| !agent.is_empty());
     match running_agent {
         Some(agent) => {
-            let owned = crate::discover_mode::owned_skills(agent).ok_or_else(|| {
+            let owned = crate::codebase_mode::owned_skills(agent).ok_or_else(|| {
                 format!(
                     "{} names no Discover agent: {agent}.",
-                    crate::discover_mode::DISCOVER_AGENT_ENV
+                    crate::codebase_mode::DISCOVER_AGENT_ENV
                 )
             })?;
             if !owned.iter().any(|skill| skill.as_str() == name) {
@@ -2299,10 +2299,10 @@ fn stage_discover_skill(context: &McpContext, args: &Map<String, Value>) -> Resu
     if description.contains('\r') || description.contains('\n') {
         return Err("description must be one line.".to_string());
     }
-    if description.chars().count() > crate::discover_mode::SKILL_DESCRIPTION_MAX_CHARS {
+    if description.chars().count() > crate::codebase_mode::SKILL_DESCRIPTION_MAX_CHARS {
         return Err(format!(
             "description must be at most {} characters.",
-            crate::discover_mode::SKILL_DESCRIPTION_MAX_CHARS
+            crate::codebase_mode::SKILL_DESCRIPTION_MAX_CHARS
         ));
     }
     let body = args.get("body").and_then(Value::as_str).unwrap_or_default();
@@ -2310,12 +2310,12 @@ fn stage_discover_skill(context: &McpContext, args: &Map<String, Value>) -> Resu
         return Err("body must start with a level-one heading.".to_string());
     }
     let body = body.trim_end();
-    let text = crate::discover_mode::discover_skill_text(name, description, body);
+    let text = crate::codebase_mode::discover_skill_text(name, description, body);
     let label = format!("skills/{name}/SKILL.md");
     if name == "pr-style-profile" || name == "pr-comment-knowledge" {
-        crate::discover_mode::validate_prose_skill_text(name, &text, &label).map(|_| ())?;
+        crate::codebase_mode::validate_prose_skill_text(name, &text, &label).map(|_| ())?;
     } else {
-        crate::discover_mode::validate_skill_text(name, &text, &label).map(|_| ())?;
+        crate::codebase_mode::validate_skill_text(name, &text, &label).map(|_| ())?;
     }
     let path = directory.join("skills").join(name).join("SKILL.md");
     if let Some(parent) = path.parent() {
@@ -4301,7 +4301,7 @@ mod glossary_stage_tests {
         std::fs::create_dir_all(root.join("src")).expect("a host source directory");
         std::fs::write(root.join("src/order.ts"), "export const order = 1;\n")
             .expect("a host source file");
-        let staging = root.join(".omp/discover/staging/run-test");
+        let staging = root.join(".omp/codebase/staging/run-test");
         std::fs::create_dir_all(&staging).expect("a staging directory");
         let context = McpContext {
             repo_dir: root.clone(),

@@ -12,14 +12,14 @@
   import Target from "lucide-svelte/icons/target";
   import Trash2 from "lucide-svelte/icons/trash-2";
   import Workflow from "lucide-svelte/icons/workflow";
-  import { discover } from "../discover.svelte";
+  import { codebase } from "../codebase.svelte";
   import { flow } from "../flow.svelte";
   import { issues } from "../issues.svelte";
   import { goal } from "../goal.svelte";
   import { layout } from "../layout.svelte";
   import { notifications } from "../notifications.svelte";
   import {
-    discoverModeState,
+    codebaseModeState,
     flowRunState,
     issuesRunState,
     modeStateOf,
@@ -86,17 +86,17 @@
           ? "attention"
           : "idle",
   );
-  const discoverQuestion = $derived(
-    discover.question !== null ||
-      Object.values(discover.agentQuestions).some((question) => question !== null),
+  const codebaseQuestion = $derived(
+    codebase.question !== null ||
+      Object.values(codebase.agentQuestions).some((question) => question !== null),
   );
-  const discoverState = $derived<ModeState>(
-    discoverModeState({
-      active: discover.active,
-      stale: discover.stale,
-      busy: discover.busy !== null,
-      hasQuestion: discoverQuestion,
-      hasFailedAgent: discover.errorAgent !== null,
+  const codebaseState = $derived<ModeState>(
+    codebaseModeState({
+      active: codebase.active,
+      stale: codebase.stale,
+      busy: codebase.busy !== null,
+      hasQuestion: codebaseQuestion,
+      hasFailedAgent: codebase.errorAgent !== null,
     }),
   );
 
@@ -148,7 +148,7 @@
   // The rail declares the tabs pattern, so it owns that pattern's inputs: one
   // Tab stop, carried by the selected tab, plus arrows, Home, and End that move
   // focus and selection together.
-  const modes: Mode[] = ["goal", "issues", "flow", "discover", "devboard"];
+  const modes: Mode[] = ["goal", "issues", "flow", "codebase", "devboard"];
 
   function focusMode(mode: Mode): void {
     layout.setMode(mode);
@@ -272,25 +272,25 @@
     <Tooltip.Root>
       <Tooltip.Trigger
         role="tab"
-        id="mode-discover-tab"
-        aria-controls="workspace-discover"
-        aria-selected={layout.mode === "discover"}
-        tabindex={layout.mode === "discover" ? 0 : -1}
-        aria-label={modeLabel("Discover (Alt+4)", discoverState)}
-        title={modeLabel("Discover — Alt+4", discoverState)}
-        data-testid="mode-discover"
-        data-command="view.mode.discover"
+        id="mode-codebase-tab"
+        aria-controls="workspace-codebase"
+        aria-selected={layout.mode === "codebase"}
+        tabindex={layout.mode === "codebase" ? 0 : -1}
+        aria-label={modeLabel("Codebase (Alt+4)", codebaseState)}
+        title={modeLabel("Codebase — Alt+4", codebaseState)}
+        data-testid="mode-codebase"
+        data-command="view.mode.codebase"
         class="activity-tab"
-        onclick={() => layout.setMode("discover")}
+        onclick={() => layout.setMode("codebase")}
       >
         <Compass size={18} strokeWidth={1.7} aria-hidden="true" />
-        <span class="activity-tab__label">Discover</span>
-        {#if discoverState !== null}
-          <span class="activity-tab__state" data-state={discoverState} aria-hidden="true"></span>
+        <span class="activity-tab__label">Codebase</span>
+        {#if codebaseState !== null}
+          <span class="activity-tab__state" data-state={codebaseState} aria-hidden="true"></span>
         {/if}
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Content sideOffset={6} class={tooltipClass}>Discover — Alt+4</Tooltip.Content>
+        <Tooltip.Content sideOffset={6} class={tooltipClass}>Codebase — Alt+4</Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
 

@@ -512,7 +512,7 @@ pub fn route_cases() -> Vec<Case> {
             );
             if matches!(
                 route.command,
-                "discoverAgent" | "discoverProject" | "startRun"
+                "codebaseAgent" | "codebaseProject" | "startRun"
             ) {
                 case.answer = Answer::Envelope;
             }
@@ -1384,7 +1384,7 @@ mod tests {
             "getIssues",
             "getGoalDrafts",
             "getAgents",
-            "getDiscover",
+            "getCodebase",
             "getProviders",
             "getVersion",
         ] {
@@ -1570,7 +1570,7 @@ mod tests {
             &case(Answer::Envelope),
             &recorded,
             &allowlist(&[]),
-            &observed(r#"{"frames":[{"type":"discoverError"}]}"#),
+            &observed(r#"{"frames":[{"type":"codebaseError"}]}"#),
         )
         .expect("the frames of an envelope row are not pinned");
         let error = check(

@@ -1,0 +1,15 @@
+{
+  "name": "stopCodebaseSetup",
+  "method": "DELETE",
+  "path": "/codebases/setup-scans",
+  "status": 200,
+  "body": {
+    "frames": [
+      {
+        "type": "codebaseError",
+        "message": "No Codebase setup run is active.",
+        "command": "stopCodebaseSetup"
+      }
+    ]
+  }
+}

@@ -59,12 +59,12 @@ usage. Do not reinterpret an invalid argument as a different selection.
 ## Discover runs
 
 When the first argument is an existing directory under
-`<host>/.omp/discover/staging/`, this is the Discover PR Comment Knowledge
+`<host>/.omp/codebase/staging/`, this is the Discover PR Comment Knowledge
 agent. Its arguments are `<staging-dir> <count>`:
 
 - `count` is `0` (all history) or a positive integer (the newest N), default
   `100`. The page validates it before start and names any refusal.
-- The published state is `<host>/.omp/discover/pr-comment-knowledge.json`; the
+- The published state is `<host>/.omp/codebase/pr-comment-knowledge.json`; the
   skill is `<host>/.omp/skills/pr-comment-knowledge/SKILL.md`, rendered by
   publication from the staged facts. A Discover run never writes
   `<host>/.agents/skills/**`, never calls `discover_skill_stage`, and never
@@ -78,7 +78,7 @@ agent. Its arguments are `<staging-dir> <count>`:
   one they prove wrong, and move unresolved disagreement to `open`. The same
   human-comments-only rule applies: descriptions, diffs, commits, bots, CI,
   and linked issues are not sources.
-- Collect into `<host>/.omp/discover/pr-comment-knowledge-raw/` with
+- Collect into `<host>/.omp/codebase/pr-comment-knowledge-raw/` with
   `bash .omp/commands/discover-pr-knowledge.sh <count|all> <owner/repo> <dir>`.
 - Stage exactly one document with `discover_pr_knowledge_stage`:
 

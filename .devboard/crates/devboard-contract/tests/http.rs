@@ -181,7 +181,7 @@ fn a_recorded_refusal_fails_only_the_row_that_names_a_live_request() {
     };
     assert!(!names_no_live_request(case("getVersion")));
     assert!(names_no_live_request(case("acceptFlowDecision")));
-    assert!(names_no_live_request(case("saveDiscoverRemote")));
+    assert!(names_no_live_request(case("saveCodebaseRemote")));
 
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         assert_route_status(case("getVersion"), &refusal(case("getVersion")))
@@ -199,8 +199,8 @@ fn a_recorded_refusal_fails_only_the_row_that_names_a_live_request() {
         &refusal(case("acceptFlowDecision")),
     );
     assert_route_status(
-        case("saveDiscoverRemote"),
-        &refusal(case("saveDiscoverRemote")),
+        case("saveCodebaseRemote"),
+        &refusal(case("saveCodebaseRemote")),
     );
 }
 
@@ -294,7 +294,7 @@ fn discover_state(body: &mut Value) -> &mut Value {
         .as_array_mut()
         .expect("the frames envelope")
         .iter_mut()
-        .find(|frame| frame["type"] == "discoverState")
+        .find(|frame| frame["type"] == "codebaseState")
         .expect("a Discover state frame")
         .get_mut("state")
         .expect("the Discover state")
@@ -410,8 +410,8 @@ async fn the_fixture_repository_names_its_own_origin_inside_a_foreign_checkout()
         .expect("a dashboard");
     let case = http_table::all_cases()
         .into_iter()
-        .find(|case| case.name == "getDiscover")
-        .expect("the getDiscover row");
+        .find(|case| case.name == "getCodebase")
+        .expect("the getCodebase row");
     let observed = http_table::send(&http_table::client(), &fixture.base, &case)
         .await
         .expect("the Discover answer");

@@ -56,7 +56,7 @@ Arguments (empty means the current checkout): $ARGUMENTS
 ## Discover run
 
 When the only argument is an existing directory under
-`<host>/.omp/discover/staging/`, this is the Discover PR Style agent. The run
+`<host>/.omp/codebase/staging/`, this is the Discover PR Style agent. The run
 produces the same analyzer bytes for publication instead of a standalone file:
 
 1. Resolve `<devboard>` exactly as below.

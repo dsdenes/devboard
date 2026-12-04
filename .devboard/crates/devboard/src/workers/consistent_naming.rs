@@ -84,7 +84,7 @@ pub const DEFAULT_SKILL_DIRECTORY: &str = ".omp/skills/devboard-consistent-namin
 pub const SKILL_FILE: &str = "SKILL.md";
 
 /// Where Discover publishes its UbiLang glossaries, repository-relative.
-pub const GLOSSARY_DIRECTORY: &str = ".omp/discover/glossary";
+pub const GLOSSARY_DIRECTORY: &str = ".omp/codebase/glossary";
 pub const GLOSSARY_SUFFIX: &str = ".glossary.yaml";
 /// A file larger than this is generated output, never a rename target.
 pub const MAX_OCCURRENCE_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -1010,7 +1010,7 @@ pub fn glossary_paths(repo_dir: &Path, config: &Config) -> Vec<String> {
 
 /// Parses one glossary document; a damaged document contributes no concept.
 pub fn parse_glossary_text(text: &str, path: &str) -> Option<Glossary> {
-    let parsed = crate::discover_mode::parse_yaml_document(text);
+    let parsed = crate::codebase_mode::parse_yaml_document(text);
     let record = parsed.as_object()?;
     let bounded_context = text_of(record.get("boundedContext"))?;
     let entries = record.get("concepts")?.as_array()?;

@@ -1,12 +1,12 @@
 {
   "name": "rejectGlossaryTerm",
   "method": "DELETE",
-  "path": "/discoveries/glossary-terms/{id}",
+  "path": "/codebases/glossary-terms/{id}",
   "status": 200,
   "body": {
     "frames": [
       {
-        "type": "discoverError",
+        "type": "codebaseError",
         "message": "Rejecting a term needs its bounded context, id, and reason.",
         "command": "rejectGlossaryTerm"
       }

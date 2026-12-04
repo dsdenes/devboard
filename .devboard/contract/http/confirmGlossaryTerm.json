@@ -1,12 +1,12 @@
 {
   "name": "confirmGlossaryTerm",
   "method": "PUT",
-  "path": "/discoveries/glossary-terms/{id}",
+  "path": "/codebases/glossary-terms/{id}",
   "status": 200,
   "body": {
     "frames": [
       {
-        "type": "discoverError",
+        "type": "codebaseError",
         "message": "Confirming a term needs its bounded context and id.",
         "command": "confirmGlossaryTerm"
       }

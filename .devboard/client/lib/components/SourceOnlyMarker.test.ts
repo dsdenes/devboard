@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { DiscoverStatePayload } from "../types";
+import type { CodebaseStatePayload } from "../types";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 
@@ -10,10 +10,10 @@ const { cleanup, render, within } = await import("@testing-library/svelte");
 const { tick } = await import("svelte");
 const { default: SourceOnlyMarker } = await import("./SourceOnlyMarker.svelte");
 const { default: AgentPromptSection } = await import("./AgentPromptSection.svelte");
-const { default: DiscoverAgentCard } = await import("./DiscoverAgentCard.svelte");
-const { default: DiscoverScopeStrip } = await import("./DiscoverScopeStrip.svelte");
+const { default: CodebaseAgentCard } = await import("./CodebaseAgentCard.svelte");
+const { default: CodebaseScopeStrip } = await import("./CodebaseScopeStrip.svelte");
 const { agents } = await import("../agents.svelte");
-const { discover } = await import("../discover.svelte");
+const { codebase } = await import("../codebase.svelte");
 const { readdirSync, readFileSync } = await import("node:fs");
 const { join, relative } = await import("node:path");
 
@@ -22,8 +22,8 @@ const TOOLTIP = "Only available when Devboard serves a harness source checkout";
 
 afterEach(() => {
   cleanup();
-  discover.state = null;
-  discover.promptStates = {};
+  codebase.state = null;
+  codebase.promptStates = {};
   agents.prompts = {};
 });
 
@@ -35,7 +35,7 @@ function prompt(text: string | null) {
   return { id: "scout", absent: false, text, error: null };
 }
 
-function discoverState(remoteAvailable: boolean): DiscoverStatePayload {
+function codebaseState(remoteAvailable: boolean): CodebaseStatePayload {
   return {
     active: false,
     runId: null,
@@ -115,24 +115,24 @@ test("no background-agent prompt section carries the source-only marker", async 
   );
 });
 
-test("a Discover card shows read-only bytes without the source-only marker", () => {
-  discover.promptStates.sheet = {
+test("a Codebase card shows read-only bytes without the source-only marker", () => {
+  codebase.promptStates.sheet = {
     agent: "sheet",
     text: "prompt bytes\n",
     error: null,
   };
-  const card = render(DiscoverAgentCard, { props: { agent: "sheet" } });
+  const card = render(CodebaseAgentCard, { props: { agent: "sheet" } });
   expect(markers(card.container)).toHaveLength(0);
-  expect(within(card.container).getByTestId("discover-agent-prompt-text").textContent).toBe(
+  expect(within(card.container).getByTestId("codebase-agent-prompt-text").textContent).toBe(
     "prompt bytes\n",
   );
   expect(within(card.container).getByText("Read-only here")).toBeDefined();
 });
 
 test("the scope strip marks its header once and carries no saved count", () => {
-  discover.state = discoverState(true);
-  const source = render(DiscoverScopeStrip);
-  const panel = within(source.container).getByTestId("discover-scope");
+  codebase.state = codebaseState(true);
+  const source = render(CodebaseScopeStrip);
+  const panel = within(source.container).getByTestId("codebase-scope");
   const header = panel.querySelector(".panel__header");
   const badges = markers(source.container);
   expect(header).not.toBeNull();
@@ -144,10 +144,10 @@ test("the scope strip marks its header once and carries no saved count", () => {
   expect(header?.querySelector(".panel__subtitle")).toBeNull();
   expect(header?.textContent).not.toContain("saved");
 
-  discover.state = discoverState(false);
-  const installed = render(DiscoverScopeStrip);
-  expect(within(installed.container).getByTestId("discover-scope")).not.toBeNull();
-  expect(within(installed.container).queryByTestId("discover-remote-url")).toBeNull();
+  codebase.state = codebaseState(false);
+  const installed = render(CodebaseScopeStrip);
+  expect(within(installed.container).getByTestId("codebase-scope")).not.toBeNull();
+  expect(within(installed.container).queryByTestId("codebase-remote-url")).toBeNull();
   expect(markers(installed.container)).toHaveLength(0);
 });
 

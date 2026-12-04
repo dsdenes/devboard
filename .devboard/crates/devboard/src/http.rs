@@ -455,7 +455,7 @@ pub async fn serve_on(
             shared.shutdown.wait().await;
         })
         .await;
-    crate::discover_mode::shutdown(&app);
+    crate::codebase_mode::shutdown(&app);
     result
 }
 

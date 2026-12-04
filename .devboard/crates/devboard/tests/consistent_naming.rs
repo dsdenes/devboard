@@ -306,7 +306,7 @@ async fn consistent_naming_files_one_proven_vocabulary_issue() {
     let fixture = Fixture::new("cycle");
     fixture.naming_inputs();
     fixture.write(
-        ".omp/discover/glossary/orders.glossary.yaml",
+        ".omp/codebase/glossary/orders.glossary.yaml",
         "boundedContext: orders\nconcepts:\n  - id: item_price\n    prefLabels:\n      - text: Amount\n    altLabels:\n      - text: Charge\n",
     );
     let forge = Arc::new(NamingForge::default());
@@ -330,7 +330,7 @@ async fn consistent_naming_files_one_proven_vocabulary_issue() {
             assert_eq!(categories[0], "synonymous naming");
             assert_eq!(
                 request["glossaries"][0],
-                ".omp/discover/glossary/orders.glossary.yaml"
+                ".omp/codebase/glossary/orders.glossary.yaml"
             );
             let entry = request["entryPoint"].as_object().expect("an entry point");
             assert!(entry["path"].as_str().is_some_and(|path| !path.is_empty()));
@@ -349,7 +349,7 @@ async fn consistent_naming_files_one_proven_vocabulary_issue() {
                         ("client/PriceCard.svelte", "2-4"),
                     ],
                     glossary: Some(
-                        "## Glossary\n\n.omp/discover/glossary/orders.glossary.yaml — Amount (item_price)",
+                        "## Glossary\n\n.omp/codebase/glossary/orders.glossary.yaml — Amount (item_price)",
                     ),
                 },
             );
@@ -644,7 +644,7 @@ async fn consistent_naming_takes_the_english_label_of_a_bilingual_concept() {
     // The published format sorts labels by language, so `de` precedes `en` in
     // the document the Glossary page and this gate both read.
     fixture.write(
-        ".omp/discover/glossary/orders.glossary.yaml",
+        ".omp/codebase/glossary/orders.glossary.yaml",
         "boundedContext: orders\nconcepts:\n  - id: item_price\n    prefLabels:\n      - language: de\n        text: Betrag\n      - language: en\n        text: Amount\n    altLabels:\n      - language: de\n        text: Gebühr\n",
     );
     let config = cn::consistent_naming_config();
@@ -665,7 +665,7 @@ async fn consistent_naming_takes_the_english_label_of_a_bilingual_concept() {
             quote: "export const price = unitPrice;",
             occurrences: &[("src/price.ts", "1-4"), ("client/PriceCard.svelte", "2-4")],
             glossary: Some(
-                "## Glossary\n\n.omp/discover/glossary/orders.glossary.yaml defines item_price as Amount.",
+                "## Glossary\n\n.omp/codebase/glossary/orders.glossary.yaml defines item_price as Amount.",
             ),
         },
     );
@@ -751,7 +751,7 @@ async fn consistent_naming_reports_a_glossary_conflict_and_rejects_a_synonym() {
         "export const Charge = 1;\nexport const fee = Charge;\n",
     );
     fixture.write(
-        ".omp/discover/glossary/orders.glossary.yaml",
+        ".omp/codebase/glossary/orders.glossary.yaml",
         "boundedContext: orders\nconcepts:\n  - id: order\n    prefLabels:\n      - text: Order\n    altLabels:\n      - text: Purchase\n  - id: item_price\n    prefLabels:\n      - text: Amount\n    altLabels:\n      - text: Charge\n",
     );
     let forge = Arc::new(NamingForge::default());
@@ -771,7 +771,7 @@ async fn consistent_naming_reports_a_glossary_conflict_and_rejects_a_synonym() {
                     quote: "export const Charge = 1;",
                     occurrences: &[("src/charge.ts", "1-2")],
                     glossary: Some(
-                        "## Glossary conflict\n\n.omp/discover/glossary/orders.glossary.yaml assigns Charge to item_price; the preferred label is Amount.",
+                        "## Glossary conflict\n\n.omp/codebase/glossary/orders.glossary.yaml assigns Charge to item_price; the preferred label is Amount.",
                     ),
                 },
             );
@@ -786,7 +786,7 @@ async fn consistent_naming_reports_a_glossary_conflict_and_rejects_a_synonym() {
                     quote: "export const Charge = 1;",
                     occurrences: &[("src/charge.ts", "1-2")],
                     glossary: Some(
-                        "## Glossary conflict\n\n.omp/discover/glossary/orders.glossary.yaml assigns Charge to item_price; the preferred label is Amount.",
+                        "## Glossary conflict\n\n.omp/codebase/glossary/orders.glossary.yaml assigns Charge to item_price; the preferred label is Amount.",
                     ),
                 },
             );
@@ -874,7 +874,7 @@ fn consistent_naming_ignores_a_concept_the_operator_invalidated() {
         )
     };
     fixture.write(
-        ".omp/discover/glossary/orders.glossary.yaml",
+        ".omp/codebase/glossary/orders.glossary.yaml",
         &glossary("confirmed"),
     );
     let config = cn::consistent_naming_config();
@@ -891,7 +891,7 @@ fn consistent_naming_ignores_a_concept_the_operator_invalidated() {
             quote: "export const Amount = 1;",
             occurrences: &[("src/amount.ts", "1")],
             glossary: Some(
-                "## Glossary\n\n.omp/discover/glossary/orders.glossary.yaml defines item_price; the preferred label is Amount.",
+                "## Glossary\n\n.omp/codebase/glossary/orders.glossary.yaml defines item_price; the preferred label is Amount.",
             ),
         },
     );
@@ -917,7 +917,7 @@ fn consistent_naming_ignores_a_concept_the_operator_invalidated() {
     }
     for status in ["invalidated", "deprecated"] {
         fixture.write(
-            ".omp/discover/glossary/orders.glossary.yaml",
+            ".omp/codebase/glossary/orders.glossary.yaml",
             &glossary(status),
         );
         let glossaries = cn::read_glossaries(&fixture.repo, &config);

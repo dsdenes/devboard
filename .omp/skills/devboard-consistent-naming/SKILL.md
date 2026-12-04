@@ -56,7 +56,7 @@ are a defect, and one name for two concepts is a defect.
 ## UbiLang Glossary Authority
 
 Where the project publishes UbiLang glossaries at
-`.omp/discover/glossary/<bounded-context>.glossary.yaml`, that glossary is the authoritative
+`.omp/codebase/glossary/<bounded-context>.glossary.yaml`, that glossary is the authoritative
 vocabulary of its bounded context. A concept's preferred label (`prefLabels`) is the name its
 bounded context uses; use it in code, tests, interfaces, and documentation.
 
@@ -72,7 +72,7 @@ and never silently rename a concept the glossary defines.
 The authority rule applies only where the project has published glossaries. With none published,
 this policy governs naming on its own, and the domain's own established names are the reference.
 
-This skill neither creates nor edits glossary files. Discover owns `.omp/discover/glossary/**`, its
+This skill neither creates nor edits glossary files. Codebase owns `.omp/codebase/glossary/**`, its
 format, and its published content.
 
 ## Fundamental Constraint

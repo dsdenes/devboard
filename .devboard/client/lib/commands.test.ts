@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TABS } from "./discover-format";
+import { TABS } from "./codebase-format";
 import { buildCommands, type CommandContext } from "./commands";
 import { providers } from "./providers.svelte";
 
@@ -46,7 +46,7 @@ const context = {
     question: null,
     refusingId: null,
   },
-  discover: {
+  codebase: {
     hasArtifacts: false,
     startDisabled: false,
     startTitle: null,
@@ -64,7 +64,7 @@ const context = {
   },
   layout: {
     theme: "dark",
-    tabs: { goal: [], issues: [], flow: [], discover: [], devboard: [] },
+    tabs: { goal: [], issues: [], flow: [], codebase: [], devboard: [] },
     setMode: () => {},
     activateTab: () => {},
   },
@@ -98,7 +98,7 @@ test("every workspace tab is reachable under a title that names its mode", () =>
   expect(overviews).toEqual([
     ["open.issues.overview", "Open Issues: Overview"],
     ["open.flow.overview", "Open Flow: Overview"],
-    ["discover.tab.overview", "Open Discover: Overview"],
+    ["codebase.tab.overview", "Open Codebase: Overview"],
   ]);
 });
 
@@ -153,13 +153,13 @@ test("Focus Flow steering opens Overview and focuses the inline composer", () =>
   expect(calls).toEqual(["open overview", "focus flow #flow-steering-text"]);
 });
 
-test("registers every Discover page once, keeping the sidebar ids", () => {
+test("registers every Codebase page once, keeping the sidebar ids", () => {
   const ids = new Set(buildCommands(context).map((command) => command.id));
 
-  expect(TABS.map((tab) => tab.id).filter((id) => !ids.has(`discover.tab.${id}`))).toEqual([]);
-  expect(ids.has("open.discover.warnings")).toBe(true);
+  expect(TABS.map((tab) => tab.id).filter((id) => !ids.has(`codebase.tab.${id}`))).toEqual([]);
+  expect(ids.has("open.codebase.warnings")).toBe(true);
   expect(
-    ["open.discover.overview", "open.discover.glossary", "open.discover.pr-style"].filter((id) =>
+    ["open.codebase.overview", "open.codebase.glossary", "open.codebase.pr-style"].filter((id) =>
       ids.has(id),
     ),
   ).toEqual([]);
@@ -220,7 +220,7 @@ function recordingContext(effect: () => void): CommandContext {
     goal: store({ ...context.goal }),
     goalSkills: store({ ...context.goalSkills }),
     flow: store({ ...context.flow }),
-    discover: store({ ...context.discover }),
+    codebase: store({ ...context.codebase }),
     issues: store({ ...context.issues }),
     goalDrafts: store({}),
     layout: store({ theme: context.layout.theme, tabs: context.layout.tabs }),

@@ -67,9 +67,9 @@ convenience.
    as `<run>`; skip creation and the seeding below.
 3. Seed the created worktree with the current published Discover state so manifests, baselines,
    decisions, glossaries, and live skills survive the branch:
-   - when `<checkout>/.omp/discover` exists, `mkdir -p <host>/.omp` and
-     `cp -a <checkout>/.omp/discover <host>/.omp/`, then remove
-     `<host>/.omp/discover/staging`;
+   - when `<checkout>/.omp/codebase` exists, `mkdir -p <host>/.omp` and
+     `cp -a <checkout>/.omp/codebase <host>/.omp/`, then remove
+     `<host>/.omp/codebase/staging`;
    - when `<checkout>/.omp/skills` contains `discover-*` directories,
      `mkdir -p <host>/.omp/skills` and copy those directories into it.
    Never copy `.devboard`, `.omp/commands`, or any staging directory into the worktree.
@@ -77,7 +77,7 @@ convenience.
 ## Crawl and finalize
 
 4. Create the run's temporary staging directory below `<staging-root>`:
-   `<devboard> discover staging --repo-dir <staging-root>`. It prints one absolute path; use it
+   `<devboard> codebase staging --repo-dir <staging-root>`. It prints one absolute path; use it
    as `<staging-dir>`.
 5. Read `<checkout>/.devboard/prompts/<prompt>` and follow it with `<host>` set to the worktree
    and `<staging-dir>` set to the printed path. The prompt's crawl, schema, staging tools, secret
@@ -85,7 +85,7 @@ convenience.
    staging root, not inside the worktree: the MCP tools write there, and finalization moves the
    validated slice into the worktree.
 6. Finalize the staged slice into the worktree:
-   `<devboard> discover finalize --agent <agent> --staging <staging-dir> --repo-dir <host>`.
+   `<devboard> codebase finalize --agent <agent> --staging <staging-dir> --repo-dir <host>`.
    This writes the final artifacts, manifest, baseline, and live skill in the worktree and
    removes the staging directory on success. Never write those artifacts by hand.
 
@@ -93,10 +93,10 @@ convenience.
 
 7. Inspect `git -C <host> status --short`. When nothing changed, report a no-op, remove only the
    worktree and branch you created, and stop.
-8. Stage only the Discover artifacts: `git -C <host> add .omp/discover` and, when
+8. Stage only the Discover artifacts: `git -C <host> add .omp/codebase` and, when
    `<host>/.omp/skills` exists, `git -C <host> add .omp/skills`. Commit with one Conventional
    Commit: `docs(discover): refresh <agent> artifacts`. Never commit `.devboard`, a worktree, a
-   staging directory, host source, `GOAL.md`, or `adrs/`. When git ignores `.omp/discover` or
+   staging directory, host source, `GOAL.md`, or `adrs/`. When git ignores `.omp/codebase` or
    `.omp/skills`, report the blocker and leave the worktree in place; never force-add.
 9. Land the branch with one call: `<devboard> land <run> --repo-dir <host>`. Confirm the printed
    `remote <upstream> <sha> verified` line names the commit its `merged` line names. On failure,

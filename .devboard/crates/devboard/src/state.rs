@@ -119,9 +119,9 @@ pub fn default_state() -> serde_json::Value {
         "skillsPreparationPending": null,
         "resetActive": false,
         "restartWhenIdle": false,
-        "discover": null,
-        "discoverInterrupted": false,
-        "discoverTarget": null,
+        "codebase": null,
+        "codebaseInterrupted": false,
+        "codebaseTarget": null,
         "children": [],
     })
 }

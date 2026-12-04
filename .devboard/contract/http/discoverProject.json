@@ -1,9 +1,0 @@
-{
-  "name": "discoverProject",
-  "method": "POST",
-  "path": "/discoveries/scans",
-  "status": 201,
-  "body": {
-    "frames": []
-  }
-}

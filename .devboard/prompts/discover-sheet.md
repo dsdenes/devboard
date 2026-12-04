@@ -33,7 +33,7 @@ convenience.
 - `<staging-dir>` is the run's staging directory, passed to every staging tool call. The tools are
   the only writers; never create or edit a staged file by hand.
 - The invoking command owns finalization. Never write outside the run's staging directory, and never touch
-  `<host>/.omp/discover/`, `<host>/.omp/skills/`, `<host>/GOAL.md`, anything under `<host>/adrs/`,
+  `<host>/.omp/codebase/`, `<host>/.omp/skills/`, `<host>/GOAL.md`, anything under `<host>/adrs/`,
   or any host source file.
 - Never write `manifest.json` or `decisions.json`; the invoking command generates both. The staged
   sheet has no `freshness` key; the invoking command injects freshness on finalization.
@@ -69,8 +69,8 @@ Read only what you need, and prefer breadth first so the sheet describes the who
 6. Do not open files that plainly hold secrets, such as environment value files, keystores, or
    credential stores. Environment names and configuration keys may be recorded from manifests,
    templates, descriptors, and documentation; their values never.
-7. You may read the published `<host>/.omp/discover/sheet.json` and
-   `<host>/.omp/discover/glossary/` when they exist as optional reference; nothing in this turn
+7. You may read the published `<host>/.omp/codebase/sheet.json` and
+   `<host>/.omp/codebase/glossary/` when they exist as optional reference; nothing in this turn
    depends on them, and you never copy from them into a value.
 
 Never block on an ambiguity and never ask a question. When the evidence is absent, contradictory,
@@ -373,7 +373,7 @@ Confirm all of the following:
       dev/run, or release.
 - [ ] No staged file contains an absolute path, a secret value, a URL with user info, a paragraph,
       a timestamp, or a run id.
-- [ ] Nothing was written outside `<staging-dir>`; `GOAL.md`, `adrs/`, host source, `.omp/discover`,
+- [ ] Nothing was written outside `<staging-dir>`; `GOAL.md`, `adrs/`, host source, `.omp/codebase`,
       and `.omp/skills` are untouched.
 - [ ] No question was asked and no project command, test, build, install, fetch, or forge query was
       run.

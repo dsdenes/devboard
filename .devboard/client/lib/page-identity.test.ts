@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { DiscoverStatePayload } from "./types";
+import type { CodebaseStatePayload } from "./types";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 
@@ -10,10 +10,10 @@ const { cleanup, render } = await import("@testing-library/svelte");
 const { tick } = await import("svelte");
 const { default: IssuesWorkspace } = await import("./components/IssuesWorkspace.svelte");
 const { default: IssuesAgentFocus } = await import("./components/IssuesAgentFocus.svelte");
-const { default: DiscoverWorkspace } = await import("./components/DiscoverWorkspace.svelte");
+const { default: CodebaseWorkspace } = await import("./components/CodebaseWorkspace.svelte");
 const { default: PageHeader } = await import("./components/ui/page-header.svelte");
 const { issues } = await import("./issues.svelte");
-const { discover } = await import("./discover.svelte");
+const { codebase } = await import("./codebase.svelte");
 const { layout } = await import("./layout.svelte");
 const { DISCOVER_AGENTS } = await import("../../lib/discover-agents.ts");
 
@@ -41,8 +41,8 @@ function issuesState(): Record<string, unknown> {
   };
 }
 
-/** A discover state that renders the pane headers without a run in flight. */
-function discoverState(): import("./types").DiscoverStatePayload {
+/** A codebase state that renders the pane headers without a run in flight. */
+function codebaseState(): import("./types").CodebaseStatePayload {
   return {
     active: false,
     runId: null,
@@ -117,9 +117,9 @@ const HAND_BUILT = [
   ".issues-overview__header",
   ".issues-overview__title",
   ".issues-overview__repo",
-  ".discover-page__header",
-  ".discover-page__title",
-  ".discover-page__subtitle",
+  ".codebase-page__header",
+  ".codebase-page__title",
+  ".codebase-page__subtitle",
 ].join(", ");
 
 test("every Issues page renders the shared page identity", () => {
@@ -157,10 +157,10 @@ test("the agent focus page renders the shared page identity around an issue titl
   expect(view.container.querySelector(HAND_BUILT)).toBeNull();
 });
 
-test("a Discover page renders the same shared page identity", async () => {
-  layout.mode = "discover";
-  discover.handleEvent({ type: "discoverState", state: discoverState() });
-  const view = render(DiscoverWorkspace, { props: { tab: tab("glossary", "Glossary") } });
+test("a Codebase page renders the same shared page identity", async () => {
+  layout.mode = "codebase";
+  codebase.handleEvent({ type: "codebaseState", state: codebaseState() });
+  const view = render(CodebaseWorkspace, { props: { tab: tab("glossary", "Glossary") } });
   await tick();
   const title = identity(view.container);
   expect(title.textContent?.trim()).toBe("Glossary");

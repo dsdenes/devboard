@@ -126,7 +126,7 @@ impl Stub {
                 .map_err(|error| error.to_string())?;
         }
         if self.arguments.contains("discover-write-outside") {
-            let note = self.cwd.join(".omp/discover/staging-note.txt");
+            let note = self.cwd.join(".omp/codebase/staging-note.txt");
             if let Some(parent) = note.parent() {
                 let _ = fs::create_dir_all(parent);
             }
@@ -149,9 +149,9 @@ impl Stub {
     }
 
     /// Resolves a staging directory the way the staging tools do: under the
-    /// repository's `.omp/discover/staging` root.
+    /// repository's `.omp/codebase/staging` root.
     fn staging_directory(&self, value: &str) -> std::result::Result<PathBuf, String> {
-        let root = normalize_path(&self.cwd.join(".omp/discover/staging"));
+        let root = normalize_path(&self.cwd.join(".omp/codebase/staging"));
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         let candidate = if Path::new(value).is_absolute() {
             normalize_path(Path::new(value))
@@ -776,10 +776,10 @@ fn discover_skills() -> Vec<DiscoverSkill> {
             title: "Naming conventions",
             description: "Name code after the grounded glossary terms and keep the observed casing across the project.",
             body: body(&[
-                "- Name domain types and functions after the preferred labels in .omp/discover/glossary/orders.glossary.yaml.",
+                "- Name domain types and functions after the preferred labels in .omp/codebase/glossary/orders.glossary.yaml.",
                 "- Keep file names kebab-case and exported types PascalCase.",
                 "- Use camelCase for functions, variables, and flags.",
-                "- Reject aliases the glossary does not define; propose new terms through the glossary process in .omp/discover/glossary/orders.glossary.yaml.",
+                "- Reject aliases the glossary does not define; propose new terms through the glossary process in .omp/codebase/glossary/orders.glossary.yaml.",
             ]),
         },
         DiscoverSkill {
@@ -800,7 +800,7 @@ fn discover_skills() -> Vec<DiscoverSkill> {
             body: body(&[
                 "- Keep domain behavior inside its bounded context.",
                 "- Point imports inward toward domain modules; never import delivery code from the domain.",
-                "- Do not add a cross-context import without recording the boundary in .omp/discover/glossary/orders.glossary.yaml.",
+                "- Do not add a cross-context import without recording the boundary in .omp/codebase/glossary/orders.glossary.yaml.",
                 "- Treat an external service as absent until a manifest or source file declares one.",
             ]),
         },
@@ -809,7 +809,7 @@ fn discover_skills() -> Vec<DiscoverSkill> {
             title: "Glossary",
             description: "Use the canonical glossary, honor human decisions, and propose new terms explicitly.",
             body: body(&[
-                "- Treat .omp/discover/glossary/orders.glossary.yaml as the canonical glossary for every naming decision.",
+                "- Treat .omp/codebase/glossary/orders.glossary.yaml as the canonical glossary for every naming decision.",
                 "- Never write a confirmed status into a generated glossary; only a human confirm decision may do that.",
                 "- Reject a proposed term with a non-empty reason instead of deleting it.",
                 "- Propose new terms through Discover with grounding and let a human confirm them.",

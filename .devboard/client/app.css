@@ -500,7 +500,7 @@ kbd {
   white-space: nowrap;
 }
 
-/* A Discover entry stacks its name over its last-run line; the meta slot on
+/* A Codebase entry stacks its name over its last-run line; the meta slot on
    the right stays for a term count or a skill's own state. */
 .sidebar-item__text {
   display: flex;
@@ -2119,8 +2119,8 @@ kbd {
   flex: 0 0 auto;
 }
 
-/* Discover: one page frame, a two-column sheet, and plain rail blocks. */
-.discover-page {
+/* Codebase: one page frame, a two-column sheet, and plain rail blocks. */
+.codebase-page {
   gap: 24px;
   /* The notification region is fixed 34px above the status bar; reserve its
      height so the last control of a page can scroll clear of it. */
@@ -2128,19 +2128,19 @@ kbd {
 }
 
 /* The page scrolls as one column; a panel never shrinks below its rows. */
-.discover-page > * {
+.codebase-page > * {
   flex: 0 0 auto;
 }
 
 /* A panel body contributes its content height; the page owns the scrolling. */
-.discover-page .panel__body {
+.codebase-page .panel__body {
   flex: 0 0 auto;
   min-height: auto;
   overflow: visible;
 }
 
-/* Shared by every Discover page: the frame itself is the shared PageHeader. */
-.discover-page__meta {
+/* Shared by every Codebase page: the frame itself is the shared PageHeader. */
+.codebase-page__meta {
   align-items: center;
   color: var(--muted-foreground);
   display: flex;
@@ -2153,11 +2153,11 @@ kbd {
   margin: 0;
 }
 
-.discover-card {
+.codebase-card {
   min-width: 0;
 }
 
-.discover-sheet {
+.codebase-sheet {
   align-items: start;
   display: grid;
   gap: 16px 24px;
@@ -2165,23 +2165,23 @@ kbd {
   max-width: 1440px;
 }
 
-.discover-col,
-.discover-rail {
+.codebase-col,
+.codebase-rail {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
 }
 
-.discover-subblock {
+.codebase-subblock {
   margin-top: 12px;
 }
 
-.discover-subblock:first-of-type {
+.codebase-subblock:first-of-type {
   margin-top: 0;
 }
 
-.discover-subblock__title {
+.codebase-subblock__title {
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 700;
@@ -2190,47 +2190,47 @@ kbd {
   text-transform: uppercase;
 }
 
-/* Discover body and notices: one notice stack above every page. */
-.discover-body {
+/* Codebase body and notices: one notice stack above every page. */
+.codebase-body {
   gap: 8px;
 }
 
 /* The opened individual page's last-run line, the same reading as its
    sidebar entry. */
-.discover-last-run {
+.codebase-last-run {
   color: var(--muted-foreground);
   font-size: 12px;
   margin: 0;
 }
 
-.discover-last-run[data-result="succeeded"] {
+.codebase-last-run[data-result="succeeded"] {
   color: var(--success);
 }
 
-.discover-last-run[data-result="failed"] {
+.codebase-last-run[data-result="failed"] {
   color: var(--error);
 }
 
-.discover-last-run[data-result="running"] {
+.codebase-last-run[data-result="running"] {
   color: var(--accent);
 }
 
-.discover-last-run[data-result="answer"] {
+.codebase-last-run[data-result="answer"] {
   color: var(--warning);
 }
 
-.discover-notices {
+.codebase-notices {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.discover-notices .message {
+.codebase-notices .message {
   margin: 0;
 }
 
-/* A failed Discover action is the operator's to fix: make its cause loud. */
-.discover-notices .message[data-severity="error"] {
+/* A failed Codebase action is the operator's to fix: make its cause loud. */
+.codebase-notices .message[data-severity="error"] {
   border-left-width: 4px;
   color: var(--error);
   font-size: 14px;
@@ -2240,7 +2240,7 @@ kbd {
   white-space: pre-wrap;
 }
 
-.discover-run__stop {
+.codebase-run__stop {
   align-items: center;
   background: transparent;
   border: 1px solid var(--border-subtle);
@@ -2257,26 +2257,26 @@ kbd {
   white-space: nowrap;
 }
 
-.discover-run__stop:hover:not(:disabled),
-.discover-run__stop:focus-visible {
+.codebase-run__stop:hover:not(:disabled),
+.codebase-run__stop:focus-visible {
   background: var(--error-surface);
   border-color: var(--error);
   color: var(--error);
 }
 
-.discover-run__stop:disabled {
+.codebase-run__stop:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
 
-.discover-agent-controls {
+.codebase-agent-controls {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.discover-pr-count {
+.codebase-pr-count {
   align-items: center;
   color: var(--muted-foreground);
   display: inline-flex;
@@ -2284,7 +2284,7 @@ kbd {
   gap: 6px;
 }
 
-.discover-pr-count__input {
+.codebase-pr-count__input {
   background: var(--surface);
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
@@ -2296,28 +2296,28 @@ kbd {
   width: 64px;
 }
 
-.discover-pr-count__error {
+.codebase-pr-count__error {
   color: var(--error);
   font-size: 11px;
 }
 
-.discover-exemplar {
+.codebase-exemplar {
   border-left: 2px solid var(--border-subtle);
   margin: 0 0 12px;
   padding-left: 10px;
 }
 
-.discover-exemplar:last-child {
+.codebase-exemplar:last-child {
   margin-bottom: 0;
 }
 
-.discover-exemplar__title {
+.codebase-exemplar__title {
   font-size: 12px;
   font-weight: 600;
   margin: 0 0 4px;
 }
 
-.discover-exemplar__body {
+.codebase-exemplar__body {
   font-size: 11.5px;
   margin: 0;
   overflow-wrap: anywhere;
@@ -2327,65 +2327,65 @@ kbd {
 /* PR Style: the measured distributions read as tracks and ranked bands, so
    the sample's size and title norms compare vertically instead of running
    together as one unbroken string per row. */
-.discover-pr-style {
+.codebase-pr-style {
   display: flex;
   flex-direction: column;
   gap: 24px;
   min-width: 0;
 }
 
-.discover-pr-style > * {
+.codebase-pr-style > * {
   flex: 0 0 auto;
 }
 
 /* Inside these panels a subblock follows a fact list, which is not a div, so
    the shared first-of-type rule would pull it against the list above. */
-.discover-pr-style .discover-subblock {
+.codebase-pr-style .codebase-subblock {
   margin-top: 12px;
 }
 
-.discover-pr-style .panel__body > .discover-subblock:first-child {
+.codebase-pr-style .panel__body > .codebase-subblock:first-child {
   margin-top: 0;
 }
 
-.discover-pr-style__sheet,
-.discover-pr-style__exemplars {
+.codebase-pr-style__sheet,
+.codebase-pr-style__exemplars {
   max-width: 1440px;
   width: 100%;
 }
 
-.discover-distributions {
+.codebase-distributions {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.discover-dist {
+.codebase-dist {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
 
-.discover-dist__head {
+.codebase-dist__head {
   align-items: baseline;
   display: flex;
   gap: 8px;
   justify-content: space-between;
 }
 
-.discover-dist__label {
+.codebase-dist__label {
   font-size: 11px;
   font-weight: 600;
 }
 
-.discover-dist__median {
+.codebase-dist__median {
   font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.discover-dist__median .muted {
+.codebase-dist__median .muted {
   font-family: var(--font-sans);
   font-size: 10px;
   font-weight: 700;
@@ -2393,7 +2393,7 @@ kbd {
   text-transform: uppercase;
 }
 
-.discover-dist__track {
+.codebase-dist__track {
   background: var(--background);
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
@@ -2402,11 +2402,11 @@ kbd {
   position: relative;
 }
 
-.discover-dist__track--empty {
+.codebase-dist__track--empty {
   opacity: 0.45;
 }
 
-.discover-dist__band {
+.codebase-dist__band {
   background: var(--accent-surface);
   border-left: 1px solid var(--accent);
   border-right: 1px solid var(--accent);
@@ -2415,7 +2415,7 @@ kbd {
   top: 0;
 }
 
-.discover-dist__tick {
+.codebase-dist__tick {
   background: var(--foreground);
   bottom: 0;
   position: absolute;
@@ -2423,7 +2423,7 @@ kbd {
   width: 2px;
 }
 
-.discover-dist__scale {
+.codebase-dist__scale {
   color: var(--muted-foreground);
   display: flex;
   flex-wrap: wrap;
@@ -2435,7 +2435,7 @@ kbd {
   margin: 0;
 }
 
-.discover-band {
+.codebase-band {
   align-items: center;
   display: grid;
   gap: 8px;
@@ -2443,15 +2443,15 @@ kbd {
   min-width: 0;
 }
 
-.discover-band + .discover-band {
+.codebase-band + .codebase-band {
   margin-top: 4px;
 }
 
-.discover-band__label {
+.codebase-band__label {
   min-width: 0;
 }
 
-.discover-band__label .code-chip {
+.codebase-band__label .code-chip {
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
@@ -2460,7 +2460,7 @@ kbd {
   white-space: nowrap;
 }
 
-.discover-band__track {
+.codebase-band__track {
   background: var(--background);
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
@@ -2468,26 +2468,26 @@ kbd {
   overflow: hidden;
 }
 
-.discover-band__fill {
+.codebase-band__fill {
   background: var(--accent);
   display: block;
   height: 100%;
 }
 
-.discover-band__value {
+.codebase-band__value {
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
-.discover-pr-style__pairs {
+.codebase-pr-style__pairs {
   display: grid;
   gap: 12px 24px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
-.discover-count-list {
+.codebase-count-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2496,7 +2496,7 @@ kbd {
   padding: 0;
 }
 
-.discover-count-list li {
+.codebase-count-list li {
   align-items: baseline;
   display: flex;
   font-size: 12px;
@@ -2506,11 +2506,11 @@ kbd {
   min-width: 0;
 }
 
-.discover-count-list li > span:first-child {
+.codebase-count-list li > span:first-child {
   overflow-wrap: anywhere;
 }
 
-.discover-count-list__value {
+.codebase-count-list__value {
   color: var(--muted-foreground);
   flex: 0 0 auto;
   font-family: var(--font-mono);
@@ -2518,7 +2518,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-.discover-exemplar__number {
+.codebase-exemplar__number {
   color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -2527,22 +2527,22 @@ kbd {
 }
 
 /* Queued question. */
-.discover-question__message {
+.codebase-question__message {
   font-size: 13px;
   margin: 0;
 }
 
-.discover-answer {
+.codebase-answer {
   display: flex;
   gap: 8px;
 }
 
-.discover-answer input {
+.codebase-answer input {
   flex: 1;
 }
 
-/* Discover scope strip, shown above every Discover page. */
-.discover-scope__name {
+/* Codebase scope strip, shown above every Codebase page. */
+.codebase-scope__name {
   color: var(--foreground);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -2552,14 +2552,14 @@ kbd {
   white-space: nowrap;
 }
 
-.discover-remote__label {
+.codebase-remote__label {
   color: var(--muted-foreground);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.03em;
 }
 
-.discover-remote__list {
+.codebase-remote__list {
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
   display: flex;
@@ -2570,7 +2570,7 @@ kbd {
   padding: 0;
 }
 
-.discover-remote__item {
+.codebase-remote__item {
   align-items: center;
   display: flex;
   gap: 8px;
@@ -2578,22 +2578,22 @@ kbd {
   padding: 0 10px 0 0;
 }
 
-.discover-remote__item + .discover-remote__item {
+.codebase-remote__item + .codebase-remote__item {
   border-top: 1px solid var(--border-subtle);
 }
 
-.discover-remote__item:not([data-active="true"]):hover {
+.codebase-remote__item:not([data-active="true"]):hover {
   background: var(--row-hover);
 }
 
-.discover-remote__item[data-active="true"],
-.discover-remote__item[data-active="true"]:hover {
+.codebase-remote__item[data-active="true"],
+.codebase-remote__item[data-active="true"]:hover {
   background: var(--accent-surface);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
 /* The row's one focusable control: it selects that scope, the row only lays it out. */
-.discover-remote__choose {
+.codebase-remote__choose {
   align-items: center;
   align-self: stretch;
   background: transparent;
@@ -2609,16 +2609,16 @@ kbd {
   text-align: left;
 }
 
-.discover-remote__choose:focus-visible {
+.codebase-remote__choose:focus-visible {
   outline-offset: -2px;
 }
 
-.discover-remote__choose:disabled {
+.codebase-remote__choose:disabled {
   cursor: default;
   opacity: 0.45;
 }
 
-.discover-remote__kind {
+.codebase-remote__kind {
   color: var(--muted-foreground);
   flex: 0 0 auto;
   font-size: 11px;
@@ -2626,7 +2626,7 @@ kbd {
   letter-spacing: 0.03em;
 }
 
-.discover-remote__url {
+.codebase-remote__url {
   color: var(--muted-foreground);
   flex: 1;
   font-family: var(--font-mono);
@@ -2637,46 +2637,46 @@ kbd {
   white-space: nowrap;
 }
 
-.discover-remote__item[data-active="true"] .discover-remote__url {
+.codebase-remote__item[data-active="true"] .codebase-remote__url {
   color: var(--foreground);
 }
 
-.discover-remote__remove {
+.codebase-remote__remove {
   color: var(--muted-foreground);
 }
 
-.discover-remote__remove:hover:not(:disabled),
-.discover-remote__remove:focus-visible {
+.codebase-remote__remove:hover:not(:disabled),
+.codebase-remote__remove:focus-visible {
   background: var(--error-surface);
   color: var(--error);
 }
 
-.discover-remote__form {
+.codebase-remote__form {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.discover-remote__form-row {
+.codebase-remote__form-row {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.discover-remote__form input {
+.codebase-remote__form input {
   flex: 1 1 280px;
   max-width: 520px;
 }
 
-.discover-remote__cloning {
+.codebase-remote__cloning {
   color: var(--muted-foreground);
   font-size: 12px;
   margin: 0;
 }
 
 /* Filtered glossary empty state. */
-.discover-filter-empty__body {
+.codebase-filter-empty__body {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
@@ -2684,12 +2684,12 @@ kbd {
   justify-content: space-between;
 }
 
-.discover-filter-empty .empty {
+.codebase-filter-empty .empty {
   padding: 0;
 }
 
 /* Skill page: the editor owns the remaining pane height. */
-.discover-skill-page {
+.codebase-skill-page {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2697,14 +2697,14 @@ kbd {
   min-height: 0;
 }
 
-.discover-skill {
+.codebase-skill {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-.discover-skill__panel {
+.codebase-skill__panel {
   flex: 1;
   min-height: 0;
 }
@@ -2712,7 +2712,7 @@ kbd {
 /* The skill header is the editor's chrome bar: one 44px `surface-raised` band
    between the page title and the pane, so the path chip shares the row with 8px
    above and below. The path yields first and never shrinks the row. */
-.discover-skill__header {
+.codebase-skill__header {
   align-items: center;
   background: var(--surface-raised);
   border-bottom: 1px solid var(--border);
@@ -2723,14 +2723,14 @@ kbd {
   padding: 0 12px;
 }
 
-.discover-skill__identity {
+.codebase-skill__identity {
   align-items: center;
   display: flex;
   flex: 1 1 160px;
   min-width: 0;
 }
 
-.discover-skill__title {
+.codebase-skill__title {
   align-items: center;
   display: flex;
   line-height: 1.2;
@@ -2740,7 +2740,7 @@ kbd {
 
 /* The relative path takes the shared inline-code chip, so a file path never
    draws a second presentation, and ellipsizes inside the band. */
-.discover-skill__path {
+.codebase-skill__path {
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
@@ -2748,11 +2748,11 @@ kbd {
   white-space: nowrap;
 }
 
-.discover-skill__name {
+.codebase-skill__name {
   color: var(--foreground);
 }
 
-.discover-skill__file {
+.codebase-skill__file {
   color: var(--muted-foreground);
   font-weight: 400;
 }
@@ -2760,7 +2760,7 @@ kbd {
 /* The read-only state is one full-radius pill on the tint of the state it
    names: the word states the meaning and the 6px dot pairs with it. The pill
    never shrinks, so the path chip beside it ellipsizes first. */
-.discover-skill__state {
+.codebase-skill__state {
   align-items: center;
   border-radius: 999px;
   display: inline-flex;
@@ -2773,48 +2773,48 @@ kbd {
   white-space: nowrap;
 }
 
-.discover-skill__state-dot {
+.codebase-skill__state-dot {
   border-radius: 999px;
   flex: 0 0 auto;
   height: 6px;
   width: 6px;
 }
 
-.discover-skill__state[data-tone="success"] {
+.codebase-skill__state[data-tone="success"] {
   background: var(--success-surface);
   color: var(--success);
 }
-.discover-skill__state[data-tone="success"] .discover-skill__state-dot {
+.codebase-skill__state[data-tone="success"] .codebase-skill__state-dot {
   background: var(--success);
 }
-.discover-skill__state[data-tone="warning"] {
+.codebase-skill__state[data-tone="warning"] {
   background: var(--warning-surface);
   color: var(--warning);
 }
-.discover-skill__state[data-tone="warning"] .discover-skill__state-dot {
+.codebase-skill__state[data-tone="warning"] .codebase-skill__state-dot {
   background: var(--warning);
 }
-.discover-skill__state[data-tone="error"] {
+.codebase-skill__state[data-tone="error"] {
   background: var(--error-surface);
   color: var(--error);
 }
-.discover-skill__state[data-tone="error"] .discover-skill__state-dot {
+.codebase-skill__state[data-tone="error"] .codebase-skill__state-dot {
   background: var(--error);
 }
-.discover-skill__state[data-tone="muted"] {
+.codebase-skill__state[data-tone="muted"] {
   background: var(--secondary);
   color: var(--muted-foreground);
 }
-.discover-skill__state[data-tone="muted"] .discover-skill__state-dot {
+.codebase-skill__state[data-tone="muted"] .codebase-skill__state-dot {
   background: var(--muted-foreground);
 }
 
 /* An unpublished skill's body states why it is empty; it is not a missing file. */
-.discover-skill__pending {
+.codebase-skill__pending {
   padding: 12px;
 }
 
-.discover-skill__body {
+.codebase-skill__body {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2822,7 +2822,7 @@ kbd {
   padding: 0;
 }
 
-.discover-skill__text {
+.codebase-skill__text {
   background: var(--background);
   font-size: 12px;
   height: 100%;
@@ -2834,34 +2834,34 @@ kbd {
 }
 
 /* Warnings page. */
-.discover-warning-list {
+.codebase-warning-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.discover-facts {
+.codebase-facts {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin: 0;
 }
 
-.discover-fact {
+.codebase-fact {
   align-items: baseline;
   display: grid;
   gap: 10px;
   grid-template-columns: 104px minmax(0, 1fr);
 }
 
-.discover-fact dt {
+.codebase-fact dt {
   color: var(--muted-foreground);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.45;
 }
 
-.discover-fact dd {
+.codebase-fact dd {
   font-size: 12px;
   line-height: 1.45;
   margin: 0;
@@ -2869,12 +2869,12 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.discover-mono {
+.codebase-mono {
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
 
-.discover-fact-list {
+.codebase-fact-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2883,11 +2883,11 @@ kbd {
   padding: 0;
 }
 
-.discover-fact-list li {
+.codebase-fact-list li {
   overflow-wrap: anywhere;
 }
 
-.discover-chips {
+.codebase-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -2918,43 +2918,43 @@ a.code-chip--link:focus-visible {
   text-decoration: underline;
 }
 
-.discover-page .panel .table-wrap th {
+.codebase-page .panel .table-wrap th {
   background: var(--surface);
 }
 
-.discover-page .table-wrap th {
+.codebase-page .table-wrap th {
   font-size: 11px;
   letter-spacing: 0.03em;
   padding: 5px 8px;
 }
 
-.discover-page .table-wrap td {
+.codebase-page .table-wrap td {
   height: 27px;
   padding-left: 8px;
   padding-right: 8px;
 }
 
-.discover-page .table-wrap tbody tr:last-child td {
+.codebase-page .table-wrap tbody tr:last-child td {
   border-bottom: 0;
 }
 
-.discover-page .table-wrap td[data-column="line"] {
+.codebase-page .table-wrap td[data-column="line"] {
   font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.4;
 }
 
-.discover-page .table-wrap .discover-command-label {
+.codebase-page .table-wrap .codebase-command-label {
   color: var(--muted-foreground);
   font-size: 12px;
 }
 
-.discover-command-missing {
+.codebase-command-missing {
   font-size: 12px;
   line-height: 1.45;
 }
 
-.discover-coverage {
+.codebase-coverage {
   background: none;
   border: 0;
   color: var(--muted-foreground);
@@ -2964,13 +2964,13 @@ a.code-chip--link:focus-visible {
   white-space: nowrap;
 }
 
-.discover-coverage:hover,
-.discover-coverage[aria-expanded="true"] {
+.codebase-coverage:hover,
+.codebase-coverage[aria-expanded="true"] {
   color: var(--foreground);
   text-decoration: underline;
 }
 
-.discover-page .table-wrap td.discover-mono {
+.codebase-page .table-wrap td.codebase-mono {
   font-family: var(--font-mono);
   font-size: 11.5px;
   overflow-wrap: anywhere;
@@ -2981,13 +2981,13 @@ a.code-chip--link:focus-visible {
   white-space: nowrap;
 }
 
-.discover-page .discover-stats {
+.codebase-page .codebase-stats {
   display: flex;
   gap: 16px;
   margin: 2px 0 0;
 }
 
-.discover-page .discover-stat {
+.codebase-page .codebase-stat {
   align-items: baseline;
   background: none;
   border: 0;
@@ -2997,14 +2997,14 @@ a.code-chip--link:focus-visible {
   padding: 0;
 }
 
-.discover-stat__value {
+.codebase-stat__value {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   line-height: 1.2;
 }
 
-.discover-stat__label {
+.codebase-stat__label {
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 700;
@@ -3013,35 +3013,35 @@ a.code-chip--link:focus-visible {
   text-transform: uppercase;
 }
 
-.discover-card[data-field="testing"] .table-wrap {
+.codebase-card[data-field="testing"] .table-wrap {
   margin-top: 10px;
 }
 
-.discover-card[data-field="testing"] .table-wrap table {
+.codebase-card[data-field="testing"] .table-wrap table {
   table-layout: fixed;
 }
 
-.discover-card[data-field="testing"] .table-wrap th:nth-child(1) {
+.codebase-card[data-field="testing"] .table-wrap th:nth-child(1) {
   width: 88px;
 }
 
-.discover-card[data-field="testing"] .table-wrap th:nth-child(2) {
+.codebase-card[data-field="testing"] .table-wrap th:nth-child(2) {
   width: 104px;
 }
 
-.discover-card[data-field="testing"] .table-wrap th:nth-child(3) {
+.codebase-card[data-field="testing"] .table-wrap th:nth-child(3) {
   width: 96px;
 }
 
-.discover-quality-gate__name {
+.codebase-quality-gate__name {
   font-weight: 600;
 }
 
-.discover-card[data-field="architecture"] {
+.codebase-card[data-field="architecture"] {
   min-width: 0;
 }
 
-.discover-contexts {
+.codebase-contexts {
   display: flex;
   flex-direction: column;
   list-style: none;
@@ -3049,7 +3049,7 @@ a.code-chip--link:focus-visible {
   padding: 0;
 }
 
-.discover-context {
+.codebase-context {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3057,19 +3057,19 @@ a.code-chip--link:focus-visible {
   padding: 8px 0;
 }
 
-.discover-context + .discover-context {
+.codebase-context + .codebase-context {
   border-top: 1px solid var(--border-subtle);
 }
 
-.discover-context:first-child {
+.codebase-context:first-child {
   padding-top: 0;
 }
 
-.discover-context:last-child {
+.codebase-context:last-child {
   padding-bottom: 0;
 }
 
-.discover-context__head {
+.codebase-context__head {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
@@ -3077,7 +3077,7 @@ a.code-chip--link:focus-visible {
   min-width: 0;
 }
 
-.discover-context__name {
+.codebase-context__name {
   flex: 1 1 auto;
   font-size: 13px;
   font-weight: 600;
@@ -3085,7 +3085,7 @@ a.code-chip--link:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.discover-context__responsibility {
+.codebase-context__responsibility {
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.45;
@@ -3093,7 +3093,7 @@ a.code-chip--link:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.discover-context__entries {
+.codebase-context__entries {
   align-items: baseline;
   display: grid;
   gap: 4px 12px;
@@ -3101,7 +3101,7 @@ a.code-chip--link:focus-visible {
   min-width: 0;
 }
 
-.discover-context__label {
+.codebase-context__label {
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 700;
@@ -3109,13 +3109,13 @@ a.code-chip--link:focus-visible {
   text-transform: uppercase;
 }
 
-.discover-context__entries .discover-chips {
+.codebase-context__entries .codebase-chips {
   margin: 0;
 }
 
 /* First run: the copy and the written paths share one panel; the paths drop
    below the copy when the workspace narrows. */
-.discover-empty__body {
+.codebase-empty__body {
   align-items: start;
   display: grid;
   gap: 16px 24px;
@@ -3124,30 +3124,30 @@ a.code-chip--link:focus-visible {
 }
 
 @media (max-width: 1100px) {
-  .discover-empty__body {
+  .codebase-empty__body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-.discover-empty__body h2 {
+.codebase-empty__body h2 {
   font-size: 13px;
   font-weight: 600;
   margin: 0 0 6px;
 }
 
-.discover-empty__body p {
+.codebase-empty__body p {
   color: var(--foreground);
   font-size: 12px;
   line-height: 1.45;
   margin: 0 0 8px;
 }
 
-.discover-empty__body p.muted {
+.codebase-empty__body p.muted {
   color: var(--muted-foreground);
   font-size: 11px;
 }
 
-.discover-writes {
+.codebase-writes {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3156,18 +3156,18 @@ a.code-chip--link:focus-visible {
   padding: 0;
 }
 
-.discover-writes li {
+.codebase-writes li {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.discover-writes span {
+.codebase-writes span {
   color: var(--muted-foreground);
   font-size: 11px;
 }
 
-.discover-search {
+.codebase-search {
   flex: 1 1 240px;
   max-width: none;
   width: 100%;
@@ -3175,7 +3175,7 @@ a.code-chip--link:focus-visible {
 
 /* One filter toolbar: a search field that takes the room it needs, then the
    state switch and the valued floor held to the trailing edge. */
-.discover-glossary-controls {
+.codebase-glossary-controls {
   align-items: center;
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -3187,7 +3187,7 @@ a.code-chip--link:focus-visible {
   padding: 4px;
 }
 
-.discover-glossary-filters {
+.codebase-glossary-filters {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
@@ -3195,13 +3195,13 @@ a.code-chip--link:focus-visible {
   margin-left: auto;
 }
 
-.discover-glossary-divider {
+.codebase-glossary-divider {
   background: var(--border);
   flex: 0 0 1px;
   height: 18px;
 }
 
-.discover-toggle {
+.codebase-toggle {
   align-items: center;
   color: var(--muted-foreground);
   cursor: pointer;
@@ -3211,14 +3211,14 @@ a.code-chip--link:focus-visible {
   white-space: nowrap;
 }
 
-.discover-toggle input {
+.codebase-toggle input {
   height: 1px;
   opacity: 0;
   position: absolute;
   width: 1px;
 }
 
-.discover-toggle__track {
+.codebase-toggle__track {
   background: var(--background);
   border: 1px solid var(--border-strong);
   border-radius: 999px;
@@ -3228,7 +3228,7 @@ a.code-chip--link:focus-visible {
   width: 26px;
 }
 
-.discover-toggle__track::after {
+.codebase-toggle__track::after {
   background: var(--muted-foreground);
   border-radius: 999px;
   content: "";
@@ -3240,34 +3240,34 @@ a.code-chip--link:focus-visible {
   width: 8px;
 }
 
-.discover-toggle input:checked + .discover-toggle__track {
+.codebase-toggle input:checked + .codebase-toggle__track {
   background: var(--accent-surface);
   border-color: var(--accent);
 }
 
-.discover-toggle input:checked + .discover-toggle__track::after {
+.codebase-toggle input:checked + .codebase-toggle__track::after {
   background: var(--accent);
   left: 14px;
 }
 
-.discover-toggle input:focus-visible + .discover-toggle__track {
+.codebase-toggle input:focus-visible + .codebase-toggle__track {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
 
-.discover-toggle input:disabled + .discover-toggle__track,
-.discover-toggle input:disabled ~ .discover-toggle__label {
+.codebase-toggle input:disabled + .codebase-toggle__track,
+.codebase-toggle input:disabled ~ .codebase-toggle__label {
   cursor: not-allowed;
   opacity: 0.45;
 }
 
-.discover-floor {
+.codebase-floor {
   align-items: center;
   display: flex;
   gap: 8px;
 }
 
-.discover-floor__label {
+.codebase-floor__label {
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 700;
@@ -3275,12 +3275,12 @@ a.code-chip--link:focus-visible {
   text-transform: uppercase;
 }
 
-.discover-floor__input {
+.codebase-floor__input {
   accent-color: var(--accent);
   width: 120px;
 }
 
-.discover-floor__value {
+.codebase-floor__value {
   background: var(--background);
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
@@ -3292,13 +3292,13 @@ a.code-chip--link:focus-visible {
   text-align: center;
 }
 
-.discover-examples {
+.codebase-examples {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-.discover-examples__more {
+.codebase-examples__more {
   color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -3309,51 +3309,51 @@ a.code-chip--link:focus-visible {
 /* The Glossary page: a capped content measure so a definition reads as prose
    instead of a 1000px line, and a card per bounded context that tiles two-up
    once the workspace is wide enough. */
-.discover-glossary {
+.codebase-glossary {
   max-width: 1560px;
   width: 100%;
 }
 
-.discover-glossary__list {
+.codebase-glossary__list {
   align-items: start;
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 700px), 1fr));
 }
 
-.discover-glossary .table-wrap td {
+.codebase-glossary .table-wrap td {
   padding-bottom: 6px;
   padding-top: 6px;
   vertical-align: top;
 }
 
-.discover-term__name {
+.codebase-term__name {
   font-weight: 600;
 }
 
 /* What the term means here: the definition, then the code that uses it. */
-.discover-term__body {
+.codebase-term__body {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
 
-.discover-term__definition {
+.codebase-term__definition {
   display: block;
   line-height: 1.45;
   max-width: 68ch;
 }
 
 /* A score reads as a rank: its number, then a track sized against 0–100. */
-.discover-score {
+.codebase-score {
   align-items: center;
   display: flex;
   gap: 8px;
   min-width: 0;
 }
 
-.discover-score__value {
+.codebase-score__value {
   flex: 0 0 auto;
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -3361,7 +3361,7 @@ a.code-chip--link:focus-visible {
   text-align: right;
 }
 
-.discover-score__track {
+.codebase-score__track {
   background: var(--background);
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
@@ -3371,19 +3371,19 @@ a.code-chip--link:focus-visible {
   overflow: hidden;
 }
 
-.discover-score__fill {
+.codebase-score__fill {
   background: var(--accent);
   display: block;
   height: 100%;
 }
 
-.discover-skill {
+.codebase-skill {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-.discover-warning {
+.codebase-warning {
   border-bottom: 1px solid var(--border-subtle);
   font-size: 12px;
   line-height: 1.45;
@@ -3391,17 +3391,17 @@ a.code-chip--link:focus-visible {
   padding: 8px 10px;
 }
 
-.discover-warning:last-child {
+.codebase-warning:last-child {
   border-bottom: 0;
 }
 
 @media (max-width: 1240px) {
-  .discover-sheet {
+  .codebase-sheet {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .discover-col,
-  .discover-rail {
+  .codebase-col,
+  .codebase-rail {
     display: contents;
   }
 }
@@ -5016,7 +5016,7 @@ a.issues-agent-row__issue:focus-visible {
 }
 
 /* One discovery agent card: its own run, activity, and read-only prompt. */
-.discover-agent {
+.codebase-agent {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -5025,17 +5025,17 @@ a.issues-agent-row__issue:focus-visible {
 /* The agent page is the workspace, so it uses the whole window: the prompt
    panel takes every pixel the other blocks leave. It may shrink, so a short
    window still shows its header and body; the prompt text scrolls inside it. */
-.discover-agent > .discover-agent__prompt {
+.codebase-agent > .codebase-agent__prompt {
   flex: 1 1 auto;
   min-height: 0;
 }
 
-.discover-agent__prompt > .panel__body {
+.codebase-agent__prompt > .panel__body {
   flex: 1 1 auto;
   min-height: 0;
 }
 
-.discover-agent__header {
+.codebase-agent__header {
   align-items: flex-start;
 }
 
@@ -5148,3 +5148,82 @@ button[data-slot="button"][aria-busy="true"] {
   max-width: 260px;
 }
 
+
+.codebase-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.codebase-agent-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  text-align: left;
+}
+
+.codebase-agent-tile:hover {
+  border-color: var(--border-strong);
+}
+
+.codebase-agent-tile__label {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.codebase-agent-tile__artifact {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.codebase-agent-tile__artifact[data-exists="true"] {
+  color: var(--foreground);
+}
+
+.codebase-agent-tile__state {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.codebase-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.codebase-setup-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.codebase-setup-step__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.codebase-setup-step__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.codebase-setup-step__reasons,
+.codebase-setup-step__activity {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}

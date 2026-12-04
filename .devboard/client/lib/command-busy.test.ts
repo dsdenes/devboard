@@ -21,7 +21,7 @@ const WORDS: Array<[string, string]> = [
   ["Accept", "Accepting…"],
   ["Refuse", "Refusing…"],
   ["Delete", "Deleting…"],
-  ["Discover project", "Discovering…"],
+  ["Crawl project", "Crawling…"],
   ["Submit answer", "Submitting…"],
 ];
 

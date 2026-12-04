@@ -342,14 +342,35 @@ impl Shared {
         let Ok(sections) = self.sections.lock() else {
             return;
         };
-        let Some(object) = value.as_object() else {
+        let Some(object) = value.as_object().cloned() else {
             return;
         };
+        let object = Self::legacy_section_keys(object);
         for (key, section) in sections.iter() {
             if let Some(section_value) = object.get(key) {
                 section.restore(section_value);
             }
         }
+        drop(sections);
+        self.flush_state();
+    }
+
+    fn legacy_section_keys(
+        mut object: serde_json::Map<String, Value>,
+    ) -> serde_json::Map<String, Value> {
+        for (old, new) in [
+            ("discover", "codebase"),
+            ("discoverInterrupted", "codebaseInterrupted"),
+            ("discoverTarget", "codebaseTarget"),
+            ("discoverStatuses", "codebaseStatuses"),
+        ] {
+            if object.contains_key(new) {
+                object.remove(old);
+            } else if let Some(value) = object.remove(old) {
+                object.insert(new.to_string(), value);
+            }
+        }
+        object
     }
 
     /// The whole state the sections would restore from now.
@@ -708,7 +729,7 @@ impl App {
         crate::goal_authoring::init(&app);
         crate::goal_run::init(&app);
         crate::flow_mode::init(&app);
-        crate::discover_mode::init(&app);
+        crate::codebase_mode::init(&app);
         crate::issues_mode::init(&app);
         crate::agents_mode::init(&app);
         crate::ask_mode::init(&app);
@@ -914,7 +935,7 @@ impl App {
         crate::goal_authoring::replay(&self.arc_self(), conn);
         crate::goal_run::replay(&self.arc_self(), conn);
         crate::flow_mode::replay(&self.arc_self(), conn);
-        crate::discover_mode::replay(&self.arc_self(), conn);
+        crate::codebase_mode::replay(&self.arc_self(), conn);
         crate::issues_mode::replay(&self.arc_self(), conn);
         crate::agents_mode::replay(&self.arc_self(), conn);
         crate::ask_mode::replay(&self.arc_self(), conn);
@@ -1135,7 +1156,7 @@ impl App {
                 if crate::flow_mode::handle(&app, conn, &other).await {
                     return Ok(());
                 }
-                if crate::discover_mode::handle(&app, conn, &other).await {
+                if crate::codebase_mode::handle(&app, conn, &other).await {
                     return Ok(());
                 }
                 if crate::issues_mode::handle(&app, conn, &other).await {
@@ -2047,7 +2068,7 @@ impl Responses {
 /// never calls this; it writes the handoff and leaves the work to its
 /// successor.
 pub async fn graceful_shutdown(app: &Arc<App>) {
-    crate::discover_mode::shutdown(app);
+    crate::codebase_mode::shutdown(app);
     let children = app.capture_children();
     crate::detached_run::terminate_recorded_children(&children, 5_000).await;
     crate::supervision::terminate_harness_descendants(std::process::id(), 5_000).await;

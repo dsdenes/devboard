@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import type { DiscoverSkill, DiscoverStatePayload, Glossary } from "../types";
+import type { CodebaseSkill, CodebaseStatePayload, Glossary } from "../types";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
@@ -18,7 +18,7 @@ const { cleanup, fireEvent, render } = await import("@testing-library/svelte");
 const { tick } = await import("svelte");
 const { default: Sidebar } = await import("./Sidebar.svelte");
 const { layout } = await import("../layout.svelte");
-const { discover } = await import("../discover.svelte");
+const { codebase } = await import("../codebase.svelte");
 const { goal, goalSkills } = await import("../goal.svelte");
 const { goalDrafts } = await import("../goal-drafts.svelte");
 const { issues } = await import("../issues.svelte");
@@ -27,7 +27,7 @@ const { agents } = await import("../agents.svelte");
 const { delivery, DELIVERY_MODE_LABELS } = await import("../delivery.svelte");
 const { saveFeedback } = await import("../save-feedback.svelte");
 const { connection } = await import("../connection.svelte");
-const { SKILL_TABS } = await import("../discover-format");
+const { SKILL_TABS } = await import("../codebase-format");
 const { DISCOVER_AGENTS } = await import("../../../lib/discover-agents.ts");
 
 const AGENT_IDS = DISCOVER_AGENTS.map((agent) => agent.id);
@@ -55,14 +55,14 @@ const DISCOVER_TAB_IDS = [
   "pr-comment-knowledge-skill",
 ];
 
-function discoverPayload(options: {
+function codebasePayload(options: {
   states?: Record<string, string>;
   activeAgent?: string | null;
   runningAll?: boolean;
   allFailed?: string | null;
-  skills?: DiscoverSkill[];
+  skills?: CodebaseSkill[];
   glossaries?: Glossary[];
-} = {}): DiscoverStatePayload {
+} = {}): CodebaseStatePayload {
   const states = options.states ?? {};
   return {
     active: options.activeAgent !== undefined && options.activeAgent !== null,
@@ -116,19 +116,19 @@ function discoverPayload(options: {
   };
 }
 
-function resetDiscover(): void {
-  discover.state = null;
-  discover.active = false;
-  discover.activeAgent = null;
-  discover.runningAll = false;
-  discover.allFailed = null;
-  discover.question = null;
-  discover.agentQuestions = {};
-  discover.activity = [];
+function resetCodebase(): void {
+  codebase.state = null;
+  codebase.active = false;
+  codebase.activeAgent = null;
+  codebase.runningAll = false;
+  codebase.allFailed = null;
+  codebase.question = null;
+  codebase.agentQuestions = {};
+  codebase.activity = [];
 }
 
 function resetStores(): void {
-  resetDiscover();
+  resetCodebase();
   goal.runState = "idle";
   goal.runFile = null;
   goal.runTitle = null;
@@ -161,7 +161,7 @@ function resetStores(): void {
     goal: "overview",
     issues: "overview",
     flow: "overview",
-    discover: "overview",
+    codebase: "overview",
     devboard: "tools",
   };
   layout.mode = "goal";
@@ -210,24 +210,24 @@ function backgroundSnapshot(
   } as unknown as (typeof agents.snapshots)[string];
 }
 
-async function showDiscover(payload: DiscoverStatePayload): Promise<void> {
-  discover.handleEvent({ type: "discoverState", state: payload });
-  layout.mode = "discover";
+async function showCodebase(payload: CodebaseStatePayload): Promise<void> {
+  codebase.handleEvent({ type: "codebaseState", state: payload });
+  layout.mode = "codebase";
   mount();
   await tick();
 }
 
-function discoverRunStates(): {
+function codebaseRunStates(): {
   tabs: Record<string, string | null>;
   agents: Record<string, string | null>;
 } {
   const tabs: Record<string, string | null> = {};
-  for (const element of document.querySelectorAll('[data-testid="discover-tab"]')) {
+  for (const element of document.querySelectorAll('[data-testid="codebase-tab"]')) {
     const id = element.getAttribute("data-tab") ?? "";
     if (DISCOVER_TAB_IDS.includes(id)) tabs[id] = element.getAttribute("data-run-state");
   }
   const agentStates: Record<string, string | null> = {};
-  for (const element of document.querySelectorAll('[data-testid="discover-agent-tab"]')) {
+  for (const element of document.querySelectorAll('[data-testid="codebase-agent-tab"]')) {
     agentStates[element.getAttribute("data-agent") ?? ""] = element.getAttribute("data-run-state");
   }
   return { tabs, agents: agentStates };
@@ -260,32 +260,32 @@ function pressKey(element: Element, key: string): boolean {
 function badgeText(element: Element | null): string {
   if (element === null) return "";
   const run = element.querySelector(
-    '[data-testid="run-state-badge"], [data-testid="discover-running"]',
+    '[data-testid="run-state-badge"], [data-testid="codebase-running"]',
   );
   if (run !== null) return run.textContent?.trim() ?? "";
   return element.querySelector(".badge")?.textContent?.trim() ?? "";
 }
 
-test("each single Discover agent marks only its own entries", async () => {
+test("each single Codebase agent marks only its own entries", async () => {
   for (const agent of AGENT_IDS) {
     cleanup();
     resetStores();
     const { tabs, agents: agentStates } = expectedRunningFor(agent);
-    await showDiscover(
-      discoverPayload({
+    await showCodebase(
+      codebasePayload({
         states: { [agent]: "running" },
         activeAgent: agent,
       }),
     );
-    expectOnlyRunning(discoverRunStates(), agentStates, tabs);
+    expectOnlyRunning(codebaseRunStates(), agentStates, tabs);
   }
 });
 
 test("a PR Style run marks the page and the skill and nothing else", async () => {
-  await showDiscover(
-    discoverPayload({ states: { "discover-pr-style": "running" }, activeAgent: "discover-pr-style" }),
+  await showCodebase(
+    codebasePayload({ states: { "discover-pr-style": "running" }, activeAgent: "discover-pr-style" }),
   );
-  const states = discoverRunStates();
+  const states = codebaseRunStates();
   expectOnlyRunning(states, ["discover-pr-style"], ["pr-style", "pr-style-profile"]);
   expect(states.tabs.overview).toBe("idle");
   expect(states.tabs.glossary).toBe("idle");
@@ -295,14 +295,14 @@ test("a PR Style run marks the page and the skill and nothing else", async () =>
 });
 
 test("a sheet-only run marks only the Data Sheet entry", async () => {
-  await showDiscover(discoverPayload({ states: { sheet: "running" }, activeAgent: "sheet" }));
-  expectOnlyRunning(discoverRunStates(), ["sheet"], []);
-  expect(discoverRunStates().tabs.overview).toBe("idle");
+  await showCodebase(codebasePayload({ states: { sheet: "running" }, activeAgent: "sheet" }));
+  expectOnlyRunning(codebaseRunStates(), ["sheet"], []);
+  expect(codebaseRunStates().tabs.overview).toBe("idle");
 });
 
-test("each Discover entry names its last run, its result, and when it ran", async () => {
-  await showDiscover(
-    discoverPayload({
+test("each Codebase entry names its last run, its result, and when it ran", async () => {
+  await showCodebase(
+    codebasePayload({
       states: {
         "discover-pr-style": "succeeded",
         "discover-glossary": "failed",
@@ -312,47 +312,47 @@ test("each Discover entry names its last run, its result, and when it ran", asyn
     }),
   );
   const lastRun = (selector: string) =>
-    document.querySelector(`${selector} [data-testid="discover-last-run"]`);
+    document.querySelector(`${selector} [data-testid="codebase-last-run"]`);
 
-  const style = lastRun('[data-testid="discover-agent-tab"][data-agent="discover-pr-style"]');
+  const style = lastRun('[data-testid="codebase-agent-tab"][data-agent="discover-pr-style"]');
   expect(style?.getAttribute("data-result")).toBe("succeeded");
   expect(style?.textContent?.trim()).toMatch(/^Last run succeeded /);
   expect(style?.getAttribute("title")).toBe("Succeeded 2026-11-02T15:21:23.238Z");
 
-  const glossary = lastRun('[data-testid="discover-agent-tab"][data-agent="discover-glossary"]');
+  const glossary = lastRun('[data-testid="codebase-agent-tab"][data-agent="discover-glossary"]');
   expect(glossary?.getAttribute("data-result")).toBe("failed");
   expect(glossary?.textContent?.trim()).toMatch(/^Last run failed /);
   expect(glossary?.getAttribute("title")).toBe(
     "Failed 2026-11-02T15:21:23.238Z: The agent stopped.",
   );
 
-  const sheet = lastRun('[data-testid="discover-agent-tab"][data-agent="sheet"]');
+  const sheet = lastRun('[data-testid="codebase-agent-tab"][data-agent="sheet"]');
   expect(sheet?.getAttribute("data-result")).toBe("running");
   expect(sheet?.textContent?.trim()).toMatch(/^Running · started /);
   expect(sheet?.getAttribute("title")).toBe("Started 2026-11-02T15:20:23.238Z");
 
   const never = lastRun(
-    '[data-testid="discover-agent-tab"][data-agent="discover-pr-knowledge"]',
+    '[data-testid="codebase-agent-tab"][data-agent="discover-pr-knowledge"]',
   );
   expect(never?.getAttribute("data-result")).toBe("never");
   expect(never?.textContent?.trim()).toBe("Never run");
 
-  const section = lastRun('[data-testid="discover-tab"][data-tab="pr-style"]');
+  const section = lastRun('[data-testid="codebase-tab"][data-tab="pr-style"]');
   expect(section?.getAttribute("data-result")).toBe("succeeded");
-  const skill = lastRun('[data-testid="discover-tab"][data-tab="pr-style-profile"]');
+  const skill = lastRun('[data-testid="codebase-tab"][data-tab="pr-style-profile"]');
   expect(skill?.getAttribute("data-result")).toBe("succeeded");
-  expect(lastRun('[data-testid="discover-tab"][data-tab="overview"]')).toBeNull();
+  expect(lastRun('[data-testid="codebase-tab"][data-tab="overview"]')).toBeNull();
 });
 
 test("a waiting agent names the question in its last-run line", async () => {
-  await showDiscover(
-    discoverPayload({
+  await showCodebase(
+    codebasePayload({
       states: { "discover-pr-style": "running" },
       activeAgent: "discover-pr-style",
     }),
   );
-  discover.handleEvent({
-    type: "discoverQuestion",
+  codebase.handleEvent({
+    type: "codebaseQuestion",
     agent: "discover-pr-style",
     id: "q-3",
     message: "Which branch?",
@@ -360,21 +360,21 @@ test("a waiting agent names the question in its last-run line", async () => {
   });
   await tick();
   const line = document.querySelector(
-    '[data-testid="discover-agent-tab"][data-agent="discover-pr-style"] [data-testid="discover-last-run"]',
+    '[data-testid="codebase-agent-tab"][data-agent="discover-pr-style"] [data-testid="codebase-last-run"]',
   );
   expect(line?.getAttribute("data-result")).toBe("answer");
   expect(line?.textContent?.trim()).toMatch(/^Waiting for an answer · started /);
 });
 
 test("the Run all suite marks the Overview and its current step while it runs", async () => {
-  await showDiscover(
-    discoverPayload({
+  await showCodebase(
+    codebasePayload({
       states: { "discover-naming-conventions": "running", sheet: "succeeded" },
       activeAgent: "discover-naming-conventions",
       runningAll: true,
     }),
   );
-  const states = discoverRunStates();
+  const states = codebaseRunStates();
   expect(states.tabs.overview).toBe("running");
   expect(states.agents["discover-naming-conventions"]).toBe("running");
   expect(states.tabs["discover-naming-conventions"]).toBe("running");
@@ -382,24 +382,24 @@ test("the Run all suite marks the Overview and its current step while it runs", 
   expect(states.agents["discover-testing-strategy"]).toBe("idle");
   expect(states.tabs.glossary).toBe("idle");
   expect(
-    document.querySelector('[data-tab="overview"] [data-testid="discover-running"]')?.textContent?.trim(),
+    document.querySelector('[data-tab="overview"] [data-testid="codebase-running"]')?.textContent?.trim(),
   ).toBe("running");
 });
 
-test("a succeeded Run all leaves every Discover entry idle", async () => {
-  await showDiscover(
-    discoverPayload({
+test("a succeeded Run all leaves every Codebase entry idle", async () => {
+  await showCodebase(
+    codebasePayload({
       states: Object.fromEntries(AGENT_IDS.map((id) => [id, "succeeded"])),
       runningAll: false,
       allFailed: null,
     }),
   );
-  expectOnlyRunning(discoverRunStates(), [], []);
+  expectOnlyRunning(codebaseRunStates(), [], []);
 });
 
 test("a failed Run all leaves its step and the Overview failed and later agents idle", async () => {
-  await showDiscover(
-    discoverPayload({
+  await showCodebase(
+    codebasePayload({
       states: {
         sheet: "succeeded",
         "discover-glossary": "succeeded",
@@ -409,55 +409,55 @@ test("a failed Run all leaves its step and the Overview failed and later agents 
       allFailed: "discover-naming-conventions",
     }),
   );
-  const states = discoverRunStates();
+  const states = codebaseRunStates();
   expect(states.tabs.overview).toBe("failed");
   expect(states.agents["discover-naming-conventions"]).toBe("failed");
   expect(states.tabs["discover-naming-conventions"]).toBe("failed");
   expect(states.agents["discover-coding-conventions"]).toBe("idle");
   expect(states.tabs["discover-coding-conventions"]).toBe("idle");
   expect(states.agents.sheet).toBe("idle");
-  const overviewBadge = document.querySelector('[data-tab="overview"] [data-testid="discover-running"]');
+  const overviewBadge = document.querySelector('[data-tab="overview"] [data-testid="codebase-running"]');
   expect(overviewBadge?.textContent?.trim()).toBe("failed");
   expect(overviewBadge?.getAttribute("data-tone")).toBe("error");
 });
 
 test("a suite question marks the Overview and the asking step answer", async () => {
-  await showDiscover(
-    discoverPayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
+  await showCodebase(
+    codebasePayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
   );
-  discover.handleEvent({
-    type: "discoverQuestion",
+  codebase.handleEvent({
+    type: "codebaseQuestion",
     agent: "sheet",
     id: "q-1",
     message: "Which tier?",
     options: [{ id: "one", label: "One" }],
   });
   await tick();
-  const states = discoverRunStates();
+  const states = codebaseRunStates();
   expect(states.tabs.overview).toBe("answer");
   expect(states.agents.sheet).toBe("answer");
   expect(states.agents["discover-pr-style"]).toBe("idle");
-  expect(document.querySelector('[data-tab="overview"] [data-testid="discover-running"]')?.textContent?.trim()).toBe(
+  expect(document.querySelector('[data-tab="overview"] [data-testid="codebase-running"]')?.textContent?.trim()).toBe(
     "answer",
   );
 });
 
 test("a single agent's question never marks the Overview", async () => {
-  await showDiscover(
-    discoverPayload({
+  await showCodebase(
+    codebasePayload({
       states: { "discover-pr-style": "running" },
       activeAgent: "discover-pr-style",
     }),
   );
-  discover.handleEvent({
-    type: "discoverQuestion",
+  codebase.handleEvent({
+    type: "codebaseQuestion",
     agent: "discover-pr-style",
     id: "q-2",
     message: "Which branch?",
     options: [{ id: "one", label: "One" }],
   });
   await tick();
-  const states = discoverRunStates();
+  const states = codebaseRunStates();
   expect(states.tabs.overview).toBe("idle");
   expect(states.agents["discover-pr-style"]).toBe("answer");
   expect(states.tabs["pr-style"]).toBe("answer");
@@ -465,7 +465,7 @@ test("a single agent's question never marks the Overview", async () => {
 });
 
 test("idle entries render no run badge and the skill's missing meta survives", async () => {
-  await showDiscover(discoverPayload());
+  await showCodebase(codebasePayload());
   for (const element of document.querySelectorAll("[data-run-state]")) {
     expect(element.getAttribute("data-run-state")).toBe("idle");
     expect(element.querySelector('[data-testid="run-state-badge"]')).toBeNull();
@@ -497,12 +497,12 @@ function glossaryMeta(): string | null {
 
 /** The Glossary entry's last-run line. */
 function glossaryLastRun(): Element | null {
-  return document.querySelector('[data-tab="glossary"] [data-testid="discover-last-run"]');
+  return document.querySelector('[data-tab="glossary"] [data-testid="codebase-last-run"]');
 }
 
 test("the Glossary entry omits its zero count while its run is live", async () => {
-  await showDiscover(
-    discoverPayload({ states: { "discover-glossary": "running" }, activeAgent: "discover-glossary" }),
+  await showCodebase(
+    codebasePayload({ states: { "discover-glossary": "running" }, activeAgent: "discover-glossary" }),
   );
   expect(glossaryMeta()).toBeNull();
   expect(glossaryLastRun()?.getAttribute("data-result")).toBe("running");
@@ -510,8 +510,8 @@ test("the Glossary entry omits its zero count while its run is live", async () =
 });
 
 test("the Glossary entry keeps a published count while its run is live", async () => {
-  await showDiscover(
-    discoverPayload({
+  await showCodebase(
+    codebasePayload({
       states: { "discover-glossary": "running" },
       activeAgent: "discover-glossary",
       glossaries: [ONE_TERM_GLOSSARY],
@@ -521,11 +521,11 @@ test("the Glossary entry keeps a published count while its run is live", async (
 });
 
 test("a waiting Glossary question does not restore the zero count", async () => {
-  await showDiscover(
-    discoverPayload({ states: { "discover-glossary": "running" }, activeAgent: "discover-glossary" }),
+  await showCodebase(
+    codebasePayload({ states: { "discover-glossary": "running" }, activeAgent: "discover-glossary" }),
   );
-  discover.handleEvent({
-    type: "discoverQuestion",
+  codebase.handleEvent({
+    type: "codebaseQuestion",
     agent: "discover-glossary",
     id: "q-glossary",
     message: "Which context?",
@@ -538,13 +538,13 @@ test("a waiting Glossary question does not restore the zero count", async () => 
 });
 
 test("an idle Glossary entry still reports its zero count", async () => {
-  await showDiscover(discoverPayload());
+  await showCodebase(codebasePayload());
   expect(glossaryMeta()).toBe("0 terms");
 });
 
 test("an unpublished skill row reads Not generated yet on the muted tone", async () => {
-  await showDiscover(
-    discoverPayload({ skills: [{ name: "discover-glossary", state: "generated", baseline: "", live: "" }] }),
+  await showCodebase(
+    codebasePayload({ skills: [{ name: "discover-glossary", state: "generated", baseline: "", live: "" }] }),
   );
   const prStyleSkill = document.querySelector('[data-tab="pr-style-profile"]');
   expect(prStyleSkill?.getAttribute("data-state")).toBe("pending");
@@ -556,8 +556,8 @@ test("an unpublished skill row reads Not generated yet on the muted tone", async
   expect(glossarySkill?.querySelector(".sidebar-item__meta")).toBeNull();
 });
 
-test("no Discover entry is a tab outside a tablist and the open page stays current", async () => {
-  await showDiscover(discoverPayload());
+test("no Codebase entry is a tab outside a tablist and the open page stays current", async () => {
+  await showCodebase(codebasePayload());
   const sidebar = document.querySelector('[data-testid="sidebar"]');
   expect(sidebar).not.toBeNull();
   const orphaned = [...sidebar!.querySelectorAll('[role="tab"]')].filter(
@@ -565,7 +565,7 @@ test("no Discover entry is a tab outside a tablist and the open page stays curre
   );
   expect(orphaned.map((element) => element.getAttribute("data-testid"))).toEqual([]);
 
-  for (const label of ["Discover sections", "Discovery", "Skills"]) {
+  for (const label of ["Codebase sections", "Discovery", "Skills"]) {
     const group = sidebar!.querySelector(`section[aria-label="${label}"]`);
     expect(group).not.toBeNull();
     expect(group!.querySelectorAll('[role="tab"], [aria-selected]').length).toBe(0);
@@ -578,7 +578,7 @@ test("no Discover entry is a tab outside a tablist and the open page stays curre
   }
 
   expect(document.querySelector('[data-tab="overview"]')?.getAttribute("aria-current")).toBe("true");
-  layout.activeTab.discover = "discover-glossary";
+  layout.activeTab.codebase = "discover-glossary";
   await tick();
   expect(document.querySelector('[data-tab="overview"]')?.getAttribute("aria-current")).not.toBe("true");
   expect(document.querySelector('[data-tab="discover-glossary"]')?.getAttribute("aria-current")).toBe(
@@ -762,9 +762,9 @@ test("the Goal entries read only the Goal store", async () => {
   expect(implementation?.querySelector(".sidebar-item__meta")?.textContent?.trim()).toBe("manual");
   expect(badgeText(implementation)).toBe("running");
 
-  discover.handleEvent({
-    type: "discoverState",
-    state: discoverPayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
+  codebase.handleEvent({
+    type: "codebaseState",
+    state: codebasePayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
   });
   await tick();
   expect(document.querySelector('[data-testid="open-implementation"]')?.getAttribute("data-run-state")).toBe(
@@ -885,9 +885,9 @@ test("the Issues entries read only the issues snapshot and draft runs", async ()
   expect(drafts()?.getAttribute("data-run-state")).toBe("failed");
   expect(badgeText(drafts())).toBe("failed");
 
-  discover.handleEvent({
-    type: "discoverState",
-    state: discoverPayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
+  codebase.handleEvent({
+    type: "codebaseState",
+    state: codebasePayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
   });
   await tick();
   expect(overview()?.getAttribute("data-run-state")).toBe("failed");
@@ -1205,7 +1205,7 @@ test("no Flow session shows the three groups with zero counts and their empty te
   );
 });
 
-test("each background-agent entry follows its own lifecycle and no Discover run", async () => {
+test("each background-agent entry follows its own lifecycle and no Codebase run", async () => {
   layout.mode = "devboard";
   const descriptors = agents.descriptors;
   const lifecycles: Record<string, string> = {
@@ -1249,9 +1249,9 @@ test("each background-agent entry follows its own lifecycle and no Discover run"
     ).toBe(lifecycles[lifecycle]);
   }
 
-  discover.handleEvent({
-    type: "discoverState",
-    state: discoverPayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
+  codebase.handleEvent({
+    type: "codebaseState",
+    state: codebasePayload({ states: { sheet: "running" }, activeAgent: "sheet", runningAll: true }),
   });
   await tick();
   for (const descriptor of descriptors) {

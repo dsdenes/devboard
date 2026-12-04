@@ -9,6 +9,7 @@ pub(super) mod flow;
 pub(super) mod goal;
 pub(super) mod implementation;
 pub(super) mod prepare_skills;
+pub(super) mod setup;
 
 use std::fs;
 use std::path::{Path, PathBuf};

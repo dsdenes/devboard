@@ -4,7 +4,7 @@ import {
   collectPendingQuestions,
   ENABLED_KEY,
   OsNotificationController,
-  type DiscoverQuestionSource,
+  type CodebaseQuestionSource,
   type FlowQuestionSource,
   type GoalDraftsQuestionSource,
   type GoalQuestionSource,
@@ -141,7 +141,7 @@ function goalSource(overrides: Partial<GoalQuestionSource> = {}): GoalQuestionSo
   };
 }
 
-function discoverSource(overrides: Partial<DiscoverQuestionSource> = {}): DiscoverQuestionSource {
+function codebaseSource(overrides: Partial<CodebaseQuestionSource> = {}): CodebaseQuestionSource {
   return {
     question: null,
     agentQuestions: {},
@@ -177,7 +177,7 @@ function goalDraftsSource(
 function sources(overrides: Partial<QuestionSources> = {}): QuestionSources {
   return {
     goal: goalSource(),
-    discover: discoverSource(),
+    codebase: codebaseSource(),
     flow: flowSource(),
     issues: issuesSource(),
     goalDrafts: goalDraftsSource(),
@@ -386,13 +386,13 @@ test("skills preparation raises one notification", () => {
   expect(channel.shown[0]?.title).toContain("Skills preparation");
 });
 
-test("a Discover agent raises one notification with its own label", () => {
+test("a Codebase agent raises one notification with its own label", () => {
   const channel = granted(new FakeChannel());
   const controller = new OsNotificationController(channel);
   controller.observe(
     collectPendingQuestions(
       sources({
-        discover: discoverSource({
+        codebase: codebaseSource({
           active: true,
           agentQuestions: { conventions: question(8, "Which conventions?") },
           agents: [
@@ -412,7 +412,7 @@ test("a Discover agent raises one notification with its own label", () => {
     ),
   );
   expect(channel.shown).toHaveLength(1);
-  expect(channel.shown[0]?.title).toContain("Discover agent · Conventions");
+  expect(channel.shown[0]?.title).toContain("Codebase agent · Conventions");
   expect(channel.shown[0]?.body).toBe("Which conventions?");
 });
 
@@ -655,10 +655,10 @@ test("a blocked browser raises no notification", () => {
   expect(controller.label).toBe("OS notifications blocked");
 });
 
-test("a stopped Discover run leaves its last question unpending", () => {
+test("a stopped Codebase run leaves its last question unpending", () => {
   const pending = collectPendingQuestions(
     sources({
-      discover: discoverSource({
+      codebase: codebaseSource({
         active: false,
         agentQuestions: { conventions: question(8, "Which conventions?") },
         agents: [
@@ -746,7 +746,7 @@ test("collecting ignores everything that is not a pending question", () => {
       goal: goalSource({
         lanes: [lane("lane-idle", null)],
       }),
-      discover: discoverSource({ active: true, agentQuestions: { conventions: null } }),
+      codebase: codebaseSource({ active: true, agentQuestions: { conventions: null } }),
       flow: flowSource({ goalCreation: { question: null } }),
       goalDrafts: goalDraftsSource({
         draftRuns: { "a.md": { path: "a.md", status: "running", question: null } },

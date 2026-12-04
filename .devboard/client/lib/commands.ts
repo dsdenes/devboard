@@ -1,4 +1,4 @@
-import { TABS } from "./discover-format";
+import { TABS } from "./codebase-format";
 import { laneLabel, lifecycleButtonTitle } from "./goal-presentation";
 import {
   DEVBOARD_COMMANDS_TAB,
@@ -10,7 +10,7 @@ import {
 import type { GoalStore } from "./goal.svelte";
 import type { GoalSkillsStore } from "./goal-skills.svelte";
 import type { FlowStore } from "./flow.svelte";
-import type { DiscoverStore } from "./discover.svelte";
+import type { CodebaseStore } from "./codebase.svelte";
 import type { IssuesStore } from "./issues.svelte";
 import type { GoalDraftsStore } from "./goal-drafts.svelte";
 import {
@@ -45,7 +45,7 @@ export interface CommandContext {
   goal: GoalStore;
   goalSkills: GoalSkillsStore;
   flow: FlowStore;
-  discover: DiscoverStore;
+  codebase: CodebaseStore;
   issues: IssuesStore;
   goalDrafts: GoalDraftsStore;
   layout: LayoutStore;
@@ -70,7 +70,7 @@ const MODE_LABELS: Record<Mode, string> = {
   goal: "Goal",
   issues: "Issues",
   flow: "Flow",
-  discover: "Discover",
+  codebase: "Codebase",
   devboard: "Devboard",
 };
 
@@ -80,7 +80,7 @@ function tabId(kind: string, resourceId: string): string {
 
 /** Every palette entry; buttons use the same ids through `data-command`. */
 export function buildCommands(ctx: CommandContext): CommandDef[] {
-  const { goal, goalSkills, flow, discover, issues, goalDrafts, layout, connection, notifications } =
+  const { goal, goalSkills, flow, codebase, issues, goalDrafts, layout, connection, notifications } =
     ctx;
   const commands: CommandDef[] = [];
 
@@ -111,11 +111,11 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     run: () => layout.setMode("flow"),
   });
   add({
-    id: "view.mode.discover",
-    title: "Switch to Discover",
+    id: "view.mode.codebase",
+    title: "Switch to Codebase",
     group: "View",
     shortcut: "Alt+4",
-    run: () => layout.setMode("discover"),
+    run: () => layout.setMode("codebase"),
   });
   add({
     id: "view.mode.devboard",
@@ -249,7 +249,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     ["flow", FLOW_PULL_REQUEST_TAB],
     ["flow", FLOW_GOAL_TAB],
     ["flow", { id: "history", kind: "history", resourceId: "history", title: "History" }],
-    ["discover", { id: "warnings", kind: "warnings", resourceId: "warnings", title: "Warnings" }],
+    ["codebase", { id: "warnings", kind: "warnings", resourceId: "warnings", title: "Warnings" }],
   ];
   tabCommands.forEach(([mode, tab]) => {
     add({
@@ -305,7 +305,7 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
   });
 
   // Close commands mirror the close controls a surface renders itself.
-  for (const mode of ["goal", "issues", "flow", "discover"] as Mode[]) {
+  for (const mode of ["goal", "issues", "flow", "codebase"] as Mode[]) {
     for (const tab of layout.tabs[mode]) {
       add({
         id: `tab.close.${mode}.${tab.id}`,
@@ -806,53 +806,53 @@ export function buildCommands(ctx: CommandContext): CommandDef[] {
     });
   }
 
-  // Discover mode.
+  // Codebase mode.
   add({
-    id: "discover.start",
-    title: discover.hasArtifacts ? "Re-discover the project" : "Discover the project",
-    group: "Discover",
-    disabled: () => disabledWhen(discover.startDisabled, discover.startTitle ?? "A run is active."),
-    run: () => discover.start(),
+    id: "codebase.start",
+    title: codebase.hasArtifacts ? "Re-crawl the project" : "Crawl the project",
+    group: "Codebase",
+    disabled: () => disabledWhen(codebase.startDisabled, codebase.startTitle ?? "A run is active."),
+    run: () => codebase.start(),
   });
   add({
-    id: "discover.stop",
-    title: "Stop the Discover run",
-    group: "Discover",
-    disabled: () => disabledWhen(!discover.active, "No Discover run is active."),
-    run: () => discover.stop(),
+    id: "codebase.stop",
+    title: "Stop the Codebase run",
+    group: "Codebase",
+    disabled: () => disabledWhen(!codebase.active, "No Codebase run is active."),
+    run: () => codebase.stop(),
   });
   add({
-    id: "discover.glossary.focus",
+    id: "codebase.glossary.focus",
     title: "Focus the glossary search",
-    group: "Discover",
+    group: "Codebase",
     run: () => {
-      ctx.openTab("discover", { id: "glossary", kind: "glossary", resourceId: "glossary", title: "Glossary" });
-      return ctx.focusLater("discover", "#discover-glossary-search");
+      ctx.openTab("codebase", { id: "glossary", kind: "glossary", resourceId: "glossary", title: "Glossary" });
+      return ctx.focusLater("codebase", "#codebase-glossary-search");
     },
   });
   add({
-    id: "discover.answer.submit",
-    title: "Answer the Discover question",
-    group: "Discover",
-    disabled: () => disabledWhen(discover.question === null, "No question is waiting."),
+    id: "codebase.answer.submit",
+    title: "Answer the Codebase question",
+    group: "Codebase",
+    disabled: () => disabledWhen(codebase.question === null, "No question is waiting."),
     run: () => {
-      if (discover.question === null) {
-        ctx.openTab("discover", { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" });
-        return ctx.focusLater("discover", "#discover-answer-input");
+      if (codebase.question === null) {
+        ctx.openTab("codebase", { id: "overview", kind: "overview", resourceId: "overview", title: "Overview" });
+        return ctx.focusLater("codebase", "#codebase-answer-input");
       }
-      discover.answer(discover.answerDraft);
+      codebase.answer(codebase.answerDraft);
     },
   });
   for (const tab of TABS) {
     add({
-      id: `discover.tab.${tab.id}`,
+      id: `codebase.tab.${tab.id}`,
       title:
         tab.skill === null
-          ? `Open Discover: ${tab.label}`
-          : `Open Discover: ${tab.label} skill`,
-      group: "Discover sections",
+          ? `Open Codebase: ${tab.label}`
+          : `Open Codebase: ${tab.label} skill`,
+      group: "Codebase sections",
       run: () =>
-        ctx.openTab("discover", {
+        ctx.openTab("codebase", {
           id: tab.id,
           kind: tab.skill === null ? tab.id : "skill",
           resourceId: tab.skill ?? tab.id,

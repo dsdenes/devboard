@@ -33,7 +33,7 @@ convenience.
 - `<staging-dir>` is the run's staging directory, passed to every staging tool call. The tools are
   the only writers; never create or edit a staged file by hand.
 - The invoking command owns finalization. Never write outside the run's staging directory, and never touch
-  `<host>/.omp/discover/`, `<host>/.omp/skills/`, `<host>/GOAL.md`, anything under `<host>/adrs/`,
+  `<host>/.omp/codebase/`, `<host>/.omp/skills/`, `<host>/GOAL.md`, anything under `<host>/adrs/`,
   or any host source file.
 - Never write `manifest.json` or `decisions.json`; the invoking command generates both.
 - This is a read-only crawl. Read files and use only these safe read-only git facts:
@@ -62,8 +62,8 @@ Read only what you need, so the glossary maps this host's own language.
    as evidence.
 5. Do not open files that plainly hold secrets, such as environment value files, keystores, or
    credential stores.
-6. Read the currently published `<host>/.omp/discover/glossary/` and
-   `<host>/.omp/discover/decisions.json` when present, read-only. They record human decisions that
+6. Read the currently published `<host>/.omp/codebase/glossary/` and
+   `<host>/.omp/codebase/decisions.json` when present, read-only. They record human decisions that
    must be preserved, and nothing in this turn depends on them.
 
 Never block on an ambiguity and never ask a question. When the evidence is absent or insufficient,
@@ -195,7 +195,7 @@ heading title followed only by imperative bullets. The tool writes the managed f
   `declared in`). The published glossary is a harness artifact, not host source, so naming it is
   allowed and required here.
 - The skill must name every glossary file at its published path
-  `.omp/discover/glossary/<bounded-context>.glossary.yaml`, one bullet per bounded context, using
+  `.omp/codebase/glossary/<bounded-context>.glossary.yaml`, one bullet per bounded context, using
   the same bounded-context ids the staged glossaries carry.
 - The skill must state the confirmed and rejected term rules, the proposal process, and that no
   generated file carries a confirmed status.
@@ -218,7 +218,7 @@ Confirm all of the following:
       context naming its published glossary path.
 - [ ] No staged file contains an absolute path, a secret value, a URL with user info, a paragraph,
       a timestamp, or a run id.
-- [ ] Nothing was written outside `<staging-dir>`; `GOAL.md`, `adrs/`, host source, `.omp/discover`,
+- [ ] Nothing was written outside `<staging-dir>`; `GOAL.md`, `adrs/`, host source, `.omp/codebase`,
       and `.omp/skills` are untouched.
 - [ ] No question was asked and no project command, test, build, install, fetch, or forge query was
       run.

@@ -556,7 +556,7 @@ async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
         PermissionPolicy::Allow,
     )
     .await;
-    let sheet_dir = scratch.path().join(".omp/discover/staging/sheet-run");
+    let sheet_dir = scratch.path().join(".omp/codebase/staging/sheet-run");
     let sheet = tokio::time::timeout(
         Duration::from_secs(30),
         connection.run(&format!("/discover-sheet {}", sheet_dir.display())),
@@ -589,7 +589,7 @@ async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
 
     let glossary_dir = scratch
         .path()
-        .join(".omp/discover/staging/discover-glossary-run");
+        .join(".omp/codebase/staging/discover-glossary-run");
     tokio::time::timeout(
         Duration::from_secs(30),
         connection.prompt(&format!("/discover-glossary {}", glossary_dir.display())),
@@ -648,7 +648,7 @@ async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
 
     let pr_style_dir = scratch
         .path()
-        .join(".omp/discover/staging/discover-pr-style-run");
+        .join(".omp/codebase/staging/discover-pr-style-run");
     tokio::time::timeout(
         Duration::from_secs(30),
         connection.prompt(&format!("/discover-pr-style {}", pr_style_dir.display())),
@@ -671,7 +671,7 @@ async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
 
     let knowledge_dir = scratch
         .path()
-        .join(".omp/discover/staging/discover-pr-knowledge-run");
+        .join(".omp/codebase/staging/discover-pr-knowledge-run");
     tokio::time::timeout(
         Duration::from_secs(30),
         connection.prompt(&format!(
@@ -699,7 +699,7 @@ async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
     ] {
         let directory = scratch
             .path()
-            .join(format!(".omp/discover/staging/{agent}-run"));
+            .join(format!(".omp/codebase/staging/{agent}-run"));
         tokio::time::timeout(
             Duration::from_secs(30),
             connection.prompt(&format!("/{agent} {}", directory.display())),
@@ -716,7 +716,7 @@ async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
         "discover-glossary",
     ] {
         let path = scratch.path().join(format!(
-            ".omp/discover/staging/{agent}-run/skills/{agent}/SKILL.md"
+            ".omp/codebase/staging/{agent}-run/skills/{agent}/SKILL.md"
         ));
         let skill = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("{agent} was not staged: {error}"));
@@ -730,12 +730,12 @@ async fn discover_stages_the_sheet_glossary_pr_profiles_and_skills() {
     let glossary_skill = std::fs::read_to_string(
         scratch
             .path()
-            .join(".omp/discover/staging/discover-glossary-run/skills/discover-glossary/SKILL.md"),
+            .join(".omp/codebase/staging/discover-glossary-run/skills/discover-glossary/SKILL.md"),
     )
     .expect("the glossary skill exists");
     assert!(glossary_skill.contains(
         "devboard-skill: glossary\n---\n\n# Glossary\n\n- Treat \
-                                     .omp/discover/glossary/orders.glossary.yaml"
+                                     .omp/codebase/glossary/orders.glossary.yaml"
     ));
 
     connection.close();
@@ -763,7 +763,7 @@ async fn discover_variants_stage_the_recorded_defects() {
         PermissionPolicy::Allow,
     )
     .await;
-    let sheet_dir = scratch.path().join(".omp/discover/staging/defect-sheet");
+    let sheet_dir = scratch.path().join(".omp/codebase/staging/defect-sheet");
     tokio::time::timeout(
         Duration::from_secs(30),
         connection.run(&format!("/discover-sheet {}", sheet_dir.display())),
@@ -781,7 +781,7 @@ async fn discover_variants_stage_the_recorded_defects() {
         json!("ghp_0123456789abcdefghijklmnopqrstuvwxyz")
     );
 
-    let glossary_dir = scratch.path().join(".omp/discover/staging/defect-glossary");
+    let glossary_dir = scratch.path().join(".omp/codebase/staging/defect-glossary");
     tokio::time::timeout(
         Duration::from_secs(30),
         connection.prompt(&format!("/discover-glossary {}", glossary_dir.display())),

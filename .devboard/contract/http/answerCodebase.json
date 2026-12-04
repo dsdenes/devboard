@@ -1,0 +1,15 @@
+{
+  "name": "answerCodebase",
+  "method": "POST",
+  "path": "/codebases/answers",
+  "status": 202,
+  "body": {
+    "frames": [
+      {
+        "type": "codebaseError",
+        "message": "No Codebase run is active.",
+        "command": "answerCodebase"
+      }
+    ]
+  }
+}

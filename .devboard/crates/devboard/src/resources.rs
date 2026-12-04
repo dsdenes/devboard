@@ -40,7 +40,7 @@ use serde_json::{json, Value};
 pub const RESOURCES_DIRECTORY: &str = "resources";
 /// The run family the agent cap excludes. A Discover start is admitted at a
 /// full cap; the memory reserve still applies to it.
-pub const DISCOVER_KIND: &str = "discover";
+pub const CODEBASE_KIND: &str = "codebase";
 /// The transient slice every agentic process joins on Linux.
 pub const SLICE_NAME: &str = "devboard.slice";
 /// The `IOWeight` the slice and every transient scope under it carry. The
@@ -920,7 +920,7 @@ fn cap_groups(slots: &[Value]) -> Vec<CapGroup> {
 
 /// True when a start of this kind is outside the agent cap.
 fn cap_exempt(kind: &str) -> bool {
-    kind == DISCOVER_KIND
+    kind == CODEBASE_KIND
 }
 
 /// True when a live slot record belongs outside the agent cap. A record an

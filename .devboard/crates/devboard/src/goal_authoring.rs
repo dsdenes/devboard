@@ -1947,11 +1947,11 @@ fn refuse_flow(app: &Arc<App>, target: &Target) -> bool {
 
 /// A Discover clone or crawl refuses every goal-authoring start.
 fn refuse_discover(app: &Arc<App>, target: &Target) -> bool {
-    if !app.shared.gate_active("discover") {
+    if !app.shared.gate_active("codebase") {
         return false;
     }
-    let message = app.shared.gate_reason("discover").unwrap_or_else(|| {
-        "A Discover run is active. Finish or stop it before starting other work.".to_string()
+    let message = app.shared.gate_reason("codebase").unwrap_or_else(|| {
+        "A Codebase run is active. Finish or stop it before starting other work.".to_string()
     });
     target.send(error_event(message));
     true
@@ -2288,7 +2288,7 @@ async fn read_entries(root: &Path) -> Result<Vec<(String, std::fs::FileType)>, S
 /// unreadable published artifact hides them all, exactly as the reference
 /// reader does.
 async fn discover_skill_views(repo_dir: &Path) -> Vec<(String, String, String, String)> {
-    let manifest_path = repo_dir.join(".omp").join("discover").join("manifest.json");
+    let manifest_path = repo_dir.join(".omp").join("codebase").join("manifest.json");
     let source = match tokio::fs::read_to_string(&manifest_path).await {
         Ok(source) => source,
         Err(_) => return Vec::new(),
@@ -2331,7 +2331,7 @@ async fn discover_skill_views(repo_dir: &Path) -> Vec<(String, String, String, S
         let baseline = read_optional_text(
             &repo_dir
                 .join(".omp")
-                .join("discover")
+                .join("codebase")
                 .join("skills")
                 .join(name)
                 .join("SKILL.md"),
