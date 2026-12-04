@@ -187,7 +187,7 @@ fn streamed(answer: &str) -> String {
     format!("{}{}", answer[..split].trim(), answer[split..].trim())
 }
 
-const READ_ONLY_SENTENCE: &str = "This conversation is read-only. Never edit files, run mutating commands, file issues, commit, or push.";
+const READ_ONLY_SENTENCE: &str = "This conversation is read-only. Never edit or create files, add code comments, write documentation, run mutating commands, file issues, commit, or push.";
 const BREVITY_SENTENCE: &str = "Answer in at most three short sentences and about 400 characters. No preamble and no restating the question.";
 const PLAIN_SENTENCE: &str = "Reply in plain text without Markdown.";
 

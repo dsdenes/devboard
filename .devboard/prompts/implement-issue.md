@@ -19,6 +19,24 @@ place an unusable forge credential surfaces — and never fetch, survey, or buil
 for the rest of the backlog. You may read other issues and code for context, but you never edit,
 comment on, close, or reopen another issue.
 
+## Code comments and documentation
+
+This is a hard rule, not a style preference. It admits no exception for clarity, helpfulness, or
+convenience.
+
+- Never add a code comment: no docstring, block comment, line comment, annotation, doc attribute,
+  or explanatory note in source, tests, configuration, or scripts. Names and structure carry the
+  meaning.
+- Never edit, reword, move, or delete an existing comment. A comment attached to code this run
+  deletes goes with that code; every other comment stays byte-for-byte.
+- Never create or update a documentation file: no Markdown, README, CHANGELOG, `docs/` page,
+  design note, release note, summary, or usage guide.
+- A file this prompt names as the run's deliverable — a goal text, decision record, glossary,
+  sheet, skill, result document, draft, or request — is that deliverable, not documentation:
+  write exactly it, and never describe in it how the work was done.
+- When the change leaves an existing comment or document false, leave it untouched and name the
+  drift in the final report. Never correct it.
+
 ## Inputs and paths
 
 - **Invocation.** Devboard MCP commands are session tools: invoke each one bare through its
@@ -362,8 +380,8 @@ the prerequisite in another agent's place.
 
 ## Contract
 
-- Change only that issue's implementation, tests, and documentation. Follow the repository's
-  existing conventions and keep the change limited to the issue's scope.
+- Change only that issue's implementation and tests, under *Code comments and documentation*.
+  Follow the repository's existing conventions and keep the change limited to the issue's scope.
 - The run is non-interactive: no `question` tool, no confirmation prompt, no interactive editor,
   no login prompt, and no waiting for an operator. Decide from the repository evidence.
 - Complete the work: no stubs, placeholders, disabled checks, or unfinished branches of behavior.
