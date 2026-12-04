@@ -409,3 +409,25 @@ test("a decision's conversation renders inline below its button row, with no tab
   expect(view.queryByTestId("flow-conversation")).toBeNull();
   expect(view.getByTestId("flow-decision-detail")).not.toBeNull();
 });
+
+test("selecting another file in a concept leaves the decision and its acceptance unchanged", async () => {
+  seedFlow();
+  flow.decisions = [{ ...flow.decisions[0]!, accepted: true }];
+  const view = openTab("decision", "decision-1", "Move the diff rendering");
+  await tick();
+
+  // The concept page carries one review control set for the whole concept.
+  for (const id of ["flow-decision-accept", "flow-decision-discuss", "flow-decision-refuse"]) {
+    expect(view.getAllByTestId(id)).toHaveLength(1);
+  }
+  const before = JSON.stringify(flow.decisions);
+  const files = view.getAllByTestId("flow-decision-file");
+  expect(files).toHaveLength(2);
+
+  await fireEvent.click(files[1]!);
+  await tick();
+
+  expect(JSON.stringify(flow.decisions)).toBe(before);
+  expect(flow.decision("decision-1")?.accepted).toBe(true);
+  expect(view.getByTestId("flow-decision-accept").textContent).toContain("Unaccept");
+});

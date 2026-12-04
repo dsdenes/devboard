@@ -17,6 +17,17 @@
     <span class="muted">{flow.decisions.length}</span>
   </div>
   <div class="panel__body panel__body--flush">
+    {#if flow.classificationFailed}
+      <p
+        class="empty"
+        data-testid="flow-decisions-classification-notice"
+        data-severity="notice"
+        role="status"
+      >
+        The Flow analyst could not classify this change; every changed file is shown in one
+        unclassified decision.
+      </p>
+    {/if}
     {#each flow.decisions as decision (decision.id)}
       <div
         class="flow-decision"
@@ -109,7 +120,13 @@
         </div>
       {/if}
     {:else}
-      <p class="empty">No decisions yet.</p>
+      {#if flow.classifying}
+        <p class="empty" data-testid="flow-decisions-classifying">
+          Classifying the change into concepts…
+        </p>
+      {:else}
+        <p class="empty">No decisions yet.</p>
+      {/if}
     {/each}
   </div>
 </section>

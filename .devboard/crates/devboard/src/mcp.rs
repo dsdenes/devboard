@@ -317,7 +317,7 @@ fn catalog() -> Vec<Value> {
         tool(
             "flow_decisions_register",
             "Register Flow decisions",
-            "Replaces one Flow session's decision list with the supplied decisions. Each decision is one concept: a category, a concept naming the behavior at stake, one minimal one-sentence description with no elaboration, and every changed file that expresses it, so one decision may cover many files. The flow server validates each entry, reconciles identity and acceptance, and shows only files no valid decision names as structure decisions.",
+            "Replaces one Flow session's decision list with the supplied decisions. Each decision is one concept: a category, a concept naming the behavior at stake, one minimal one-sentence description with no elaboration, and every changed file that expresses it, so one decision may cover many files. The flow server validates each entry, reconciles identity and acceptance, and covers every file no valid decision names with one unclassified structure decision.",
             object_schema(
                 json!({
                     "sessionDir": string_schema(),
