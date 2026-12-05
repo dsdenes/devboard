@@ -6045,11 +6045,8 @@ async fn one_successful_setup_run_advances_main_and_its_upstream() {
         head,
         "the tracking ref carries the setup commit"
     );
-    assert_eq!(
-        git_capture(&repo, &["status", "--porcelain"]),
-        "",
-        "the working tree is clean"
-    );
+    devboard::codebase_setup::landed(&repo)
+        .expect("the setup leaves no host change in the working tree");
 
     let snapshot = frames_until(
         &mut inbox,
