@@ -3662,15 +3662,42 @@ impl FlowMode {
     }
 
     fn start_analyst(self: &Arc<Self>) {
+        let token = next_token();
+        {
+            let mut inner = self.lock();
+            if inner.disposed || inner.analyst.is_some() {
+                return;
+            }
+            inner.analyst = Some(Analyst { token, agent: None });
+        }
         let mode = Arc::clone(self);
         tokio::spawn(async move {
-            if let Err(message) = mode.run_analyst().await {
+            let run = mode.run_analyst(token).await;
+            let pending = {
+                let mut inner = mode.lock();
+                if inner
+                    .analyst
+                    .as_ref()
+                    .is_some_and(|analyst| analyst.token == token)
+                {
+                    inner.analyst = None;
+                }
+                let pending = inner.analyst_pending;
+                if pending {
+                    inner.analyst_pending = false;
+                }
+                pending
+            };
+            if let Err(message) = run {
                 mode.journal_error(&format!("flow analyst failed: {message}"));
+            }
+            if pending {
+                mode.start_analyst();
             }
         });
     }
 
-    async fn run_analyst(self: &Arc<Self>) -> Result<(), String> {
+    async fn run_analyst(self: &Arc<Self>, token: u64) -> Result<(), String> {
         let (session, directory) = {
             let inner = self.lock();
             let Some(session) = inner.session.clone() else {
@@ -3738,7 +3765,6 @@ impl FlowMode {
         let started = std::time::Instant::now();
         let mut binding_failure: Option<String> = None;
         let environment = self.peer_environment().await;
-        let token = next_token();
         let mut agent: Option<Arc<AcpConnection>> = None;
         match environment {
             Err(message) => binding_failure = Some(message),
@@ -3754,12 +3780,22 @@ impl FlowMode {
                         match AcpConnection::connect(options).await {
                             Ok((connection, events)) => {
                                 let connection = Arc::new(connection);
-                                agent = Some(Arc::clone(&connection));
-                                self.lock().analyst = Some(Analyst {
-                                    token,
-                                    agent: Some(Arc::clone(&connection)),
-                                });
-                                self.spawn_analyst_events(Arc::clone(&connection), events);
+                                let attached = {
+                                    let mut inner = self.lock();
+                                    match inner.analyst.as_mut() {
+                                        Some(analyst) if analyst.token == token => {
+                                            analyst.agent = Some(Arc::clone(&connection));
+                                            true
+                                        }
+                                        _ => false,
+                                    }
+                                };
+                                if attached {
+                                    agent = Some(Arc::clone(&connection));
+                                    self.spawn_analyst_events(Arc::clone(&connection), events);
+                                } else {
+                                    connection.close();
+                                }
                             }
                             Err(error) => binding_failure = Some(error.to_string()),
                         }
@@ -3780,16 +3816,6 @@ impl FlowMode {
                 Err(_) => {}
             }
             agent.close();
-        }
-        {
-            let mut inner = self.lock();
-            if inner
-                .analyst
-                .as_ref()
-                .is_some_and(|analyst| analyst.token == token)
-            {
-                inner.analyst = None;
-            }
         }
 
         let elapsed = started.elapsed().as_millis() as u64;
@@ -3812,10 +3838,6 @@ impl FlowMode {
             // it analyzed, so persisting or broadcasting it would attach stale
             // decisions to the replacement. The pending tick, if any, now belongs
             // to the new session and gets its own turn.
-            if self.lock().analyst_pending {
-                self.lock().analyst_pending = false;
-                self.start_analyst();
-            }
             return Ok(());
         }
         // The implementation kept committing while the analyst ran, so this
@@ -3834,23 +3856,16 @@ impl FlowMode {
             // spinning on the snapshot this turn captured.
             let fresh = fresh.unwrap_or_default();
             let fresh_hash = diff_hash(&fresh);
-            let retry = {
-                let mut inner = self.lock();
-                if let Some(current) = inner
-                    .session
-                    .as_mut()
-                    .filter(|current| current.id == session.id)
-                {
-                    current.files = fresh;
-                    current.last_diff_hash = Some(fresh_hash);
-                }
-                let pending = inner.analyst_pending;
-                inner.analyst_pending = false;
-                !pending
-            };
-            if retry {
-                self.start_analyst();
+            let mut inner = self.lock();
+            if let Some(current) = inner
+                .session
+                .as_mut()
+                .filter(|current| current.id == session.id)
+            {
+                current.files = fresh;
+                current.last_diff_hash = Some(fresh_hash);
             }
+            inner.analyst_pending = true;
             return Ok(());
         }
         let validated = match raw.as_ref() {
@@ -3926,18 +3941,6 @@ impl FlowMode {
         self.persist_artifacts();
         self.broadcast(json!({"type": "flowDecisions", "decisions": decisions}));
         self.publish();
-
-        let pending = {
-            let mut inner = self.lock();
-            let pending = inner.analyst_pending;
-            if pending {
-                inner.analyst_pending = false;
-            }
-            pending
-        };
-        if pending {
-            self.start_analyst();
-        }
         Ok(())
     }
 
@@ -7388,7 +7391,7 @@ mod tests {
             mode.session_dir().is_none(),
             "a torn-down mode addresses no session directory"
         );
-        mode.run_analyst()
+        mode.run_analyst(next_token())
             .await
             .expect("a torn-down analyst turn is a no-op");
         assert!(
