@@ -885,6 +885,8 @@ const CONSISTENT_NAMING_ID = "consistent-naming";
 /** The Single Responsibility family's identity: its descriptor and its tab. */
 const SINGLE_RESPONSIBILITY_ID = "single-responsibility";
 
+const RELEASE_FLOW_ID = "release-flow";
+
 export const DEFAULT_AGENT_DESCRIPTORS: readonly AgentDescriptor[] = Object.freeze([
   validateAgentDescriptor({
     id: "scout",
@@ -1172,7 +1174,7 @@ export const DEFAULT_AGENT_DESCRIPTORS: readonly AgentDescriptor[] = Object.free
     commands: SHARED_COMMANDS,
     issues: SHARED_ISSUES,
     detail: { panel: "activity", testId: "agent-detail" },
-    tab: { id: "release-flow", kind: "release-flow", title: "Release Flow" },
+    tab: { id: RELEASE_FLOW_ID, kind: RELEASE_FLOW_ID, title: "Release Flow" },
   }),
   validateAgentDescriptor({
     id: "deploy-on-main",
