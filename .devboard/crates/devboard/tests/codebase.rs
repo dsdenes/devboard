@@ -104,7 +104,7 @@ fn fixture_repo(scratch: &Scratch, label: &str, harness_source: bool) -> PathBuf
         "name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n",
     );
     write(&repo.join("GOAL.md"), "# Fixture goal\n");
-    write(&repo.join(".gitignore"), "state/\n");
+    write(&repo.join(".gitignore"), "state/\nnode_modules/\n");
     // The page reads its cards' prompts from the host's `.devboard/prompts`.
     let prompts = common::harness_root().join(".devboard").join("prompts");
     if let Ok(entries) = std::fs::read_dir(&prompts) {
@@ -142,6 +142,7 @@ fn fixture_repo(scratch: &Scratch, label: &str, harness_source: bool) -> PathBuf
             "fixture",
         ],
     );
+    git(&repo, &["branch", "-M", "main"]);
     repo
 }
 
@@ -5997,15 +5998,10 @@ fn setup_run_app(repo: &Path, state: &Path, log: &Path, extra: &str) -> Arc<App>
     )
 }
 
-fn exclude_node_modules(repo: &Path) {
-    write(&repo.join(".git/info/exclude"), "node_modules/\n");
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_successful_setup_run_advances_main_and_its_upstream() {
     let scratch = Scratch::new("setup-success");
     let repo = fixture_repo(&scratch, "repo", false);
-    exclude_node_modules(&repo);
     let bare = bare_origin(&scratch, &repo);
     let state = repo.join("state");
     std::fs::create_dir_all(&state).expect("a state directory");
@@ -6102,7 +6098,6 @@ async fn one_successful_setup_run_advances_main_and_its_upstream() {
 async fn a_second_setup_start_is_refused_while_one_is_live() {
     let scratch = Scratch::new("setup-live-refusal");
     let repo = fixture_repo(&scratch, "repo", false);
-    exclude_node_modules(&repo);
     let _bare = bare_origin(&scratch, &repo);
     let state = repo.join("state");
     std::fs::create_dir_all(&state).expect("a state directory");
@@ -6158,7 +6153,6 @@ async fn a_second_setup_start_is_refused_while_one_is_live() {
 async fn a_refused_setup_landing_leaves_main_unchanged_and_the_step_unsatisfied() {
     let scratch = Scratch::new("setup-refused");
     let repo = fixture_repo(&scratch, "repo", false);
-    exclude_node_modules(&repo);
     let bare = bare_origin(&scratch, &repo);
     std::fs::remove_dir_all(&bare).expect("the upstream disappears");
     let state = repo.join("state");
@@ -6219,6 +6213,37 @@ async fn a_refused_setup_landing_leaves_main_unchanged_and_the_step_unsatisfied(
         .find(|step| step["id"] == json!("design"))
         .expect("the design step");
     assert_eq!(design["satisfied"], json!(false));
+}
+
+#[test]
+fn a_setup_landing_ignores_the_harness_trees_it_never_commits() {
+    let scratch = Scratch::new("setup-landing-harness-trees");
+    let repo = fixture_repo(&scratch, "repo", false);
+    let _bare = bare_origin(&scratch, &repo);
+    write(&repo.join(".worktree/design-run/DESIGN.md"), "draft\n");
+    write(
+        &repo.join(".omp/skills/devboard-ui-ux/SKILL.md"),
+        "installed\n",
+    );
+    write(
+        &repo.join(".devboard/prompts/codebase-setup-design.md"),
+        "x\n",
+    );
+    devboard::codebase_setup::landed(&repo).expect("the harness trees are not host changes");
+
+    write(&repo.join("design/tokens.json"), "{}\n");
+    assert!(
+        devboard::codebase_setup::landed(&repo).is_err(),
+        "an untracked host file still fails the landing"
+    );
+    std::fs::remove_file(repo.join("design/tokens.json")).expect("the untracked file leaves");
+
+    write(&repo.join("README.md"), "# Changed\n");
+    let refusal = devboard::codebase_setup::landed(&repo).expect_err("a tracked change fails");
+    assert!(
+        refusal.contains("README.md"),
+        "the refusal names the change: {refusal}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -3536,7 +3536,7 @@ pub struct HostFacts {
 /// contract calls this feature's published artifacts.
 const EXCLUDED_ROOTS: &[&str] = &[".devboard", ".worktree", ".omp", ".git"];
 
-fn excluded(relative_path: &str) -> bool {
+pub(crate) fn excluded(relative_path: &str) -> bool {
     EXCLUDED_ROOTS
         .iter()
         .any(|root| relative_path == *root || relative_path.starts_with(&format!("{root}/")))

@@ -389,14 +389,20 @@ pub fn landed(root: &Path) -> Result<(), String> {
     let status = Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["status", "--porcelain"])
+        .args(["status", "--porcelain", "--untracked-files=all"])
         .output()
         .map_err(|error| format!("git status could not run: {error}"))?;
     if !status.status.success() {
         return Err("the served checkout's git status failed.".to_string());
     }
-    if !String::from_utf8_lossy(&status.stdout).trim().is_empty() {
-        return Err("the served checkout still holds uncommitted changes.".to_string());
+    if let Some(entry) = String::from_utf8_lossy(&status.stdout)
+        .lines()
+        .find(|line| hosted_change(line))
+    {
+        return Err(format!(
+            "the served checkout still holds uncommitted changes: {}",
+            entry.trim()
+        ));
     }
     let branch = git_capture(root, &["rev-parse", "--abbrev-ref", "HEAD"])
         .ok_or_else(|| "the served checkout's branch could not be read.".to_string())?;
@@ -415,6 +421,13 @@ pub fn landed(root: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn hosted_change(line: &str) -> bool {
+    let Some(path) = line.strip_prefix("?? ") else {
+        return !line.trim().is_empty();
+    };
+    !crate::codebase_mode::excluded(path)
 }
 
 fn git_capture(root: &Path, args: &[&str]) -> Option<String> {
