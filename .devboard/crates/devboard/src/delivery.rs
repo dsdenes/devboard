@@ -25,7 +25,7 @@ pub const HARNESS_REFUSAL: &str =
 /// The background families that only file issues: they produce no git change
 /// in either delivery mode, so they never push a branch and never open a pull
 /// request.
-pub const FILE_ONLY_FAMILIES: [&str; 7] = [
+pub const FILE_ONLY_FAMILIES: [&str; 8] = [
     "scout",
     "watchdog",
     "dead-code",
@@ -33,6 +33,7 @@ pub const FILE_ONLY_FAMILIES: [&str; 7] = [
     "api-standards",
     "single-responsibility",
     "consistent-naming",
+    "release-flow",
 ];
 
 /// What a background family does with the change it produced.

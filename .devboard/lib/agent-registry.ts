@@ -1147,6 +1147,34 @@ export const DEFAULT_AGENT_DESCRIPTORS: readonly AgentDescriptor[] = Object.free
     tab: { id: "release-train", kind: "release-train", title: "Release Train" },
   }),
   validateAgentDescriptor({
+    id: "release-flow",
+    label: "Release Flow",
+    description:
+      "Audits the repository release flow against the project release-flow skill and the forge " +
+      "run history, and files one capped issue per proved rule or measured dominant stage.",
+    scope: "repository",
+    prompt: {
+      kind: "file",
+      file: "release-flow.md",
+    },
+    lifecycle: AGENT_LIFECYCLES,
+    cadence: {
+      field: "intervalMinutes",
+      defaultMinutes: 60,
+      minMinutes: 1,
+      maxMinutes: 1440,
+    },
+    limits: {
+      maxPerHour: { min: 1, max: 100, nullable: true },
+      maxPending: { min: 1, max: 100, nullable: true },
+      default: { maxPerHour: 10, maxPending: 5 },
+    },
+    commands: SHARED_COMMANDS,
+    issues: SHARED_ISSUES,
+    detail: { panel: "activity", testId: "agent-detail" },
+    tab: { id: "release-flow", kind: "release-flow", title: "Release Flow" },
+  }),
+  validateAgentDescriptor({
     id: "deploy-on-main",
     label: "Deploy on main",
     description:

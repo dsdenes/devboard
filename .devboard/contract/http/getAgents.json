@@ -459,6 +459,56 @@
             "peers": 0
           },
           {
+            "id": "release-flow",
+            "label": "Release Flow",
+            "description": "Audits the repository release flow against the project release-flow skill and the forge run history, and files one capped issue per proved rule or measured dominant stage.",
+            "scope": "repository",
+            "source": "",
+            "asOf": null,
+            "lifecycle": "stopped",
+            "paused": false,
+            "enabled": false,
+            "owned": false,
+            "attached": false,
+            "runId": null,
+            "availability": {
+              "state": "enabled",
+              "reason": null
+            },
+            "cadence": {
+              "minutes": 60,
+              "defaultMinutes": 60,
+              "lastRunAt": null,
+              "nextRunAt": null
+            },
+            "limits": {
+              "maxPerHour": 10,
+              "maxPending": 5
+            },
+            "issues": [],
+            "documentation": [],
+            "pending": 0,
+            "sync": {
+              "state": "ok",
+              "at": "",
+              "error": null
+            },
+            "detail": {
+              "panel": "activity",
+              "scanId": null,
+              "entries": []
+            },
+            "releases": [],
+            "deploys": [],
+            "notice": null,
+            "notices": [],
+            "lastScan": null,
+            "error": null,
+            "timer": null,
+            "workers": [],
+            "peers": 0
+          },
+          {
             "id": "deploy-on-main",
             "label": "Deploy on main",
             "description": "Deploys every advance of main from the dedicated deploy worktree by following the host project's AGENTS.md deploy instructions.",

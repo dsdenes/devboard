@@ -993,6 +993,7 @@ async fn stub_gitea_filing(
             json!([
                 {"id": 1, "name": "consistent-naming"},
                 {"id": 2, "name": "single-responsibility"},
+                {"id": 3, "name": "release-flow"},
             ])
             .to_string(),
         ),
@@ -2285,4 +2286,322 @@ async fn a_pr_style_profile_with_forge_links_stages_under_its_checkout() {
         message.contains("must not carry an absolute host path"),
         "{message}"
     );
+}
+
+fn release_flow_skill() -> String {
+    std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../omp/skills/devboard-release-flow/SKILL.md"),
+    )
+    .expect("the shipped release-flow skill")
+}
+
+fn release_flow_static_body(quote: &str) -> String {
+    let rule = devboard::workers::release_flow::canonical_rules()
+        .into_iter()
+        .find(|rule| rule.id == "RF-3")
+        .expect("the cache rule");
+    [
+        "## Category".to_string(),
+        String::new(),
+        "RF-3".to_string(),
+        String::new(),
+        "## Rule".to_string(),
+        String::new(),
+        format!("{} {} — {}", rule.id, rule.level, rule.directive),
+        String::new(),
+        "## Skill".to_string(),
+        String::new(),
+        devboard::workers::release_flow::SKILL_PATH.to_string(),
+        String::new(),
+        "## Finding".to_string(),
+        String::new(),
+        "The cache has no bound.".to_string(),
+        String::new(),
+        "## Evidence".to_string(),
+        String::new(),
+        "- `package.json:3-3`".to_string(),
+        format!("  > {quote}"),
+        String::new(),
+        "## Target".to_string(),
+        String::new(),
+        "- The cache carries an age bound.".to_string(),
+        String::new(),
+    ]
+    .join("\n")
+}
+
+fn release_flow_measured_body(entry: &Value, target: u64) -> String {
+    let field = |name: &str| -> String {
+        match entry.get(name) {
+            Some(Value::String(text)) => text.clone(),
+            Some(other) => other.to_string(),
+            None => String::new(),
+        }
+    };
+    [
+        "## Category".to_string(),
+        String::new(),
+        "dominant-stage".to_string(),
+        String::new(),
+        "## Run".to_string(),
+        String::new(),
+        format!("- forge: {}", field("forge")),
+        format!("- workflow: {}", field("workflow")),
+        format!("- workflowPath: {}", field("workflowPath")),
+        format!("- runId: {}", field("runId")),
+        format!("- runUrl: {}", field("runUrl")),
+        format!("- job: {}", field("job")),
+        format!("- startedAt: {}", field("startedAt")),
+        format!("- completedAt: {}", field("completedAt")),
+        format!("- durationSeconds: {}", field("durationSeconds")),
+        format!("- runDurationSeconds: {}", field("runDurationSeconds")),
+        format!("- share: {}", field("share")),
+        String::new(),
+        "## Skill".to_string(),
+        String::new(),
+        devboard::workers::release_flow::SKILL_PATH.to_string(),
+        String::new(),
+        "## Finding".to_string(),
+        String::new(),
+        "The build job dominates the run.".to_string(),
+        String::new(),
+        "## Target".to_string(),
+        String::new(),
+        format!("- targetSeconds: {target}"),
+        "- The build job finishes inside the target.".to_string(),
+        String::new(),
+    ]
+    .join("\n")
+}
+
+fn release_flow_dominant_entry() -> Value {
+    json!({
+        "forge": "gitea",
+        "workflow": "ci",
+        "workflowPath": ".github/workflows/ci.yml",
+        "runId": 4242,
+        "runUrl": "http://127.0.0.1/owner/name/actions/runs/4242",
+        "job": "build",
+        "startedAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:02:00.000Z",
+        "durationSeconds": 120,
+        "runDurationSeconds": 200,
+        "share": 0.6,
+        "dominant": true,
+    })
+}
+
+#[tokio::test]
+async fn background_agents_list_carries_the_release_flow_snapshot() {
+    let context = fixture("release-flow-snapshot");
+    let directory = context
+        .state_dir
+        .join("release-flow")
+        .join(devboard::journal::repo_key(&context.repo_dir))
+        .join("workers")
+        .join("test");
+    std::fs::create_dir_all(&directory).expect("the release-flow state directory");
+    std::fs::write(
+        directory.join("state.json"),
+        json!({
+            "version": 1,
+            "repo": "owner/name",
+            "root": context.repo_dir.to_string_lossy(),
+            "lifecycle": "stopped",
+            "enabled": false,
+            "worker": null,
+            "limits": {"maxPerHour": 10, "maxPending": 5},
+            "intervalMinutes": 60,
+            "issues": [],
+            "sync": {"state": "stale", "at": null, "error": null},
+            "newestCycleId": null,
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+        })
+        .to_string(),
+    )
+    .expect("the persisted state");
+    let frames = drive(
+        &context,
+        &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "background_agents_list", "arguments": {}}}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "background_agent_get", "arguments": {"id": "release-flow"}}}),
+        ],
+    )
+    .await;
+    let listed = tool_result(&frames, 1);
+    let agents = listed["agents"].as_array().expect("the agent list");
+    let flow = agents
+        .iter()
+        .find(|agent| agent["id"] == "release-flow")
+        .expect("the release-flow snapshot");
+    assert_eq!(flow["label"], "Release Flow");
+    assert_eq!(flow["scope"], "repository");
+    assert_eq!(flow["detail"]["panel"], "activity");
+    assert_eq!(flow["cadence"]["defaultMinutes"], 60);
+    assert_eq!(flow["limits"]["maxPerHour"], 10);
+    assert_eq!(flow["limits"]["maxPending"], 5);
+    let one = tool_result(&frames, 2);
+    assert_eq!(one["id"], "release-flow");
+    assert_eq!(one["label"], "Release Flow");
+}
+
+#[tokio::test]
+async fn issue_create_proves_a_release_flow_body_before_the_forge_write() {
+    let calls: StubCalls = Arc::new(Mutex::new(Vec::new()));
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("a stub listener");
+    let port = listener.local_addr().expect("an address").port();
+    let app = axum::Router::new()
+        .fallback(stub_gitea_filing)
+        .with_state(calls.clone());
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let mut context = fixture("release-flow-provenance");
+    let skill = context.repo_dir.join(".omp/skills/devboard-release-flow");
+    std::fs::create_dir_all(&skill).expect("the release-flow skill directory");
+    std::fs::write(skill.join("SKILL.md"), release_flow_skill()).expect("the release-flow skill");
+    std::fs::write(
+        context.repo_dir.join("package.json"),
+        "{\n  \"scripts\": {\n    \"build\": \"tsc\"\n  }\n}\n",
+    )
+    .expect("the evidence file");
+    let cycle = context
+        .repo_dir
+        .join(".devboard/.tmp/release-flow/cycles/20260101-000000-1-0001");
+    std::fs::create_dir_all(&cycle).expect("the cycle directory");
+    let entry = release_flow_dominant_entry();
+    std::fs::write(
+        cycle.join("request.json"),
+        json!({
+            "version": 1,
+            "surface": "release-flow",
+            "measuredJobs": [entry],
+            "history": {"available": true, "reason": null},
+        })
+        .to_string(),
+    )
+    .expect("the cycle request");
+    let drafts = context.repo_dir.join(".devboard/goal-proposals");
+    std::fs::create_dir_all(&drafts).expect("the draft directory");
+    std::fs::write(
+        drafts.join("duplicate.md"),
+        "# A duplicate release-flow title\n",
+    )
+    .expect("the draft goal");
+    let remote = format!("http://127.0.0.1:{port}/owner/name.git");
+    let added = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&context.repo_dir)
+        .args(["remote", "add", "origin", &remote])
+        .status()
+        .expect("git runs");
+    assert!(added.success(), "the fixture origin is added");
+    context.environment = HashMap::from([("GITEA_TOKEN".to_string(), "secret".to_string())]);
+
+    let call = |id: i64, title: &str, body: String| {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": {
+                "name": "issue_create",
+                "arguments": {
+                    "title": title,
+                    "body": body,
+                    "labels": ["release-flow"],
+                }
+            }
+        })
+    };
+    let frames = drive(
+        &context,
+        &[
+            call(
+                70,
+                "Bound the release cache",
+                release_flow_static_body("nothing here"),
+            ),
+            call(
+                71,
+                "A Duplicate release-flow title",
+                release_flow_static_body("\"build\": \"tsc\""),
+            ),
+            call(
+                72,
+                "Bound the release cache",
+                release_flow_static_body("\"build\": \"tsc\""),
+            ),
+            call(
+                73,
+                "Shrink the build job",
+                release_flow_measured_body(&entry, 96),
+            ),
+            call(
+                74,
+                "Shrink the build job",
+                release_flow_measured_body(&entry, 97),
+            ),
+            call(
+                75,
+                "Shrink the build job",
+                release_flow_measured_body(
+                    &{
+                        let mut altered = entry.clone();
+                        altered["runId"] = json!(9999);
+                        altered
+                    },
+                    96,
+                ),
+            ),
+        ],
+    )
+    .await;
+
+    let refused = reply(&frames, 70);
+    assert_eq!(refused["result"]["isError"], true);
+    let text = refused["result"]["content"][0]["text"]
+        .as_str()
+        .expect("tool text");
+    assert!(
+        text.contains("The release-flow body fails provenance"),
+        "{text}"
+    );
+    assert!(text.contains("not copied from those lines"), "{text}");
+
+    let duplicate = reply(&frames, 71);
+    assert_eq!(duplicate["result"]["isError"], true);
+    let text = duplicate["result"]["content"][0]["text"]
+        .as_str()
+        .expect("tool text");
+    assert!(text.contains("already exists"), "{text}");
+
+    assert_eq!(tool_result(&frames, 72)["number"], 101);
+    assert_eq!(tool_result(&frames, 73)["number"], 101);
+
+    let over = reply(&frames, 74);
+    assert_eq!(over["result"]["isError"], true);
+    let text = over["result"]["content"][0]["text"]
+        .as_str()
+        .expect("tool text");
+    assert!(text.contains("over 80 percent"), "{text}");
+
+    let fabricated = reply(&frames, 75);
+    assert_eq!(fabricated["result"]["isError"], true);
+    let text = fabricated["result"]["content"][0]["text"]
+        .as_str()
+        .expect("tool text");
+    assert!(text.contains("equals no dominant entry"), "{text}");
+
+    let posts = calls
+        .lock()
+        .expect("calls")
+        .iter()
+        .filter(|call| call.as_str() == "POST /api/v1/repos/owner/name/issues")
+        .count();
+    assert_eq!(posts, 2, "the refused bodies never reach the forge");
+    server.abort();
 }

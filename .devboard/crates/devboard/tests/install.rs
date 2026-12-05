@@ -185,6 +185,28 @@ fn install_writes_real_files_and_one_gitignore_line_per_skill() {
         assert_real_file(&dir.join("SKILL.md"));
     }
     assert_real_file(&omp.join("skills/devboard-ui-ux/references/validation.md"));
+    for (installed, canonical) in [
+        (
+            ".omp/commands/background-agent-release-flow.md",
+            "omp/commands/background-agent-release-flow.md",
+        ),
+        (
+            ".devboard/prompts/release-flow.md",
+            "prompts/release-flow.md",
+        ),
+        (
+            ".omp/skills/devboard-release-flow/SKILL.md",
+            "omp/skills/devboard-release-flow/SKILL.md",
+        ),
+    ] {
+        let host_path = host.join(installed);
+        assert_real_file(&host_path);
+        assert_eq!(
+            fs::read(&host_path).unwrap(),
+            fs::read(package_dir().join(canonical)).unwrap(),
+            "{installed}"
+        );
+    }
 
     // Every prompt and extension asset lands byte-identically under the host
     // `.devboard` payload.

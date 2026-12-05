@@ -42,7 +42,7 @@ pub const KEEP_EXECUTABLES: [&str; 7] = [
 
 /// Top-level entries of a worktree's `.devboard/.tmp` that hold durable
 /// state. No age makes them a scratch candidate.
-const DURABLE_TMP_NAMES: [&str; 26] = [
+const DURABLE_TMP_NAMES: [&str; 27] = [
     "api-standards",
     "bundles",
     "coach",
@@ -58,6 +58,7 @@ const DURABLE_TMP_NAMES: [&str; 26] = [
     "mcp-optimizer",
     "orchestrator",
     "providers",
+    "release-flow",
     "release-train",
     "resources",
     "runs",

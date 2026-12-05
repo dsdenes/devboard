@@ -14,6 +14,7 @@ pub mod design;
 pub mod goal_draft;
 pub mod issues;
 pub mod mcp_optimizer;
+pub mod release_flow;
 pub mod release_train;
 pub mod run_owner;
 pub mod scopes;
@@ -151,6 +152,7 @@ async fn run_family(invocation: &WorkerInvocation) -> anyhow::Result<()> {
         "single-responsibility" => single_responsibility::run(invocation).await,
         "consistent-naming" => consistent_naming::run(invocation).await,
         "mcp-optimizer" => mcp_optimizer::run(invocation).await,
+        "release-flow" => release_flow::run(invocation).await,
         "release-train" => release_train::run(invocation).await,
         "deploy-on-main" => deploy_on_main::run(invocation).await,
         "watchdog" => watchdog::run(invocation).await,
@@ -162,7 +164,7 @@ async fn run_family(invocation: &WorkerInvocation) -> anyhow::Result<()> {
 ///
 /// The run collection, the CPU bench, and [`known_family`] read this one
 /// set, so a family cannot be listed by one consumer and unknown to another.
-pub const FAMILIES: [&str; 11] = [
+pub const FAMILIES: [&str; 12] = [
     "issues",
     "scout",
     "design",
@@ -174,6 +176,7 @@ pub const FAMILIES: [&str; 11] = [
     "release-train",
     "deploy-on-main",
     "watchdog",
+    "release-flow",
 ];
 
 /// Whether a family name is one of the background families the dashboard

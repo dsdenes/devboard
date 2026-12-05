@@ -318,7 +318,7 @@ struct Descriptor {
     gate: ProjectGate,
 }
 
-const DESCRIPTORS: [Descriptor; 10] = [
+const DESCRIPTORS: [Descriptor; 11] = [
     Descriptor {
         id: "scout",
         label: "Auto Scout",
@@ -471,6 +471,23 @@ const DESCRIPTORS: [Descriptor; 10] = [
         }),
         max_per_hour: None,
         max_pending: None,
+        panel: "activity",
+        timer_unit: None,
+    },
+    Descriptor {
+        id: "release-flow",
+        label: "Release Flow",
+        description: "Audits the repository release flow against the project release-flow skill and the forge run history, and files one capped issue per proved rule or measured dominant stage.",
+        scope: "repository",
+        prompt: PromptKind::File("release-flow.md"),
+        gate: ProjectGate::Any,
+        cadence: Some(Cadence {
+            default_minutes: 60,
+            min_minutes: 1,
+            max_minutes: 1440,
+        }),
+        max_per_hour: Some(10),
+        max_pending: Some(5),
         panel: "activity",
         timer_unit: None,
     },
@@ -3167,6 +3184,7 @@ impl AgentsMode {
             RepoFamilyId::ApiStandards,
             RepoFamilyId::SingleResponsibility,
             RepoFamilyId::ConsistentNaming,
+            RepoFamilyId::ReleaseFlow,
         ] {
             adapters.push(Adapter::Repo(Arc::new(RepoFamily::new(
                 family_id,
@@ -3183,7 +3201,8 @@ impl AgentsMode {
             ))));
         }
         // Registry order: scout, watchdog, design, dead-code, mcp-optimizer,
-        // api-standards, single-responsibility, consistent-naming, release-train.
+        // api-standards, single-responsibility, consistent-naming, release-train,
+        // release-flow.
         let mut ordered = Vec::new();
         let mut indices: HashMap<&'static str, Adapter> = adapters
             .into_iter()
@@ -3233,6 +3252,7 @@ impl AgentsMode {
             now.clone(),
             journal,
         ))));
+        ordered.push(indices.remove("release-flow").expect("release-flow"));
         ordered.push(Adapter::Deploy(Arc::new(DeployFamily::new(
             &repo_dir,
             &state_dir,
@@ -4739,6 +4759,7 @@ pub enum RepoFamilyId {
     ApiStandards,
     SingleResponsibility,
     ConsistentNaming,
+    ReleaseFlow,
 }
 
 impl RepoFamilyId {
@@ -4750,6 +4771,7 @@ impl RepoFamilyId {
             Self::ApiStandards => "api-standards",
             Self::SingleResponsibility => "single-responsibility",
             Self::ConsistentNaming => "consistent-naming",
+            Self::ReleaseFlow => "release-flow",
         }
     }
 
@@ -4769,6 +4791,7 @@ impl RepoFamilyId {
             Self::ApiStandards => "API Standards",
             Self::SingleResponsibility => "Single Responsibility",
             Self::ConsistentNaming => "Consistent Naming",
+            Self::ReleaseFlow => "Release Flow",
         }
     }
 
@@ -4803,6 +4826,7 @@ impl RepoFamilyId {
                 | Self::DeadCode
                 | Self::SingleResponsibility
                 | Self::ConsistentNaming
+                | Self::ReleaseFlow
         )
     }
 
@@ -4821,9 +4845,10 @@ impl RepoFamilyId {
                 "stopped" | "idle" | "auditing" | "releasing" | "failed"
             ),
             Self::DeadCode => matches!(value, "stopped" | "idle" | "detecting" | "failed"),
-            Self::ApiStandards | Self::SingleResponsibility | Self::ConsistentNaming => {
-                matches!(value, "stopped" | "idle" | "auditing" | "failed")
-            }
+            Self::ApiStandards
+            | Self::SingleResponsibility
+            | Self::ConsistentNaming
+            | Self::ReleaseFlow => matches!(value, "stopped" | "idle" | "auditing" | "failed"),
         }
     }
 
@@ -4831,7 +4856,11 @@ impl RepoFamilyId {
     fn refreshes_worker(self) -> bool {
         matches!(
             self,
-            Self::Scout | Self::DeadCode | Self::SingleResponsibility | Self::ConsistentNaming
+            Self::Scout
+                | Self::DeadCode
+                | Self::SingleResponsibility
+                | Self::ConsistentNaming
+                | Self::ReleaseFlow
         )
     }
 }
@@ -5371,6 +5400,7 @@ impl RepoFamily {
             RepoFamilyId::ApiStandards => descriptor("api-standards"),
             RepoFamilyId::SingleResponsibility => descriptor("single-responsibility"),
             RepoFamilyId::ConsistentNaming => descriptor("consistent-naming"),
+            RepoFamilyId::ReleaseFlow => descriptor("release-flow"),
         }
         .expect("a repository family descriptor");
         Self {
@@ -6742,6 +6772,7 @@ impl RepoFamily {
                 self.preflight_single_responsibility(budget).await
             }
             RepoFamilyId::ConsistentNaming => self.preflight_consistent_naming(budget).await,
+            RepoFamilyId::ReleaseFlow => self.preflight_release_flow(budget).await,
         }
     }
 
@@ -6761,6 +6792,7 @@ impl RepoFamily {
                     RepoFamilyId::ApiStandards => "the API Standards agent",
                     RepoFamilyId::SingleResponsibility => "the Single Responsibility agent",
                     RepoFamilyId::ConsistentNaming => "the Consistent Naming agent",
+                    RepoFamilyId::ReleaseFlow => "the Release Flow agent",
                     RepoFamilyId::Design => "the design agent",
                 },
                 remote.host
@@ -7215,6 +7247,71 @@ impl RepoFamily {
             "consistent-naming",
             "1d76db",
             "Consistent Naming vocabulary change proved against the project naming skill",
+            budget,
+        )
+        .await?;
+        Ok(remote.project)
+    }
+
+    async fn preflight_release_flow(&self, budget: PreflightBudget) -> Result<String, String> {
+        if let Some(problem) = root_problem(&self.repo_dir) {
+            return Err(problem);
+        }
+        let skill_document = ".omp/skills/devboard-release-flow/SKILL.md";
+        let skill_path = self.repo_dir.join(skill_document);
+        let metadata = match std::fs::symlink_metadata(&skill_path) {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                return Err(format!(
+                    "missing prerequisite: the skill {skill_document} is not readable"
+                ))
+            }
+        };
+        let skill_real = match std::fs::canonicalize(&skill_path) {
+            Ok(path) => path,
+            Err(_) => {
+                return Err(format!(
+                    "missing prerequisite: the skill {skill_document} is not readable"
+                ))
+            }
+        };
+        let repo_real =
+            std::fs::canonicalize(&self.repo_dir).unwrap_or_else(|_| self.repo_dir.clone());
+        if !skill_real.starts_with(&repo_real) {
+            return Err(format!(
+                "missing prerequisite: the skill {skill_document} resolves outside the repository"
+            ));
+        }
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(format!(
+                "missing prerequisite: the skill {skill_document} is not a regular file"
+            ));
+        }
+        crate::workers::release_flow::read_skill_rules(&self.repo_dir, skill_document)
+            .map_err(|detail| format!("missing prerequisite: the skill is unusable: {detail}"))?;
+        if !inside_or_equal(&self.repo_dir, &self.state_dir) {
+            return Err(format!(
+                "STATE_DIR {} is not inside REPO_DIR {}; the release-flow worker keeps its state beside the checkout",
+                self.state_dir.display(),
+                self.repo_dir.display()
+            ));
+        }
+        let remote = origin_forge(&self.repo_dir, &self.environment).ok_or_else(|| {
+            "the checkout's origin does not name a supported repository".to_string()
+        })?;
+        if remote.forge == "gitlab" {
+            return Err(format!(
+                "the Release Flow agent supports a GitHub or Gitea origin, not a GitLab one: {}",
+                remote.host
+            ));
+        }
+        self.require_installed_command("background-agent-release-flow")?;
+        self.forge_write_access(&remote, budget).await?;
+        self.ensure_label(
+            &remote,
+            crate::workers::release_flow::RELEASE_FLOW_LABEL,
+            crate::workers::release_flow::LABEL_COLOR,
+            crate::workers::release_flow::LABEL_DESCRIPTION,
             budget,
         )
         .await?;

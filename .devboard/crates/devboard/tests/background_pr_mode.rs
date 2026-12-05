@@ -1210,7 +1210,7 @@ fn file_only_families_never_deliver_a_change() {
         assert_ne!(family, "issues");
         assert_ne!(family, "design");
     }
-    assert_eq!(devboard::delivery::FILE_ONLY_FAMILIES.len(), 7);
+    assert_eq!(devboard::delivery::FILE_ONLY_FAMILIES.len(), 8);
 }
 
 #[test]

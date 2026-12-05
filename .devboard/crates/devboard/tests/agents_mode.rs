@@ -291,6 +291,7 @@ async fn family_snapshots_and_prompts_replay_in_registry_order() {
             "single-responsibility",
             "consistent-naming",
             "release-train",
+            "release-flow",
             "deploy-on-main",
         ]
     );
@@ -358,7 +359,7 @@ async fn family_snapshots_and_prompts_replay_in_registry_order() {
     assert_eq!(release["detail"]["scanId"], "idle:0");
 
     let prompts = find(&all, "agentPromptState");
-    assert_eq!(prompts.len(), 10);
+    assert_eq!(prompts.len(), 11);
     assert_eq!(prompts[0]["id"], "scout");
     assert_eq!(prompts[0]["prompt"]["absent"], false);
     assert!(prompts[0]["prompt"]["text"]
@@ -4572,7 +4573,7 @@ async fn every_host_family_is_enabled_without_a_release_train() {
         .get("agents")
         .and_then(Value::as_array)
         .expect("an agents list");
-    assert_eq!(agents.len(), 10);
+    assert_eq!(agents.len(), 11);
     for agent in agents {
         let id = agent.get("id").and_then(Value::as_str).expect("an id");
         let availability = &agent["availability"];

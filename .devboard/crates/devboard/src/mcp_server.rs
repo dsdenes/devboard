@@ -54,7 +54,7 @@ const VERIFICATION_EXEC_PAUSE_MS: u64 = 20;
 pub const JOURNAL_SEARCH_MAX_RECORDS: usize = 200;
 pub const JOURNAL_SEARCH_MAX_BYTES: usize = 64 * 1024;
 
-const AGENT_IDS: [&str; 10] = [
+const AGENT_IDS: [&str; 11] = [
     "scout",
     "watchdog",
     "design",
@@ -64,6 +64,7 @@ const AGENT_IDS: [&str; 10] = [
     "single-responsibility",
     "consistent-naming",
     "release-train",
+    "release-flow",
     "deploy-on-main",
 ];
 
@@ -2807,7 +2808,7 @@ fn prove_filing_body(
     body: &str,
     labels: &[String],
 ) -> Result<(), String> {
-    use crate::workers::{consistent_naming as naming, single_responsibility as srp};
+    use crate::workers::{consistent_naming as naming, release_flow, single_responsibility as srp};
     if labels
         .iter()
         .any(|label| label == naming::CONSISTENT_NAMING_LABEL)
@@ -2828,6 +2829,26 @@ fn prove_filing_body(
             naming::ProvenanceResult::Ok(_) => Ok(()),
             naming::ProvenanceResult::Problem(detail) => Err(format!(
                 "The consistent-naming body fails provenance and nothing was filed: {detail}"
+            )),
+        };
+    }
+    if labels
+        .iter()
+        .any(|label| label == release_flow::RELEASE_FLOW_LABEL)
+    {
+        let config = release_flow::release_flow_config();
+        let rules = release_flow::read_skill_rules(repo_dir, &config.skill_document)
+            .map_err(|error| format!("The release-flow body was not proved: {error}"))?;
+        let filing = release_flow::FilingProvenance {
+            title: title.to_string(),
+            body: body.to_string(),
+            labels: labels.to_vec(),
+        };
+        return match release_flow::verify_filing(repo_dir, &config.skill_document, &rules, &filing)
+        {
+            release_flow::ProvenanceResult::Ok(_) => Ok(()),
+            release_flow::ProvenanceResult::Problem(detail) => Err(format!(
+                "The release-flow body fails provenance and nothing was filed: {detail}"
             )),
         };
     }
@@ -2899,6 +2920,11 @@ async fn create_issue(context: &McpContext, args: &Map<String, Value>) -> Result
             "consistent-naming",
             "consistent-naming finding",
             "A consistent-naming title must be at most 200 characters.",
+        ),
+        (
+            "release-flow",
+            "release-flow finding",
+            "A release-flow title must be at most 200 characters.",
         ),
     ] {
         let (label, noun, title_error) = guarded;

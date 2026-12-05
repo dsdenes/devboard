@@ -51,3 +51,4 @@ __pycache__/
 /.omp/extensions
 /.omp/mcp.json
 /.omp/skills/devboard-harness-reference
+/.omp/skills/devboard-release-flow
