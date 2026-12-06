@@ -6,11 +6,19 @@ FROM rust:1.88-bookworm AS build
 WORKDIR /src
 
 COPY Cargo.toml Cargo.lock ./
+COPY crates/devboard/Cargo.toml crates/devboard/Cargo.toml
+COPY crates/devboard-contract/Cargo.toml crates/devboard-contract/Cargo.toml
+RUN mkdir -p crates/devboard/src crates/devboard-contract/src \
+  && printf 'fn main() {}\n' > crates/devboard/src/main.rs \
+  && touch crates/devboard/src/lib.rs crates/devboard-contract/src/lib.rs \
+  && cargo build --release -p devboard
+
 COPY crates ./crates
 COPY omp ./omp
 COPY prompts ./prompts
 COPY templates ./templates
-RUN cargo build --release -p devboard
+RUN cargo clean -p devboard --release \
+  && cargo build --release -p devboard
 
 FROM debian:bookworm-slim
 
