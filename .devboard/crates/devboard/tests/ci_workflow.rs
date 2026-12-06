@@ -215,3 +215,78 @@ fn the_gate_installs_the_toolchain_the_commit_pins_before_it_gates() {
         "the step proves both tools run the pinned version: {script}"
     );
 }
+
+fn is_exact_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|digit| digit.is_ascii_digit()))
+}
+
+#[test]
+fn every_bun_job_pins_the_runtime_before_it_runs_bun() {
+    let workflow = workflow();
+    for job in ["rust", "client"] {
+        let steps = job_steps(&workflow, job);
+        let setup = steps
+            .iter()
+            .position(|step| {
+                step.get("uses")
+                    .and_then(serde_yaml::Value::as_str)
+                    .is_some_and(|uses| uses.starts_with("oven-sh/setup-bun@"))
+            })
+            .unwrap_or_else(|| panic!("the {job} job installs a pinned Bun runtime"));
+        let uses = steps[setup]
+            .get("uses")
+            .and_then(serde_yaml::Value::as_str)
+            .expect("the setup step names an action");
+        let revision = uses
+            .strip_prefix("oven-sh/setup-bun@")
+            .expect("the setup action is setup-bun");
+        assert!(
+            revision.len() == 40 && revision.chars().all(|c| c.is_ascii_hexdigit()),
+            "the setup action is pinned to a commit, not a tag: {uses}"
+        );
+        let version = steps[setup]
+            .get("with")
+            .and_then(|with| with.get("bun-version"))
+            .and_then(serde_yaml::Value::as_str)
+            .unwrap_or_else(|| panic!("the {job} job names an exact Bun version"));
+        assert!(
+            is_exact_version(version),
+            "the Bun pin is an exact x.y.z version: {version}"
+        );
+        let assertion = steps
+            .iter()
+            .position(|step| {
+                step.get("name").and_then(serde_yaml::Value::as_str)
+                    == Some("Assert the pinned Bun runtime")
+            })
+            .unwrap_or_else(|| panic!("the {job} job asserts the Bun version"));
+        assert!(
+            setup < assertion,
+            "the runtime is installed before it is asserted: {job}"
+        );
+        let script = steps[assertion]
+            .get("run")
+            .and_then(serde_yaml::Value::as_str)
+            .expect("the assertion step runs a script");
+        assert!(
+            script.contains("bun --version") && script.contains(version),
+            "the assertion names the pinned version it checks: {script}"
+        );
+        let first_bun = steps
+            .iter()
+            .position(|step| {
+                step.get("run")
+                    .and_then(serde_yaml::Value::as_str)
+                    .is_some_and(|run| run.contains("bun "))
+            })
+            .unwrap_or_else(|| panic!("the {job} job invokes bun"));
+        assert!(
+            setup < first_bun,
+            "no step runs bun before the pinned runtime is installed: {job}"
+        );
+    }
+}
