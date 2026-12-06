@@ -13,7 +13,7 @@ use devboard::supervision::{
 };
 use devboard::workers::builds::{
     run_build_cleanup_with, run_build_cleanup_with_build_root, BuildCandidateKind, TargetLock,
-    RELEASE_SUITE_TARGET_MAX_BYTES, TARGET_DEBUG_MAX_BYTES,
+    RELEASE_SUITE_TARGET_MAX_BYTES, TARGET_DEBUG_MAX_BYTES, TARGET_RELEASE_MAX_BYTES,
 };
 use devboard::workers::watchdog::{
     apparent_tree_bytes, covered_state_dirs, epoch_ms, own_started_at, run_cleanup,
@@ -890,6 +890,46 @@ fn cleanup_cli_reclaims_an_oversized_redirected_release_suite() {
         !suite.exists(),
         "the oversized redirected release suite leaves"
     );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn cleanup_cli_reclaims_an_oversized_release_profile() {
+    let directory = root("cli-release-profile");
+    let host = directory.join("host");
+    std::fs::create_dir_all(host.join(".devboard").join(".tmp")).unwrap();
+    let release = host.join(".devboard").join("target").join("release");
+    write_sparse(
+        &release.join("deps/libdevboard-aaaaaaaaaaaaaaaa.rlib"),
+        TARGET_RELEASE_MAX_BYTES + 1,
+    );
+
+    let dry = Command::new(env!("CARGO_BIN_EXE_devboard"))
+        .args(["cleanup", "--dry-run", "--only", "builds", "--root"])
+        .arg(&host)
+        .env_remove("STATE_DIR")
+        .env_remove("DEVBOARD_BUILD_DIR")
+        .output()
+        .expect("cleanup runs");
+    let stdout = String::from_utf8_lossy(&dry.stdout);
+    let stderr = String::from_utf8_lossy(&dry.stderr);
+    assert!(dry.status.success(), "cleanup --dry-run failed: {stderr}");
+    assert!(
+        stdout.contains(&release.to_string_lossy().into_owned()),
+        "the oversized release profile is a candidate: {stdout}"
+    );
+    assert!(release.exists(), "a dry run removes nothing");
+
+    let real = Command::new(env!("CARGO_BIN_EXE_devboard"))
+        .args(["cleanup", "--once", "--only", "builds", "--root"])
+        .arg(&host)
+        .env_remove("STATE_DIR")
+        .env_remove("DEVBOARD_BUILD_DIR")
+        .output()
+        .expect("cleanup runs");
+    let stderr = String::from_utf8_lossy(&real.stderr);
+    assert!(real.status.success(), "cleanup --once failed: {stderr}");
+    assert!(!release.exists(), "the oversized release profile leaves");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -2607,5 +2647,165 @@ fn a_live_build_directory_inside_the_checkout_is_never_capped() {
     );
     assert!(target.exists(), "a build root inside the checkout stays");
     assert!(report.removed.is_empty(), "{:?}", report.removed);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn an_oversized_release_profile_leaves_and_a_bounded_one_stays() {
+    let directory = root("release-profile");
+    let repo = directory.join("repo");
+    let release = repo.join(".devboard/target/release");
+    write_sparse(
+        &release.join("deps/libdevboard-aaaaaaaaaaaaaaaa.rlib"),
+        TARGET_RELEASE_MAX_BYTES + 1,
+    );
+
+    let dry = run_build_cleanup_with(&repo, true, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(release.exists(), "a dry run removes nothing");
+    assert!(
+        dry.candidates.iter().any(|candidate| {
+            candidate.kind == BuildCandidateKind::TargetRelease
+                && candidate.path.as_path() == release.as_path()
+        }),
+        "{:?}",
+        dry.candidates
+    );
+    assert!(
+        dry.bytes_before > TARGET_RELEASE_MAX_BYTES,
+        "the release profile's bytes are counted: {}",
+        dry.bytes_before
+    );
+    assert_eq!(dry.bytes_after, 0, "the oversized profile would leave");
+
+    let real = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(!release.exists(), "the oversized release profile leaves");
+    assert!(real.candidates.iter().any(|candidate| {
+        candidate.kind == BuildCandidateKind::TargetRelease
+            && candidate.path.as_path() == release.as_path()
+    }));
+
+    let triple = repo.join(".devboard/target/x86_64-unknown-linux-gnu/release");
+    write_sparse(
+        &triple.join("deps/libtriple-cccccccccccccccc.rlib"),
+        TARGET_RELEASE_MAX_BYTES + 1,
+    );
+    let triple_dry = run_build_cleanup_with(&repo, true, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(
+        triple_dry.candidates.iter().any(|candidate| {
+            candidate.kind == BuildCandidateKind::TargetRelease
+                && candidate.path.as_path() == triple.as_path()
+        }),
+        "{:?}",
+        triple_dry.candidates
+    );
+    let triple_real = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(
+        !triple.exists(),
+        "a release profile under a target triple leaves too"
+    );
+    assert!(triple_real.candidates.iter().any(|candidate| {
+        candidate.kind == BuildCandidateKind::TargetRelease
+            && candidate.path.as_path() == triple.as_path()
+    }));
+
+    let bounded = root("release-profile-bounded");
+    let bounded_repo = bounded.join("repo");
+    let bounded_release = bounded_repo.join(".devboard/target/release");
+    write_bytes(&bounded_release.join("devboard"), 128);
+    let kept = run_build_cleanup_with(&bounded_repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(bounded_release.exists(), "a profile under the cap stays");
+    assert!(!kept.candidates.iter().any(|candidate| {
+        candidate.kind == BuildCandidateKind::TargetRelease
+            && candidate.path.as_path() == bounded_release.as_path()
+    }));
+    assert!(kept.bytes_before >= 128);
+
+    let locked = root("release-profile-locked");
+    let locked_repo = locked.join("repo");
+    let locked_release = locked_repo.join(".devboard/target/release");
+    write_sparse(
+        &locked_release.join("deps/liblock-dddddddddddddddd.rlib"),
+        TARGET_RELEASE_MAX_BYTES + 1,
+    );
+    let held = TargetLock::acquire(&locked_release)
+        .expect("the lock file")
+        .expect("the lock");
+    let busy = run_build_cleanup_with(&locked_repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(
+        locked_release.exists(),
+        "a build holding the profile lock keeps its directory"
+    );
+    assert!(!busy.candidates.iter().any(|candidate| {
+        candidate.kind == BuildCandidateKind::TargetRelease
+            && candidate.path.as_path() == locked_release.as_path()
+    }));
+    drop(held);
+    let after = run_build_cleanup_with(&locked_repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(
+        !locked_release.exists(),
+        "the oversized profile leaves once the lock is free"
+    );
+    assert!(after.candidates.iter().any(|candidate| {
+        candidate.kind == BuildCandidateKind::TargetRelease
+            && candidate.path.as_path() == locked_release.as_path()
+    }));
+
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&bounded);
+    let _ = std::fs::remove_dir_all(&locked);
+}
+
+#[test]
+fn oversized_worktree_release_profiles_leave_and_a_bounded_one_stays() {
+    let directory = root("worktree-release-profile");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let abandoned = add_worktree(&repo, "abandoned-release", "abandoned-release-branch");
+    let host_release = abandoned.join("target/release");
+    let harness_release = abandoned.join(".devboard/target/release");
+    write_sparse(
+        &host_release.join("deps/libhost-aaaaaaaaaaaaaaaa.rlib"),
+        TARGET_RELEASE_MAX_BYTES + 1,
+    );
+    write_sparse(
+        &harness_release.join("deps/libharness-bbbbbbbbbbbbbbbb.rlib"),
+        TARGET_RELEASE_MAX_BYTES + 1,
+    );
+
+    let dry = run_build_cleanup_with(&repo, true, u64::MAX, &|_| false, &|| Vec::new());
+    for release in [&host_release, &harness_release] {
+        assert!(release.exists(), "a dry run removes nothing");
+        assert!(
+            dry.candidates.iter().any(|candidate| {
+                candidate.kind == BuildCandidateKind::WorktreeTargetRelease
+                    && candidate.path.as_path() == release.as_path()
+            }),
+            "{:?}",
+            dry.candidates
+        );
+    }
+
+    let real = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(!host_release.exists(), "the host release profile leaves");
+    assert!(
+        !harness_release.exists(),
+        "the harness release profile leaves"
+    );
+    for release in [&host_release, &harness_release] {
+        assert!(real.candidates.iter().any(|candidate| {
+            candidate.kind == BuildCandidateKind::WorktreeTargetRelease
+                && candidate.path.as_path() == release.as_path()
+        }));
+    }
+
+    let bounded = add_worktree(&repo, "bounded-release", "bounded-release-branch");
+    let bounded_release = bounded.join("target/release");
+    write_bytes(&bounded_release.join("devboard"), 128);
+    let kept = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(bounded_release.exists(), "a profile under the cap stays");
+    assert!(!kept.candidates.iter().any(|candidate| {
+        candidate.kind == BuildCandidateKind::WorktreeTargetRelease
+            && candidate.path.as_path() == bounded_release.as_path()
+    }));
     let _ = std::fs::remove_dir_all(&directory);
 }

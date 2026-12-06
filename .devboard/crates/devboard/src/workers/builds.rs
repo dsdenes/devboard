@@ -42,6 +42,8 @@ pub const TARGET_DEBUG_MAX_BYTES: u64 = 21_474_836_480;
 
 pub const RELEASE_SUITE_TARGET_MAX_BYTES: u64 = 8_589_934_592;
 
+pub const TARGET_RELEASE_MAX_BYTES: u64 = 8_589_934_592;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildCandidateKind {
     /// A superseded `deps` artifact.
@@ -56,6 +58,8 @@ pub enum BuildCandidateKind {
     /// removed because that checkout no longer exists.
     RetiredCheckout,
     ReleaseSuiteTarget,
+    TargetRelease,
+    WorktreeTargetRelease,
 }
 
 impl BuildCandidateKind {
@@ -66,6 +70,8 @@ impl BuildCandidateKind {
             Self::WorktreeTargetDebug => "worktree-target-debug",
             Self::RetiredCheckout => "retired-checkout",
             Self::ReleaseSuiteTarget => "release-suite-target",
+            Self::TargetRelease => "target-release",
+            Self::WorktreeTargetRelease => "worktree-target-release",
         }
     }
 }
@@ -286,6 +292,53 @@ fn worktree_debug_directories(worktrees: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> 
     found
 }
 
+fn release_profile_directories(target: &Path) -> Vec<PathBuf> {
+    let is_directory = |path: &Path| {
+        std::fs::symlink_metadata(path)
+            .map(|metadata| metadata.is_dir())
+            .unwrap_or(false)
+    };
+    let mut found = Vec::new();
+    let direct = target.join("release");
+    if is_directory(&direct) {
+        found.push(direct);
+    }
+    let Ok(entries) = std::fs::read_dir(target) else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if matches!(name.to_str(), Some("debug" | "release")) {
+            continue;
+        }
+        if !is_directory(&entry.path()) {
+            continue;
+        }
+        let profile = entry.path().join("release");
+        if is_directory(&profile) {
+            found.push(profile);
+        }
+    }
+    found.sort();
+    found
+}
+
+fn worktree_release_directories(worktrees: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
+    let mut found = Vec::new();
+    for worktree in worktrees {
+        for target in [
+            worktree.join("target"),
+            worktree.join(".devboard").join("target"),
+        ] {
+            for release in release_profile_directories(&target) {
+                found.push((worktree.clone(), release));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
 fn worktree_release_suite_directories(worktrees: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
     let mut found = Vec::new();
     for worktree in worktrees {
@@ -448,6 +501,51 @@ fn sweep_canonical_debug(
     0
 }
 
+fn sweep_canonical_release(
+    release: &Path,
+    dry_run: bool,
+    max_bytes: u64,
+    report: &mut BuildCleanupReport,
+) -> (u64, u64) {
+    let bytes = apparent_size(release);
+    if bytes <= max_bytes {
+        return (bytes, bytes);
+    }
+    let _lock = match TargetLock::try_acquire(release, !dry_run) {
+        Ok(TargetLockTry::Acquired(lock)) => Some(lock),
+        Ok(TargetLockTry::Absent) => None,
+        Ok(TargetLockTry::Busy) => return (bytes, bytes),
+        Err(error) => {
+            report
+                .errors
+                .push(format!("{}: {error}", release.display()));
+            return (bytes, bytes);
+        }
+    };
+    let candidate = BuildCandidate {
+        path: release.to_path_buf(),
+        bytes,
+        kind: BuildCandidateKind::TargetRelease,
+    };
+    report.candidates.push(candidate.clone());
+    if dry_run {
+        return (bytes, 0);
+    }
+    match std::fs::remove_dir_all(release) {
+        Ok(()) => {
+            report.removed.push(candidate);
+            report.cap_removed = true;
+            (bytes, 0)
+        }
+        Err(error) => {
+            report
+                .errors
+                .push(format!("{}: {error}", release.display()));
+            (bytes, bytes)
+        }
+    }
+}
+
 fn sweep_release_suite_target(
     target: &Path,
     dry_run: bool,
@@ -570,6 +668,7 @@ fn sweep_worktree_build_target(
     worktree: &Path,
     target: &Path,
     kind: BuildCandidateKind,
+    cap: Option<u64>,
     dry_run: bool,
     busy: &[PathBuf],
     min_age_ms: i64,
@@ -583,6 +682,11 @@ fn sweep_worktree_build_target(
     }
     if min_age_ms > 0 && now.saturating_sub(modified_ms(target)) < min_age_ms {
         return (bytes, bytes);
+    }
+    if let Some(max_bytes) = cap {
+        if bytes <= max_bytes {
+            return (bytes, bytes);
+        }
     }
     let lock_directory = match kind {
         BuildCandidateKind::ReleaseSuiteTarget => target.join("debug"),
@@ -709,6 +813,14 @@ pub fn run_build_cleanup_with_build_root(
             canonical_after = sweep_canonical_debug(&debug, dry_run, max_bytes, &mut report);
         }
     }
+    let mut canonical_release_before = 0u64;
+    let mut canonical_release_after = 0u64;
+    for release in release_profile_directories(&root.join(".devboard").join("target")) {
+        let (before, after) =
+            sweep_canonical_release(&release, dry_run, TARGET_RELEASE_MAX_BYTES, &mut report);
+        canonical_release_before += before;
+        canonical_release_after += after;
+    }
     let release_suite_target = root.join(".devboard").join("target").join("release-suite");
     let (release_suite_before, release_suite_after) = sweep_release_suite_target(
         &release_suite_target,
@@ -743,6 +855,22 @@ pub fn run_build_cleanup_with_build_root(
             &worktree,
             &worktree_debug,
             BuildCandidateKind::WorktreeTargetDebug,
+            None,
+            dry_run,
+            &busy,
+            min_age_ms,
+            now,
+            &mut report,
+        );
+        worktree_before += before;
+        worktree_after += after;
+    }
+    for (worktree, release) in worktree_release_directories(&live_worktrees) {
+        let (before, after) = sweep_worktree_build_target(
+            &worktree,
+            &release,
+            BuildCandidateKind::WorktreeTargetRelease,
+            Some(TARGET_RELEASE_MAX_BYTES),
             dry_run,
             &busy,
             min_age_ms,
@@ -757,6 +885,7 @@ pub fn run_build_cleanup_with_build_root(
             &worktree,
             &release_suite,
             BuildCandidateKind::ReleaseSuiteTarget,
+            None,
             dry_run,
             &busy,
             min_age_ms,
@@ -781,12 +910,17 @@ pub fn run_build_cleanup_with_build_root(
         None => (0, 0),
     };
     report.bytes_before = canonical_before
+        + canonical_release_before
         + worktree_before
         + retired_before
         + release_suite_before
         + redirected_before;
-    report.bytes_after =
-        canonical_after + worktree_after + retired_after + release_suite_after + redirected_after;
+    report.bytes_after = canonical_after
+        + canonical_release_after
+        + worktree_after
+        + retired_after
+        + release_suite_after
+        + redirected_after;
     report
 }
 
