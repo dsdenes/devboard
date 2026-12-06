@@ -85,7 +85,12 @@ jobs:
         # we specify bash to get pipefail; it guards against the `curl` command
         # failing. otherwise `sh` won't catch that `curl` returned non-0
         shell: bash
-        run: "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.28.0/cargo-dist-installer.sh | sh"
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf \
+            https://github.com/axodotdev/cargo-dist/releases/download/v0.28.0/cargo-dist-installer.sh \
+            -o "$RUNNER_TEMP/cargo-dist-installer.sh"
+          echo "5173c9adf7f64f4ca0192bc6b0274fb2ea320c24d85f3910c8a8671ea1e4866e  $RUNNER_TEMP/cargo-dist-installer.sh" | sha256sum -c -
+          sh "$RUNNER_TEMP/cargo-dist-installer.sh"
       - name: Cache dist
         if: steps.dist-cache.outputs.hit != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
