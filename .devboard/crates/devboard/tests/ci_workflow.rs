@@ -128,7 +128,7 @@ fn the_test_step_bounds_the_suite_to_a_share_of_the_host() {
 }
 
 #[test]
-fn each_commit_builds_in_its_own_target_directory() {
+fn one_cache_serves_every_commit_for_a_lock_and_toolchain() {
     let workflow = workflow();
     let steps = job_steps(&workflow, "rust");
     let prepare = steps
@@ -143,13 +143,41 @@ fn each_commit_builds_in_its_own_target_directory() {
         .and_then(serde_yaml::Value::as_str)
         .expect("the prepare step runs a script");
     assert!(
-        script.contains("git rev-parse HEAD"),
-        "the target directory is keyed by the commit: {script}"
+        script.contains("sha256sum Cargo.lock rust-toolchain.toml"),
+        "the cache is keyed by the lockfile and toolchain: {script}"
+    );
+    assert!(
+        script.contains("cache=\"$base/$lock\""),
+        "the cache path carries no commit: {script}"
+    );
+    assert!(
+        !script.contains("git rev-parse HEAD") && !script.contains("cp -a"),
+        "a later commit reuses the same cache instead of seeding a new one: {script}"
     );
     assert!(
         script.contains("CARGO_TARGET_DIR") && script.contains("$GITHUB_ENV"),
         "the prepare step exports the target directory to the gates: {script}"
     );
+}
+
+#[test]
+fn a_gate_holds_the_shared_cache_while_it_writes_or_runs() {
+    let workflow = workflow();
+    let steps = job_steps(&workflow, "rust");
+    for name in ["Lint", "Test"] {
+        let step = steps
+            .iter()
+            .find(|step| step.get("name").and_then(serde_yaml::Value::as_str) == Some(name))
+            .unwrap_or_else(|| panic!("the {name} step exists"));
+        let script = step
+            .get("run")
+            .and_then(serde_yaml::Value::as_str)
+            .expect("the gate runs a script");
+        assert!(
+            script.contains("flock \"$CARGO_TARGET_DIR.lock\""),
+            "the {name} step holds the shared cache: {script}"
+        );
+    }
 }
 
 fn pinned_channel() -> String {
