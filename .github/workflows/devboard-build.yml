@@ -142,6 +142,24 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           submodules: recursive
+      - name: Restore cargo registry cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('.devboard/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+      - name: Restore cargo target cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .devboard/target/release
+            .devboard/target/*-*
+          key: cargo-target-${{ runner.os }}-${{ join(matrix.targets, '-') }}-${{ hashFiles('.devboard/Cargo.lock', '.devboard/rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-target-${{ runner.os }}-${{ join(matrix.targets, '-') }}-
       - name: Install Rust non-interactively if not already installed
         if: ${{ matrix.container }}
         shell: bash
