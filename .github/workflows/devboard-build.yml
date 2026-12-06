@@ -180,7 +180,7 @@ jobs:
         with:
           path: |
             .devboard/target/*-*
-          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
+          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}-${{ github.sha }}
           restore-keys: |
             cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-
       - name: Restore cargo host-artifact cache
