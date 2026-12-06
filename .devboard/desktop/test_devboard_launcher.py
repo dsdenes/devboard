@@ -338,6 +338,74 @@ class LauncherTest(unittest.TestCase):
         self.assertIn("not v1.48.1", error)
         self.assertTrue(worktree.is_dir())
 
+    def test_a_release_run_keeps_only_the_newest_published_releases(self) -> None:
+        module = self.module
+        published = self.fixture / "published"
+        artifacts = published / ".releases"
+        for version in ("1.2.0", "1.9.0", "1.10.0", "1.11.0"):
+            (published / f"v{version}").mkdir(parents=True)
+            (artifacts / f"v{version}").mkdir(parents=True)
+        (published / "notes").mkdir()
+        commands: list[tuple[str, ...]] = []
+
+        def git(*arguments: str, cwd=None, timeout: float = 0.0):
+            commands.append(arguments)
+            return 1, "", "not a worktree"
+
+        with mock.patch.object(module, "PUBLISHED", published), \
+                mock.patch.object(module, "REPO", self.fixture), \
+                mock.patch.object(module, "run_git", side_effect=git), \
+                mock.patch.object(module, "log", lambda message: None):
+            removed = module.reclaim_published(2, pin=published / "v1.9.0")
+
+        self.assertEqual(
+            sorted(path.name for path in published.iterdir()),
+            [".releases", "notes", "v1.11.0", "v1.9.0"],
+        )
+        self.assertEqual(
+            sorted(path.name for path in artifacts.iterdir()),
+            ["v1.10.0", "v1.11.0"],
+        )
+        self.assertEqual(
+            sorted(path.name for path in removed),
+            ["v1.10.0", "v1.2.0", "v1.2.0", "v1.9.0"],
+        )
+        removals = [
+            command for command in commands
+            if command[:3] == ("worktree", "remove", "--force")
+        ]
+        self.assertEqual(len(removals), 2)
+
+    def test_checking_out_a_release_reclaims_the_older_trees(self) -> None:
+        module = self.module
+        published = self.fixture / "published"
+        for version in ("1.2.0", "1.9.0", "1.10.0", "1.11.0", "1.12.0"):
+            (published / f"v{version}").mkdir(parents=True)
+        commit = "e" * 40
+
+        def git(*arguments: str, cwd=None, timeout: float = 0.0):
+            if arguments[:3] == ("rev-parse", "--verify", "--quiet"):
+                return 0, commit + "\n", ""
+            if arguments[:2] == ("rev-parse", "HEAD"):
+                return 0, commit + "\n", ""
+            if arguments[:2] == ("status", "--porcelain"):
+                return 0, "", ""
+            return 1, "", "not a worktree"
+
+        with mock.patch.object(module, "PUBLISHED", published), \
+                mock.patch.object(module, "REPO", self.fixture), \
+                mock.patch.object(module, "run_git", side_effect=git), \
+                mock.patch.object(module, "log", lambda message: None):
+            path, found, error = module.worktree_for("1.10.0")
+
+        self.assertEqual(error, "")
+        self.assertEqual(path, published / "v1.10.0")
+        self.assertEqual(found, commit)
+        self.assertEqual(
+            sorted(item.name for item in published.iterdir()),
+            ["v1.10.0", "v1.11.0", "v1.12.0"],
+        )
+
     # -- the stack ---------------------------------------------------------
 
     def test_no_debug_build_or_debug_binary_path_remains(self) -> None:

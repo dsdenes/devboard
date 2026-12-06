@@ -759,6 +759,10 @@ pub async fn install_published_release(
     let destination = published_release_binary(repo_dir, &release.version);
     stage_binary(&unpacked, &destination)?;
     let _ = std::fs::remove_file(&archive);
+    let _ = crate::version::reclaim_published_releases(
+        repo_dir,
+        crate::version::PUBLISHED_RELEASES_KEPT,
+    );
     Ok(destination)
 }
 

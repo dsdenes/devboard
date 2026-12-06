@@ -157,6 +157,88 @@ pub fn release_version_from_tag(name: &str) -> Option<String> {
     Some(version.to_string())
 }
 
+pub const PUBLISHED_RELEASES_KEPT: usize = 3;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PublishedReclaim {
+    pub removed: Vec<PathBuf>,
+    pub errors: Vec<String>,
+}
+
+pub fn reclaim_published_releases(repo_dir: &Path, keep: usize) -> PublishedReclaim {
+    let mut report = PublishedReclaim::default();
+    let root = published_root(repo_dir);
+    for (directory, worktree) in [(root.clone(), true), (root.join(".releases"), false)] {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        let mut releases: Vec<((u64, u64, u64), PathBuf)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let version = release_version_from_tag(&name)?;
+                let components = parse_release_components(&version)?;
+                let file_type = entry.file_type().ok()?;
+                if !file_type.is_dir() || file_type.is_symlink() {
+                    return None;
+                }
+                Some((components, entry.path()))
+            })
+            .collect();
+        releases.sort_by(|left, right| right.0.cmp(&left.0));
+        for (_, path) in releases.into_iter().skip(keep) {
+            match remove_published_release(repo_dir, &path, worktree) {
+                Ok(()) => report.removed.push(path),
+                Err(error) => report.errors.push(error),
+            }
+        }
+    }
+    report
+}
+
+fn parse_release_components(value: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = value.split('.');
+    let parsed = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(parsed)
+}
+
+fn remove_published_release(repo_dir: &Path, path: &Path, worktree: bool) -> Result<(), String> {
+    if worktree {
+        let removed = Command::new("git")
+            .arg("-C")
+            .arg(repo_dir)
+            .args(["worktree", "remove", "--force"])
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if removed {
+            return Ok(());
+        }
+        std::fs::remove_dir_all(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(repo_dir)
+            .args(["worktree", "prune"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        return Ok(());
+    }
+    std::fs::remove_dir_all(path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 /// The published release a launcher-started executable belongs to.
 ///
 /// The launcher builds and runs `<repo>/.devboard/published/v<version>/.devboard/
@@ -303,17 +385,9 @@ fn source_version(directory: &Path) -> Option<String> {
 
 /// The highest release version, by numeric component.
 pub fn highest_release_version(versions: &[String]) -> Option<String> {
-    let parse = |value: &str| -> Option<(u64, u64, u64)> {
-        let mut parts = value.split('.');
-        Some((
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-        ))
-    };
     let mut best: Option<((u64, u64, u64), &String)> = None;
     for version in versions {
-        let Some(parsed) = parse(version) else {
+        let Some(parsed) = parse_release_components(version) else {
             continue;
         };
         if best.map(|(current, _)| parsed > current).unwrap_or(true) {
@@ -562,6 +636,44 @@ mod tests {
             source_version(&repo.join(".devboard")),
             Some("1.2.3".to_string())
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn names(directory: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(directory)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_reclaim_keeps_the_newest_published_releases_and_their_artifacts() {
+        let root = git_fixture("reclaim");
+        let repo = root.join("repo");
+        let published = published_root(&repo);
+        for version in ["1.2.0", "1.9.0", "1.10.0", "1.11.0"] {
+            std::fs::create_dir_all(published.join(format!("v{version}"))).expect("a tree");
+            std::fs::create_dir_all(published.join(".releases").join(format!("v{version}")))
+                .expect("an artifact");
+        }
+        std::fs::create_dir_all(published.join("notes")).expect("a plain directory");
+        let report = reclaim_published_releases(&repo, 2);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(
+            names(&published),
+            vec![".releases", "notes", "v1.10.0", "v1.11.0"]
+        );
+        assert_eq!(
+            names(&published.join(".releases")),
+            vec!["v1.10.0", "v1.11.0"]
+        );
+        assert_eq!(report.removed.len(), 4);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

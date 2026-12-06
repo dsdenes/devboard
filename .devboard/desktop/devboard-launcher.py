@@ -72,6 +72,7 @@ BOOTSTRAP_SETTLE_SECONDS = 60.0
 # retention sweep, worktree cleanup, or watchdog pass ever names it, and no
 # launcher action deletes a tree here.
 PUBLISHED = HARNESS / "published"
+PUBLISHED_KEEP = 3
 MANIFEST_ASSET = "devboard-manifest.json"
 # The public download root a GitHub release manifest is read from.
 GITHUB_URL = "https://github.com"
@@ -565,6 +566,57 @@ def checkout_problem(path: Path, commit: str, tag: str) -> str:
     return ""
 
 
+def published_releases(root: Path) -> list[tuple[tuple[int, int, int], Path]]:
+    if not root.is_dir():
+        return []
+    releases = []
+    for path in root.iterdir():
+        if path.is_symlink() or not path.is_dir():
+            continue
+        match = RELEASE_TAG.match(path.name)
+        if not match:
+            continue
+        releases.append(
+            ((int(match.group(1)), int(match.group(2)), int(match.group(3))), path)
+        )
+    return releases
+
+
+def remove_published_entry(path: Path, worktree: bool) -> bool:
+    if worktree:
+        code, _, _ = run_git("worktree", "remove", "--force", str(path), cwd=REPO)
+        if code == 0:
+            return True
+        shutil.rmtree(path, ignore_errors=True)
+        run_git("worktree", "prune", cwd=REPO)
+    else:
+        shutil.rmtree(path, ignore_errors=True)
+    return not path.exists()
+
+
+def reclaim_published(keep: int = PUBLISHED_KEEP, pin: Path | None = None) -> list[Path]:
+    removed: list[Path] = []
+    keep = max(keep, 0)
+    for root, worktree in ((PUBLISHED, True), (PUBLISHED / ".releases", False)):
+        releases = sorted(published_releases(root), key=lambda entry: entry[0], reverse=True)
+        kept: set[Path] = set()
+        if pin is not None and pin.parent == root:
+            kept.add(pin)
+        for _, path in releases:
+            if len(kept) >= keep:
+                break
+            kept.add(path)
+        for _, path in releases:
+            if path in kept:
+                continue
+            if remove_published_entry(path, worktree):
+                log(f"release reclaim: removed {path}")
+                removed.append(path)
+            else:
+                log(f"release reclaim: {path} could not be removed")
+    return removed
+
+
 def worktree_for(version: str) -> tuple[Path | None, str, str]:
     """The clean checkout of one release tag, created once and then reused."""
     tag = f"v{version}"
@@ -578,17 +630,18 @@ def worktree_for(version: str) -> tuple[Path | None, str, str]:
         if problem:
             return None, "", problem
         log(f"release: reusing {path}")
-        return path, commit, ""
-    PUBLISHED.mkdir(parents=True, exist_ok=True)
-    code, _, error = run_git(
-        "worktree", "add", "--detach", str(path), tag, timeout=FETCH_TIMEOUT
-    )
-    if code != 0:
-        return None, "", f"git worktree add {path} failed: {first_line(error) or code}"
-    problem = checkout_problem(path, commit, tag)
-    if problem:
-        return None, "", problem
-    log(f"release: checked out {tag} at {path}")
+    else:
+        PUBLISHED.mkdir(parents=True, exist_ok=True)
+        code, _, error = run_git(
+            "worktree", "add", "--detach", str(path), tag, timeout=FETCH_TIMEOUT
+        )
+        if code != 0:
+            return None, "", f"git worktree add {path} failed: {first_line(error) or code}"
+        problem = checkout_problem(path, commit, tag)
+        if problem:
+            return None, "", problem
+        log(f"release: checked out {tag} at {path}")
+    reclaim_published(pin=path)
     return path, commit, ""
 
 
