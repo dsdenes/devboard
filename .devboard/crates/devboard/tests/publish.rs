@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::State;
 use devboard::jsjson;
@@ -1288,6 +1288,42 @@ impl ReleaseSuiteGate for SuiteTreeGate {
     ) -> BoxFuture<'a, anyhow::Result<ReleaseSuiteReport>> {
         let head = git_output(&options.dir, &["rev-parse", "HEAD"]);
         *self.seen.lock().expect("the gate's tree") = Some((options.dir.clone(), head));
+        let report = ReleaseSuiteReport {
+            code: 0,
+            attempts: 1,
+            findings: Vec::new(),
+            structural: None,
+            error_line: None,
+        };
+        Box::pin(async move { Ok(report) })
+    }
+}
+
+#[derive(Clone)]
+struct SuiteRun {
+    dir: PathBuf,
+    head: String,
+    modified: Option<SystemTime>,
+}
+
+struct SuitePathRecorder {
+    seen: Arc<Mutex<Vec<SuiteRun>>>,
+}
+
+impl ReleaseSuiteGate for SuitePathRecorder {
+    fn run<'a>(
+        &'a self,
+        options: ReleaseSuiteOptions,
+    ) -> BoxFuture<'a, anyhow::Result<ReleaseSuiteReport>> {
+        let head = git_output(&options.dir, &["rev-parse", "HEAD"]);
+        let modified = fs::metadata(options.dir.join("Cargo.toml"))
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        self.seen.lock().expect("the gate's paths").push(SuiteRun {
+            dir: options.dir.clone(),
+            head,
+            modified,
+        });
         let report = ReleaseSuiteReport {
             code: 0,
             attempts: 1,
@@ -2932,6 +2968,56 @@ async fn the_pinned_suite_runs_the_target_tree_while_the_checkout_is_dirty() {
     assert!(fs::read_to_string(live.seed.join(".devboard/Cargo.toml"))
         .expect("the manifest")
         .contains("not-the-commit"));
+}
+
+#[tokio::test]
+async fn two_releases_run_the_suite_at_one_stable_worktree_path() {
+    let live = live("stable-suite-path", release_assets()).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let first_target = git_output(&live.seed, &["rev-parse", "HEAD"]);
+    let mut args = test_args(&live.seed, &live.gitea_server, &live.github_server, None);
+    args.wait_timeout = Duration::from_secs(5);
+    args.target = Some(first_target.clone());
+    args.release_suite = Some(Arc::new(SuitePathRecorder { seen: seen.clone() }));
+    publish(args).await.expect("the first pinned release");
+
+    let second_target = commit_file(
+        &live.seed,
+        "README.md",
+        "a later range\n",
+        "feat: the later range",
+    );
+    git_output(&live.seed, &["push", "-q", "origin", "main"]);
+    let mut args = test_args(&live.seed, &live.gitea_server, &live.github_server, None);
+    args.wait_timeout = Duration::from_secs(5);
+    args.target = Some(second_target.clone());
+    args.expected_version = Some("1.2.0".to_string());
+    args.expected_range = Some(format!("v1.1.0..{second_target}"));
+    args.release_suite = Some(Arc::new(SuitePathRecorder { seen: seen.clone() }));
+    publish(args).await.expect("the second pinned release");
+
+    let seen = seen.lock().expect("the gate's paths").clone();
+    assert_eq!(seen.len(), 2, "both releases ran the suite");
+    let stable = live
+        .seed
+        .join(devboard::publish::RELEASE_WORKTREE_DIRECTORY)
+        .join(devboard::publish::RELEASE_WORKTREE_PREFIX)
+        .join(".devboard");
+    assert_eq!(seen[0].dir, stable, "the suite runs at one stable path");
+    assert_eq!(seen[1].dir, stable, "the next release reuses that path");
+    assert_eq!(seen[0].head, first_target);
+    assert_eq!(
+        seen[1].head, second_target,
+        "the shared path is recreated at the pinned target"
+    );
+    assert!(
+        seen[0].modified.is_some(),
+        "the harness manifest is a tracked file"
+    );
+    assert_eq!(
+        seen[0].modified, seen[1].modified,
+        "an unchanged source keeps the mtime the shared target compiled"
+    );
 }
 
 #[tokio::test]

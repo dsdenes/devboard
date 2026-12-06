@@ -18,7 +18,6 @@ use std::future::Future;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -3322,14 +3321,10 @@ impl ReleaseWorktree {
         environment: &Environment,
         target: &str,
     ) -> Result<Self> {
-        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         let repo_dir = std::path::absolute(repo_dir).unwrap_or_else(|_| repo_dir.to_path_buf());
-        let path = repo_dir.join(RELEASE_WORKTREE_DIRECTORY).join(format!(
-            "{RELEASE_WORKTREE_PREFIX}-{}-{}-{}",
-            short_sha(target),
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::SeqCst)
-        ));
+        let path = repo_dir
+            .join(RELEASE_WORKTREE_DIRECTORY)
+            .join(RELEASE_WORKTREE_PREFIX);
         let worktree = Self {
             path: path.clone(),
             repo_dir: repo_dir.clone(),
@@ -3360,8 +3355,125 @@ impl ReleaseWorktree {
                 failure_detail(&added)
             );
         }
+        let listing = Git::new(runner, &path, environment)
+            .run(&["ls-files", "-s", "-z"])
+            .await;
+        if listing.code == 0 {
+            let entries = parse_index_entries(&listing.stdout);
+            let stamps = release_stamps_path(&repo_dir, environment);
+            apply_release_stamps(&path, &stamps, &entries);
+        }
         Ok(worktree)
     }
+}
+
+#[derive(Serialize, Deserialize)]
+struct ReleaseSourceStamp {
+    path: String,
+    blob: String,
+    secs: u64,
+    nanos: u32,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct ReleaseSourceStamps {
+    #[serde(default)]
+    files: Vec<ReleaseSourceStamp>,
+}
+
+fn release_stamps_path(repo_dir: &Path, environment: &Environment) -> PathBuf {
+    let directory = environment
+        .get("STATE_DIR")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_dir.join(".devboard").join(".tmp"));
+    directory.join(format!(
+        "release-suite-sources-{}.json",
+        crate::journal::repo_key(repo_dir)
+    ))
+}
+
+fn parse_index_entries(listing: &str) -> Vec<(String, String)> {
+    listing
+        .split('\0')
+        .filter(|entry| !entry.is_empty())
+        .filter_map(|entry| {
+            let (head, path) = entry.split_once('\t')?;
+            let mut fields = head.split(' ');
+            let mode = fields.next()?;
+            let blob = fields.next()?;
+            if !mode.starts_with("100") {
+                return None;
+            }
+            Some((blob.to_string(), path.to_string()))
+        })
+        .collect()
+}
+
+fn release_stamp_mtime(metadata: &std::fs::Metadata) -> Option<(u64, u32)> {
+    let modified = metadata.modified().ok()?;
+    let since = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((since.as_secs(), since.subsec_nanos()))
+}
+
+fn write_release_stamps(path: &Path, files: Vec<ReleaseSourceStamp>) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let Ok(bytes) = serde_json::to_vec(&ReleaseSourceStamps { files }) else {
+        return;
+    };
+    let staged = path.with_extension("json.tmp");
+    if std::fs::write(&staged, bytes).is_err() {
+        return;
+    }
+    let _ = std::fs::rename(&staged, path);
+}
+
+fn apply_release_stamps(worktree: &Path, stamps_path: &Path, entries: &[(String, String)]) {
+    let stored: HashMap<String, (String, u64, u32)> = std::fs::read(stamps_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<ReleaseSourceStamps>(&bytes).ok())
+        .unwrap_or_default()
+        .files
+        .into_iter()
+        .map(|stamp| (stamp.path, (stamp.blob, stamp.secs, stamp.nanos)))
+        .collect();
+    let mut files = Vec::with_capacity(entries.len());
+    for (blob, path) in entries {
+        let full = worktree.join(path);
+        let Ok(metadata) = std::fs::symlink_metadata(&full) else {
+            continue;
+        };
+        if !metadata.file_type().is_file() {
+            continue;
+        }
+        let mut modified = release_stamp_mtime(&metadata);
+        if let Some((stored_blob, secs, nanos)) = stored.get(path) {
+            if stored_blob == blob {
+                let stamp = std::time::UNIX_EPOCH + std::time::Duration::new(*secs, *nanos);
+                if std::fs::File::open(&full)
+                    .and_then(|file| file.set_times(std::fs::FileTimes::new().set_modified(stamp)))
+                    .is_ok()
+                {
+                    modified = Some((*secs, *nanos));
+                }
+            }
+        }
+        if let Some((secs, nanos)) = modified {
+            files.push(ReleaseSourceStamp {
+                path: path.clone(),
+                blob: blob.clone(),
+                secs,
+                nanos,
+            });
+        }
+    }
+    write_release_stamps(stamps_path, files);
 }
 
 impl Drop for ReleaseWorktree {
