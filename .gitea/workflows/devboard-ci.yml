@@ -20,7 +20,7 @@ jobs:
     runs-on: host
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
       - name: Install the pinned Rust toolchain
@@ -76,7 +76,7 @@ jobs:
     runs-on: host
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Install client dependencies
         working-directory: .devboard
         run: bun install --frozen-lockfile
@@ -105,6 +105,6 @@ jobs:
     runs-on: host
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Lint the decision corpus
         run: npx @adrkit/cli@0.20.0 lint --dir adrs
