@@ -32,10 +32,29 @@ FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad
 # owned by the host user, and git refuses a repository owned by another user, so
 # the image trusts the mounted repository; without this every git-backed action
 # fails with "dubious ownership".
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git \
-  && git config --system --add safe.directory '*' \
-  && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+  printf '%s\n' \
+    'Types: deb' \
+    'URIs: http://snapshot.debian.org/archive/debian/20261123T000000Z' \
+    'Suites: bookworm bookworm-updates' \
+    'Components: main' \
+    'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+    'Check-Valid-Until: no' \
+    > /etc/apt/sources.list.d/debian.sources; \
+  printf '%s\n' \
+    'Types: deb' \
+    'URIs: http://snapshot.debian.org/archive/debian-security/20261123T000000Z' \
+    'Suites: bookworm-security' \
+    'Components: main' \
+    'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+    'Check-Valid-Until: no' \
+    > /etc/apt/sources.list.d/debian-security.sources; \
+  apt-get update; \
+  apt-get install -y --no-install-recommends \
+    ca-certificates=20250419~deb12u2 \
+    git=1:2.39.5-0+deb12u3; \
+  git config --system --add safe.directory '*'; \
+  rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /src/target/release/devboard /usr/local/bin/devboard
 RUN mkdir -p /data /repo/adrs
