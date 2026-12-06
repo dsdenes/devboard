@@ -884,7 +884,7 @@ fn github_route(
                 .build_ref
                 .clone()
                 .and_then(|reference| mirror_ref_commit(repo_dir, &reference))
-                .or_else(|| mirror_ref_commit(repo_dir, "refs/heads/devboard-build"))
+                .or_else(|| mirror_ref_commit(repo_dir, "refs/heads/devboard-build-source"))
                 .unwrap_or_else(|| git_output(repo_dir, &["rev-parse", "HEAD"]));
             let listed = data.run_head_sha.clone();
             let sha = listed.as_deref().unwrap_or(head.as_str());
@@ -962,7 +962,8 @@ fn github_route(
         }
         return json_response(json!({"ref": reference, "object": {"sha": sha}}));
     }
-    if request.method == "DELETE" && path == "/repos/dsdenes/devboard/git/refs/heads/devboard-build"
+    if request.method == "DELETE"
+        && path == "/repos/dsdenes/devboard/git/refs/heads/devboard-build-source"
     {
         state.lock().expect("github").build_ref_deleted = true;
         return StubResponse {
@@ -2028,7 +2029,7 @@ async fn a_release_publishes_the_manifest_and_the_source_refresh() {
         .expect("a dispatch");
     assert_eq!(
         String::from_utf8_lossy(&dispatch.body),
-        "{\"ref\":\"refs/heads/devboard-build\",\"inputs\":{\"tag\":\"v1.1.0\"}}"
+        "{\"ref\":\"refs/heads/devboard-build-source\",\"inputs\":{\"tag\":\"v1.1.0\"}}"
     );
 
     let expected_manifest = {

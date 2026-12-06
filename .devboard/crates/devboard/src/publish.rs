@@ -43,7 +43,7 @@ pub const BUILD_WORKFLOW: &str = "devboard-build.yml";
 pub const EMPTY_TREE_SHA: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// The temporary GitHub branch one release's build is dispatched from.
 pub fn build_ref() -> String {
-    "refs/heads/devboard-build".to_string()
+    "refs/heads/devboard-build-source".to_string()
 }
 /// The manifest checksum asset the release carries beside the manifest.
 pub const MANIFEST_CHECKSUM_ASSET: &str = "devboard-manifest.json.sha256";
@@ -6566,7 +6566,7 @@ client error (Connect): tcp connect error: Connection refused (os error 111)"
         assert!(push
             .args
             .iter()
-            .any(|arg| arg == "+abc1234:refs/heads/devboard-build"));
+            .any(|arg| arg == "+abc1234:refs/heads/devboard-build-source"));
         assert!(
             !push.args.iter().any(|arg| arg.contains("secret-token")),
             "the token never reaches argv: {:?}",
