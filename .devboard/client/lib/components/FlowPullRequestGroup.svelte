@@ -2,7 +2,7 @@
   import Button from "./ui/button.svelte";
   import { flow } from "../flow.svelte";
   import { layout } from "../layout.svelte";
-  import type { FlowPr } from "../types";
+  import { checkLabel, checkTone } from "../flow-presentation";
 
   interface Props {
     openPullRequest: (number: number) => void;
@@ -13,19 +13,6 @@
   const GROUP_KEY = "group:pull-request";
   const expanded = $derived(!layout.flowMenuCollapsed(flow.sessionId, GROUP_KEY));
   const rows = $derived(flow.pullRequests);
-
-  function tone(pr: FlowPr): "success" | "error" | "warning" {
-    if (pr.checks === "passed") return "success";
-    if (pr.checks === "failed" || pr.mergeable === "conflicting") return "error";
-    return "warning";
-  }
-
-  function label(pr: FlowPr): string {
-    if (pr.checks === "passed") return "passed";
-    if (pr.checks === "failed") return "failed";
-    if (pr.checks === "none") return "no checks";
-    return "pending";
-  }
 </script>
 
 <Button
@@ -52,8 +39,8 @@
       onclick={() => openPullRequest(pr.number)}
     >
       <span class="sidebar-item__label">#{pr.number} {pr.state}</span>
-      <span class="badge" data-tone={tone(pr)} data-testid="flow-pr-row-ci">
-        {label(pr)}
+      <span class="badge" data-tone={checkTone(pr)} data-testid="flow-pr-row-ci">
+        {checkLabel(pr)}
       </span>
     </Button>
   {:else}

@@ -1,8 +1,7 @@
 <script lang="ts">
   import { flow } from "../flow.svelte";
-  import { isHttpUrl } from "../flow-presentation";
+  import { isHttpUrl, checkLabel, checkNames, checkTone } from "../flow-presentation";
   import CommandButton from "./CommandButton.svelte";
-  import type { FlowPr } from "../types";
 
   const rows = $derived(flow.pullRequests);
 
@@ -38,31 +37,6 @@
         pr.mergeable !== "mergeable" || (pr.checks !== "passed" && pr.checks !== "failed"),
     ) ?? null,
   );
-
-  function badgeTone(pr: FlowPr): "success" | "error" | "warning" {
-    if (pr.checks === "passed") return "success";
-    if (pr.checks === "failed" || pr.mergeable === "conflicting") return "error";
-    return "warning";
-  }
-
-  function badgeLabel(pr: FlowPr): string {
-    if (pr.checks === "passed") return "checks passed";
-    if (pr.checks === "failed") return "checks failed";
-    if (pr.mergeable === "conflicting") return "conflicting";
-    if (pr.checks === "none") return "no checks";
-    return "checks pending";
-  }
-
-  function names(pr: FlowPr): string {
-    const failing = pr.failingChecks ?? [];
-    const pending = pr.pendingChecks ?? [];
-    const parts = [...failing, ...pending];
-    if (parts.length === 0) {
-      if (pr.checks === "none") return "No checks reported.";
-      return "No failing or pending checks.";
-    }
-    return parts.join(", ");
-  }
 </script>
 
 <div class="flow-readiness" data-testid="flow-readiness" data-verdict={overall}>
@@ -103,14 +77,14 @@
           <div class="flow-readiness-row__header">
             <span class="mono">#{pr.number}</span>
             <span class="sidebar-item__label">{pr.title ?? ""}</span>
-            <span class="badge" data-tone={badgeTone(pr)} data-testid="flow-pr-ci">
-              {badgeLabel(pr)}
+            <span class="badge" data-tone={checkTone(pr)} data-testid="flow-pr-ci">
+              {checkLabel(pr)}
             </span>
           </div>
           <div class="flow-readiness-row__meta">
             <span class="muted">State</span><span data-testid="flow-pr-state">{pr.state}</span>
             <span class="muted">Mergeability</span><span>{pr.mergeable ?? "unknown"}</span>
-            <span class="muted">Checks</span><span data-testid="flow-pr-checks">{names(pr)}</span>
+            <span class="muted">Checks</span><span data-testid="flow-pr-checks">{checkNames(pr)}</span>
             {#if isHttpUrl(pr.url)}
               <a href={pr.url} target="_blank" rel="noopener noreferrer">#{pr.number}</a>
             {/if}
