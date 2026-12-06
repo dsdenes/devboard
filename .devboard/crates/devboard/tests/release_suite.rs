@@ -94,8 +94,11 @@ impl Fixture {
         )
         .expect("a manifest");
         fs::write(scratch.root.join("src/lib.rs"), source).expect("a suite source");
-        fs::write(scratch.root.join(".gitignore"), "/target/\n/Cargo.lock\n")
-            .expect("a fixture ignore file");
+        fs::write(
+            scratch.root.join(".gitignore"),
+            "/target/\n/.devboard/target/\n/Cargo.lock\n",
+        )
+        .expect("a fixture ignore file");
         git(&scratch.root, &["init", "-q"]);
         git(&scratch.root, &["add", "-A"]);
         git(
