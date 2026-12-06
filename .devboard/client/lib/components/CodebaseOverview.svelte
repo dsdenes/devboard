@@ -528,16 +528,15 @@
             >
               <div class="codebase-setup-step__head">
                 <h3 class="codebase-setup-step__title">{step.label}</h3>
-                <span class="badge" data-tone={step.satisfied ? "accent" : "warning"}>
-                  {step.satisfied ? "Ready" : "Needs setup"}
+                <span
+                  class="badge"
+                  data-tone={step.satisfied || step.running ? "accent" : "warning"}
+                  data-testid={step.running ? "codebase-setup-running" : undefined}
+                >
+                  {step.running ? "Running" : step.satisfied ? "Ready" : "Needs setup"}
                 </span>
               </div>
-              {#if step.satisfied}
-                <p class="muted">This one-time setup is complete.</p>
-              {:else if step.running}
-                <span class="badge" data-tone="accent" data-testid="codebase-setup-running">
-                  Running
-                </span>
+              {#if step.running}
                 {#if codebase.setupActivity.length > 0}
                   <ul class="codebase-setup-step__activity" data-testid="codebase-setup-activity">
                     {#each codebase.setupActivity as line, index (index)}
@@ -553,12 +552,7 @@
                 >
                   Stop setup
                 </Button>
-              {:else}
-                <ul class="codebase-setup-step__reasons" data-testid="codebase-setup-reasons">
-                  {#each step.reasons as reason, index (index)}
-                    <li>{reason}</li>
-                  {/each}
-                </ul>
+              {:else if !step.satisfied}
                 <Button
                   size="sm"
                   data-testid="codebase-setup-start"

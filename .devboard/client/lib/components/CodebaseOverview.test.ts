@@ -850,11 +850,12 @@ test("an unsatisfied setup step renders one start control and sends its step", a
     expect(steps.map((step) => step.getAttribute("data-step"))).toEqual(["design", "ast-grep"]);
     const design = steps[0]!;
     expect(design.getAttribute("data-satisfied")).toBe("true");
+    expect(design.textContent).toContain("Ready");
     expect(design.querySelector('[data-testid="codebase-setup-start"]')).toBeNull();
     const astGrep = steps[1]!;
-    expect(astGrep.querySelector('[data-testid="codebase-setup-reasons"]')?.textContent).toContain(
-      "sgconfig.yml declares no ruleDirs.",
-    );
+    expect(astGrep.textContent).toContain("Needs setup");
+    expect(astGrep.textContent).not.toContain("sgconfig.yml declares no ruleDirs.");
+    expect(astGrep.querySelector('[data-testid="codebase-setup-reasons"]')).toBeNull();
     const starts = astGrep.querySelectorAll('[data-testid="codebase-setup-start"]');
     expect(starts).toHaveLength(1);
     await fireEvent.click(starts[0]!);
