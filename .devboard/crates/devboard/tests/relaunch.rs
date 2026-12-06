@@ -9,6 +9,7 @@ use devboard::relaunch::{
     probe_ready, relaunch_confirmed, spawn_replacement, start_readiness_listener, RelaunchSettings,
     REPLACEMENT_HANDOFF_VARIABLE,
 };
+use devboard::workers::watchdog::parse_iso_ms;
 
 struct Scratch {
     root: PathBuf,
@@ -94,6 +95,25 @@ fn wait_for_pid(state: &Path) -> u32 {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn ready_instant(ready_file: &Path) -> i64 {
+    let text = std::fs::read_to_string(ready_file).expect("the readiness marker");
+    let value: serde_json::Value = serde_json::from_str(text.trim()).expect("a readiness marker");
+    value["readyAt"]
+        .as_str()
+        .and_then(parse_iso_ms)
+        .expect("the marker's readiness instant")
+}
+
+fn startup_pass_instant(state: &Path) -> i64 {
+    std::fs::read_to_string(state.join("supervision/reaped.jsonl"))
+        .expect("the startup pass journal")
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| line["pass"] == "startup")
+        .and_then(|line| line["ts"].as_str().and_then(parse_iso_ms))
+        .expect("the startup pass instant")
 }
 
 /// Waits for the replacement's startup reaping pass, and proves it ran once.
@@ -201,24 +221,37 @@ async fn a_confirmed_replacement_is_ready_before_its_startup_reaping_pass() {
     let held = TcpListener::bind(("127.0.0.1", 0)).expect("a held dashboard port");
     let port = held.local_addr().expect("an address").port();
     let ready_file = state.join("replacement").join("ready.json");
-    let result = relaunch_confirmed(
-        &settings(&scratch.root, port),
-        &ready_file,
-        START_BUDGET.as_millis() as u64,
-        Some("9.9.9"),
-    )
-    .await;
-    assert!(result.is_ok(), "{}", result.unwrap_err());
-    assert_eq!(
-        startup_passes(&state),
-        0,
-        "the marker is written before the startup reaping pass"
-    );
-
-    drop(held);
-    let pid = wait_for_pid(&state);
+    let extra = [
+        (
+            "DEVBOARD_REPLACEMENT_READY_FILE",
+            ready_file.to_string_lossy().into_owned(),
+        ),
+        (
+            REPLACEMENT_HANDOFF_VARIABLE,
+            START_BUDGET.as_millis().to_string(),
+        ),
+    ];
+    let mut child =
+        spawn_replacement(&settings(&scratch.root, port), &extra).expect("a replacement");
+    let pid = child.id();
+    wait_for_ready_port(&ready_file);
     wait_for_startup_pass(&state);
+    assert!(
+        child
+            .try_wait()
+            .expect("the replacement's status")
+            .is_none(),
+        "the replacement still waits for the port its caller holds"
+    );
+    let ready_at = ready_instant(&ready_file);
+    let pass_at = startup_pass_instant(&state);
+    drop(held);
+    assert_eq!(wait_for_pid(&state), pid, "the replacement serves");
     stop(pid);
+    assert!(
+        pass_at >= ready_at,
+        "the marker is written before the startup reaping pass: ready {ready_at}, pass {pass_at}"
+    );
 }
 
 fn ready_port(ready_file: &Path) -> Option<u16> {
