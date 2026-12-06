@@ -33,7 +33,7 @@ use devboard::workers::release_train::{
     ReleaseTrainRelease, ReleaseTrainRequest, ReleaseTrainRun, ReleaseTrainRunState,
     ReleaseTrainTag, ReleaseTrainWorker, ReleaseTrainWorkerOptions, ReleaseTrainWorkerRecord,
     ReleaseVerification, ReleaseVerificationOptions, ReleaseVerificationPhase, RunFuture,
-    RunReleaseFn, SilenceWatch, VerifyFn,
+    RunReleaseFn, SilenceWatch, VerifyFn, RUN_HISTORY_LIMIT,
 };
 
 const START_ISO: &str = "2026-11-02T10:00:00.000Z";
@@ -1225,6 +1225,41 @@ async fn a_run_directory_that_cannot_be_created_fails_the_tick_without_wedging()
     assert_eq!(runs.load(Ordering::SeqCst), 1);
     assert!(worker.current_state().failure.is_none());
     worker.stop().await;
+}
+
+#[tokio::test]
+async fn the_runs_directory_keeps_only_the_runs_the_state_retains() {
+    let workspace = workspace("bounded-runs");
+    let clock = FakeClock::new(start_ms());
+    let target = "a".repeat(40);
+    let runs = Arc::new(AtomicUsize::new(0));
+    let worker = worker(
+        &workspace,
+        "test-version",
+        &clock,
+        gate_ok(unreleased(&target, "1.0.1")),
+        run_ok(runs.clone(), "1.0.1"),
+    );
+    assert!(worker.begin());
+    for _ in 0..30 {
+        worker.tick_now(true).await;
+        clock.advance(60_000);
+    }
+    worker.stop().await;
+    assert_eq!(runs.load(Ordering::SeqCst), 30);
+    let directory = release_train_directory(&workspace.state_dir);
+    let state = worker.current_state();
+    assert_eq!(state.runs.len(), RUN_HISTORY_LIMIT);
+    let mut kept: Vec<String> = state.runs.iter().map(|run| run.id.clone()).collect();
+    let mut on_disk: Vec<String> = std::fs::read_dir(runs_directory(&directory))
+        .expect("the runs directory")
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    kept.sort();
+    on_disk.sort();
+    assert_eq!(on_disk, kept);
 }
 
 #[tokio::test]

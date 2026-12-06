@@ -175,6 +175,57 @@ pub fn result_path(directory: &Path, id: &str) -> PathBuf {
     run_directory(directory, id).join("result.json")
 }
 
+pub fn prune_run_directories(directory: &Path) -> usize {
+    let Some(state) = read_state(directory) else {
+        return 0;
+    };
+    let mut keep: HashSet<String> = HashSet::new();
+    let mut oldest: Option<i64> = None;
+    for run in &state.runs {
+        keep.insert(run.id.clone());
+        if let Some(at) = parse_iso_millis(&run.started_at) {
+            oldest = Some(oldest.map_or(at, |current| current.min(at)));
+        }
+    }
+    let Some(oldest) = oldest else {
+        return 0;
+    };
+    let Ok(entries) = std::fs::read_dir(runs_directory(directory)) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if keep.contains(name) {
+            continue;
+        }
+        let age = run_id_millis(name).or_else(|| modified_millis(&path));
+        let Some(age) = age else {
+            continue;
+        };
+        if age < oldest && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn run_id_millis(id: &str) -> Option<i64> {
+    id.split('-').next()?.parse().ok()
+}
+
+fn modified_millis(path: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    let elapsed = modified.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(elapsed.as_millis()).ok()
+}
+
 /* ------------------------------------------------------------------------ */
 /* Time                                                                      */
 /* ------------------------------------------------------------------------ */
@@ -3946,6 +3997,12 @@ impl ReleaseTrainWorker {
         }
         self.publish_worker(&mut inner);
         self.persist_shared(&mut inner);
+        let reclaimed = prune_run_directories(&self.directory);
+        if reclaimed > 0 {
+            (self.log)(&format!(
+                "release train: reclaimed {reclaimed} run directories beyond the history"
+            ));
+        }
     }
 
     fn set_notice(&self, inner: &mut Inner, notice: Option<String>) {
