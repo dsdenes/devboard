@@ -1313,7 +1313,8 @@ async fn release_suite_command(args: &[String]) -> anyhow::Result<()> {
         anyhow::bail!("the suite directory {} does not exist", dir.display());
     }
     let mut options = devboard::release_suite::ReleaseSuiteOptions::new(dir);
-    options.forge_dir = repo_dir;
+    options.forge_dir = repo_dir.clone();
+    options.repository = repo_dir;
     options.log = Some(std::sync::Arc::new(|line: &str| println!("{line}")));
     let report = devboard::release_suite::run_suite(options).await?;
     if report.code != 0 {

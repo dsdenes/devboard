@@ -2352,6 +2352,7 @@ async fn run_release_suite_gate(
     progress: &PublishProgress,
     runner: Arc<dyn CommandRunner>,
     suite_dir: PathBuf,
+    repository: PathBuf,
     target: &str,
 ) -> Result<()> {
     let gate: Arc<dyn release_suite::ReleaseSuiteGate> = args
@@ -2408,6 +2409,7 @@ async fn run_release_suite_gate(
         let outcome = gate
             .run(release_suite::ReleaseSuiteOptions {
                 dir: suite_dir,
+                repository: Some(repository),
                 forge_dir: Some(args.repo_dir.clone()),
                 environment: suite_environment,
                 runner: Some(runner.clone()),
@@ -2681,6 +2683,7 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
         &progress,
         runner.clone(),
         release.harness_root.clone(),
+        args.repo_dir.clone(),
         &target,
     )
     .await?;

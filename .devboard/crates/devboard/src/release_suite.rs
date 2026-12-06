@@ -808,6 +808,7 @@ pub async fn run_classification_suite(
 /// One attempt through `cargo test` in a suite directory.
 pub struct CommandAttempts<'a> {
     pub dir: &'a Path,
+    pub repository: &'a Path,
     pub environment: &'a Environment,
     pub runner: &'a dyn CommandRunner,
     pub timeout: Duration,
@@ -858,6 +859,65 @@ fn attempt_state_directory(dir: &Path, environment: &HashMap<String, String>) ->
     } else {
         root.join(".devboard").join(".tmp")
     }
+}
+
+fn repository_directory(path: &Path) -> PathBuf {
+    let absolute = absolute_dir(path);
+    let root = if absolute.file_name().is_some_and(|name| name == ".devboard") {
+        absolute
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| absolute.clone())
+    } else {
+        absolute
+    };
+    for ancestor in root.ancestors() {
+        if ancestor
+            .file_name()
+            .is_some_and(|name| name == ".worktree" || name == ".worktrees")
+        {
+            let Ok(remainder) = root.strip_prefix(ancestor) else {
+                continue;
+            };
+            let mut components = remainder.components();
+            let Some(_) = components.next() else {
+                continue;
+            };
+            let nested = match components.next() {
+                None => true,
+                Some(component) => {
+                    component.as_os_str() == ".devboard" && components.next().is_none()
+                }
+            };
+            if nested {
+                if let Some(parent) = ancestor.parent() {
+                    return parent.to_path_buf();
+                }
+            }
+        }
+    }
+    root
+}
+
+fn release_target_directory(
+    dir: &Path,
+    repository: &Path,
+    environment: &HashMap<String, String>,
+) -> PathBuf {
+    let state_dir = attempt_state_directory(dir, environment);
+    crate::resources::build_root(&state_dir, environment)
+        .map(|root| {
+            root.join(format!(
+                "release-suite-{}",
+                crate::journal::repo_key(repository)
+            ))
+        })
+        .unwrap_or_else(|| {
+            absolute_dir(repository)
+                .join(".devboard")
+                .join("target")
+                .join("release-suite")
+        })
 }
 
 impl SuiteAttempts for CommandAttempts<'_> {
@@ -912,18 +972,7 @@ impl SuiteAttempts for CommandAttempts<'_> {
         for key in ["TMPDIR", "TMP", "TEMP"] {
             environment.insert(key.to_string(), temp_value.clone());
         }
-        // The suite builds its own worktree, so it takes that checkout's
-        // directory rather than whatever the caller's environment carried: two
-        // checkouts never share a cargo lock or each other's fingerprints. A
-        // shared directory can hand this tree a test binary another checkout
-        // built, and with it a test this commit does not carry. The build root
-        // is read from the state directory the harness exported, the same one
-        // the build lane uses, so a suite that owns no governor resolves the
-        // operator's setting exactly as the dashboard that started it did.
-        let state_dir = attempt_state_directory(self.dir, self.environment);
-        let target = crate::resources::build_root(&state_dir, self.environment)
-            .map(|root| root.join(crate::resources::checkout_build_name(self.dir)))
-            .unwrap_or_else(|| absolute_dir(self.dir).join("target"));
+        let target = release_target_directory(self.dir, self.repository, self.environment);
         environment.insert(
             crate::resources::BUILD_DIR_ENV.to_string(),
             target.to_string_lossy().into_owned(),
@@ -1280,6 +1329,7 @@ pub async fn file_findings(
 pub struct ReleaseSuiteOptions {
     /// The workspace whose suite runs.
     pub dir: PathBuf,
+    pub repository: Option<PathBuf>,
     /// The checkout whose origin remote names the forge; `dir` when absent.
     pub forge_dir: Option<PathBuf>,
     pub environment: Environment,
@@ -1303,6 +1353,7 @@ impl ReleaseSuiteOptions {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
             dir: dir.into(),
+            repository: None,
             forge_dir: None,
             environment: forge::process_environment(),
             runner: None,
@@ -1390,6 +1441,12 @@ pub async fn run_suite(options: ReleaseSuiteOptions) -> Result<ReleaseSuiteRepor
         .forge_dir
         .clone()
         .unwrap_or_else(|| options.dir.clone());
+    let repository = repository_directory(
+        options
+            .repository
+            .as_deref()
+            .unwrap_or(options.dir.as_path()),
+    );
 
     (log)(&format!(
         "release suite: one whole-suite attempt, then an isolated retry per failing test \
@@ -1397,6 +1454,7 @@ pub async fn run_suite(options: ReleaseSuiteOptions) -> Result<ReleaseSuiteRepor
     ));
     let mut attempts = CommandAttempts {
         dir: &options.dir,
+        repository: &repository,
         environment: &options.environment,
         runner: runner.as_ref(),
         timeout: options.attempt_timeout,
@@ -1825,8 +1883,17 @@ Caused by:
 
     /// Records one passing whole-suite attempt over `dir` with `environment`.
     async fn record_suite_attempt(dir: PathBuf, environment: &[(&str, &str)]) -> Vec<String> {
+        record_suite_attempt_for(dir, None, environment).await
+    }
+
+    async fn record_suite_attempt_for(
+        dir: PathBuf,
+        repository: Option<PathBuf>,
+        environment: &[(&str, &str)],
+    ) -> Vec<String> {
         let invocations: Arc<Mutex<Vec<CommandInvocation>>> = Arc::new(Mutex::new(Vec::new()));
         let mut options = ReleaseSuiteOptions::new(dir);
+        options.repository = repository;
         options.environment.remove("STATE_DIR");
         options.environment.remove("DEVBOARD_BUILD_DIR");
         options.environment.remove(crate::resources::BUILD_DIR_ENV);
@@ -1867,7 +1934,10 @@ Caused by:
         )
         .expect("the settings file");
         let expected = builds
-            .join(crate::resources::checkout_build_name(&harness))
+            .join(format!(
+                "release-suite-{}",
+                crate::journal::repo_key(&harness)
+            ))
             .to_string_lossy()
             .into_owned();
 
@@ -1902,7 +1972,10 @@ Caused by:
         )
         .expect("the settings file");
         let expected = builds
-            .join(crate::resources::checkout_build_name(&harness))
+            .join(format!(
+                "release-suite-{}",
+                crate::journal::repo_key(&checkout)
+            ))
             .to_string_lossy()
             .into_owned();
 
@@ -1921,7 +1994,9 @@ Caused by:
         let harness = scratch_workspace("suite-own-target");
         let expected = std::path::absolute(&harness)
             .expect("an absolute workspace")
+            .join(".devboard")
             .join("target")
+            .join("release-suite")
             .to_string_lossy()
             .into_owned();
 
@@ -1933,6 +2008,74 @@ Caused by:
         assert_eq!(targets, vec![expected; targets.len()]);
 
         let _ = std::fs::remove_dir_all(&harness);
+    }
+
+    #[tokio::test]
+    async fn release_suite_resolves_one_target_for_every_release_worktree() {
+        let repository = scratch_workspace("suite-shared-cache");
+        let state = scratch_workspace("suite-shared-cache-state");
+        let builds = state.join("builds");
+        std::fs::create_dir_all(&builds).expect("the build root");
+        std::fs::create_dir_all(state.join("resources")).expect("the resources directory");
+        std::fs::write(
+            state.join("resources").join("settings.json"),
+            serde_json::json!({"buildDir": builds.to_string_lossy()}).to_string(),
+        )
+        .expect("the settings file");
+        let first = repository.join(".worktree/release-one/.devboard");
+        let second = repository.join(".worktree/release-two/.devboard");
+        std::fs::create_dir_all(&first).expect("the first release worktree");
+        std::fs::create_dir_all(&second).expect("the second release worktree");
+        let expected = builds
+            .join(format!(
+                "release-suite-{}",
+                crate::journal::repo_key(&repository)
+            ))
+            .to_string_lossy()
+            .into_owned();
+
+        let state_text = state.to_string_lossy().into_owned();
+        let environment = [
+            ("STATE_DIR", state_text.as_str()),
+            (crate::resources::BUILD_DIR_ENV, "/the/integration/checkout"),
+        ];
+        let first_targets =
+            record_suite_attempt_for(first.clone(), Some(repository.clone()), &environment).await;
+        let second_targets =
+            record_suite_attempt_for(second, Some(repository.clone()), &environment).await;
+        let implicit_targets = record_suite_attempt(first, &environment).await;
+        assert_eq!(first_targets, vec![expected.clone(); first_targets.len()]);
+        assert_eq!(second_targets, vec![expected.clone(); second_targets.len()]);
+        assert_eq!(implicit_targets, vec![expected; implicit_targets.len()]);
+
+        let _ = std::fs::remove_dir_all(&repository);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[tokio::test]
+    async fn release_suite_persists_one_target_for_release_worktrees_without_a_build_root() {
+        let repository = scratch_workspace("suite-shared-fallback");
+        let first = repository.join(".worktree/release-one/.devboard");
+        let second = repository.join(".worktree/release-two/.devboard");
+        std::fs::create_dir_all(&first).expect("the first release worktree");
+        std::fs::create_dir_all(&second).expect("the second release worktree");
+        let expected = std::path::absolute(&repository)
+            .expect("an absolute repository")
+            .join(".devboard")
+            .join("target")
+            .join("release-suite")
+            .to_string_lossy()
+            .into_owned();
+        let environment = [(crate::resources::BUILD_DIR_ENV, "/the/integration/checkout")];
+
+        let first_targets =
+            record_suite_attempt_for(first, Some(repository.clone()), &environment).await;
+        let second_targets =
+            record_suite_attempt_for(second, Some(repository.clone()), &environment).await;
+        assert_eq!(first_targets, vec![expected.clone(); first_targets.len()]);
+        assert_eq!(second_targets, vec![expected; second_targets.len()]);
+
+        let _ = std::fs::remove_dir_all(&repository);
     }
 
     #[tokio::test]
