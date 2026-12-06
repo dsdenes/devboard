@@ -907,7 +907,12 @@ fn release_target_directory(
     let state_dir = attempt_state_directory(dir, environment);
     crate::resources::build_root(&state_dir, environment)
         .map(|root| root.join(crate::resources::release_suite_build_name(repository)))
-        .unwrap_or_else(|| absolute_dir(dir).join("target").join("release-suite"))
+        .unwrap_or_else(|| {
+            repository
+                .join(".devboard")
+                .join("target")
+                .join("release-suite")
+        })
 }
 
 impl SuiteAttempts for CommandAttempts<'_> {
@@ -1980,10 +1985,11 @@ Caused by:
     }
 
     #[tokio::test]
-    async fn release_suite_keeps_its_own_target_without_a_configured_build_root() {
+    async fn release_suite_keeps_its_target_beside_the_checkout_without_a_build_root() {
         let harness = scratch_workspace("suite-own-target");
         let expected = std::path::absolute(&harness)
             .expect("an absolute workspace")
+            .join(".devboard")
             .join("target")
             .join("release-suite")
             .to_string_lossy()
@@ -2042,32 +2048,42 @@ Caused by:
     }
 
     #[tokio::test]
-    async fn release_suite_keeps_each_suite_checkout_target_without_a_build_root() {
-        let repository = scratch_workspace("suite-own-fallback");
+    async fn release_suite_reuses_one_target_across_releases_without_a_build_root() {
+        let repository = scratch_workspace("suite-persistent-cache");
         let first = repository.join(".worktree/release-one/.devboard");
         let second = repository.join(".worktree/release-two/.devboard");
         std::fs::create_dir_all(&first).expect("the first release worktree");
         std::fs::create_dir_all(&second).expect("the second release worktree");
-        let first_expected = std::path::absolute(&first)
-            .expect("an absolute checkout")
+        let expected = std::path::absolute(&repository)
+            .expect("an absolute repository")
+            .join(".devboard")
             .join("target")
-            .join("release-suite")
-            .to_string_lossy()
-            .into_owned();
-        let second_expected = std::path::absolute(&second)
-            .expect("an absolute checkout")
-            .join("target")
-            .join("release-suite")
-            .to_string_lossy()
-            .into_owned();
+            .join("release-suite");
+        let expected_text = expected.to_string_lossy().into_owned();
+        assert!(!expected.starts_with(&first));
+        assert!(!expected.starts_with(&second));
         let environment = [(crate::resources::BUILD_DIR_ENV, "/the/integration/checkout")];
 
         let first_targets =
-            record_suite_attempt_for(first, Some(repository.clone()), &environment).await;
+            record_suite_attempt_for(first.clone(), Some(repository.clone()), &environment).await;
+        assert_eq!(
+            first_targets,
+            vec![expected_text.clone(); first_targets.len()]
+        );
+
+        let artifact = expected.join("debug").join("deps").join("fixture-abc");
+        std::fs::create_dir_all(artifact.parent().expect("the artifact directory"))
+            .expect("the release target");
+        std::fs::write(&artifact, b"built").expect("a compiled artifact");
+        assert!(artifact.exists(), "the second release starts non-empty");
+
         let second_targets =
             record_suite_attempt_for(second, Some(repository.clone()), &environment).await;
-        assert_eq!(first_targets, vec![first_expected; first_targets.len()]);
-        assert_eq!(second_targets, vec![second_expected; second_targets.len()]);
+        assert_eq!(second_targets, vec![expected_text; second_targets.len()]);
+        assert!(
+            artifact.exists(),
+            "the second release keeps the first one's tree"
+        );
 
         let _ = std::fs::remove_dir_all(&repository);
     }
