@@ -906,12 +906,7 @@ fn release_target_directory(
 ) -> PathBuf {
     let state_dir = attempt_state_directory(dir, environment);
     crate::resources::build_root(&state_dir, environment)
-        .map(|root| {
-            root.join(format!(
-                "release-suite-{}",
-                crate::journal::repo_key(repository)
-            ))
-        })
+        .map(|root| root.join(crate::resources::release_suite_build_name(repository)))
         .unwrap_or_else(|| absolute_dir(dir).join("target").join("release-suite"))
 }
 

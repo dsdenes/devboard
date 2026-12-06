@@ -1850,9 +1850,11 @@ fn a_retired_checkout_build_directory_leaves_and_a_live_one_stays() {
     let build_root = directory.join("builds");
     let live = build_root.join("repo");
     let retired = build_root.join("abandoned");
+    let suite = build_root.join(devboard::resources::release_suite_build_name(&repo));
     write_bytes(&live.join("debug/devboard"), 40);
     write_bytes(&retired.join("debug/devboard"), 120);
     write_bytes(&retired.join("debug/deps/libfoo-aaaaaaaaaaaaaaaa.rlib"), 80);
+    write_bytes(&suite.join("debug/deps/libbar-bbbbbbbbbbbbbbbb.rlib"), 60);
 
     // A dry run reports what the real pass would remove and removes nothing.
     let dry = run_build_cleanup_with_build_root(
@@ -1873,7 +1875,14 @@ fn a_retired_checkout_build_directory_leaves_and_a_live_one_stays() {
         dry.candidates
     );
     assert!(
-        dry.bytes_before >= 240,
+        dry.candidates
+            .iter()
+            .all(|candidate| candidate.path != suite),
+        "the release suite's cache stays: {:?}",
+        dry.candidates
+    );
+    assert!(
+        dry.bytes_before >= 300,
         "every byte is counted: {}",
         dry.bytes_before
     );
@@ -1890,6 +1899,10 @@ fn a_retired_checkout_build_directory_leaves_and_a_live_one_stays() {
     );
     assert!(!retired.exists(), "the retired checkout's build leaves");
     assert!(live.exists(), "the served checkout's build stays");
+    assert!(
+        suite.exists(),
+        "the release suite's cache survives the pass"
+    );
     assert!(report
         .removed
         .iter()

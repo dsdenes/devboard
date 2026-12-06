@@ -522,6 +522,7 @@ pub fn run_build_cleanup_with_build_root(
     // disk. A build directory named by any of them is not retired.
     let mut live_checkouts: HashSet<String> = HashSet::new();
     live_checkouts.insert(crate::resources::checkout_build_name(root));
+    live_checkouts.insert(crate::resources::release_suite_build_name(root));
     for (worktree, _) in &worktrees {
         live_checkouts.insert(crate::resources::checkout_build_name(worktree));
     }

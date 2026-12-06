@@ -2088,6 +2088,10 @@ pub fn checkout_build_name(cwd: &Path) -> String {
     }
 }
 
+pub fn release_suite_build_name(repo_dir: &Path) -> String {
+    format!("release-suite-{}", crate::journal::repo_key(repo_dir))
+}
+
 /// The configured build root read from `state_dir`, or `None` when every
 /// build stays in its checkout's own `target/`.
 ///
