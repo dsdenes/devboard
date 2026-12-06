@@ -13,6 +13,22 @@ fn workflow() -> serde_yaml::Value {
     serde_yaml::from_str(&text).expect("the CI workflow is YAML")
 }
 
+fn job_steps<'a>(workflow: &'a serde_yaml::Value, job: &str) -> &'a Vec<serde_yaml::Value> {
+    workflow
+        .get("jobs")
+        .and_then(|jobs| jobs.get(job))
+        .and_then(|job| job.get("steps"))
+        .and_then(serde_yaml::Value::as_sequence)
+        .unwrap_or_else(|| panic!("the {job} job has steps"))
+}
+
+fn step_names<'a>(workflow: &'a serde_yaml::Value, job: &str) -> Vec<&'a str> {
+    job_steps(workflow, job)
+        .iter()
+        .filter_map(|step| step.get("name").and_then(serde_yaml::Value::as_str))
+        .collect()
+}
+
 #[test]
 fn a_duplicate_run_for_one_commit_cancels_the_older_one() {
     let workflow = workflow();
@@ -39,22 +55,53 @@ fn a_duplicate_run_for_one_commit_cancels_the_older_one() {
 }
 
 #[test]
-fn the_check_job_still_runs_the_workspace_gates() {
+fn the_workspace_gates_run_as_one_job() {
     let workflow = workflow();
-    let job = workflow
-        .get("jobs")
-        .and_then(|jobs| jobs.get("check"))
-        .expect("the check job exists");
-    let steps = job
-        .get("steps")
-        .and_then(serde_yaml::Value::as_sequence)
-        .expect("the check job has steps");
-    let names: Vec<&str> = steps
-        .iter()
-        .filter_map(|step| step.get("name").and_then(serde_yaml::Value::as_str))
-        .collect();
+    let names = step_names(&workflow, "rust");
     for gate in ["Format", "Lint", "Test"] {
         assert!(names.contains(&gate), "the {gate} step survives: {names:?}");
+    }
+}
+
+#[test]
+fn the_independent_stages_run_as_separate_jobs() {
+    let workflow = workflow();
+    let rust = step_names(&workflow, "rust");
+    let client = step_names(&workflow, "client");
+    let corpus = step_names(&workflow, "decision-corpus");
+    for step in [
+        "Install client dependencies",
+        "Build the embedded client",
+        "Check the embedded client is current",
+    ] {
+        assert!(
+            client.contains(&step),
+            "the client job runs {step}: {client:?}"
+        );
+        assert!(
+            !rust.contains(&step),
+            "the workspace job leaves {step} to the client job: {rust:?}"
+        );
+    }
+    let build = client
+        .iter()
+        .position(|name| *name == "Build the embedded client");
+    let current = client
+        .iter()
+        .position(|name| *name == "Check the embedded client is current");
+    assert!(
+        matches!((build, current), (Some(build), Some(current)) if build < current),
+        "the client job builds before it checks the embed: {client:?}"
+    );
+    assert!(
+        corpus.contains(&"Lint the decision corpus"),
+        "the decision corpus stage has its own job: {corpus:?}"
+    );
+    for stages in [&rust, &client] {
+        assert!(
+            !stages.contains(&"Lint the decision corpus"),
+            "the corpus lint does not wait behind another stage: {stages:?}"
+        );
     }
 }
 
@@ -64,12 +111,7 @@ fn the_check_job_still_runs_the_workspace_gates() {
 #[test]
 fn the_test_step_bounds_the_suite_to_a_share_of_the_host() {
     let workflow = workflow();
-    let steps = workflow
-        .get("jobs")
-        .and_then(|jobs| jobs.get("check"))
-        .and_then(|job| job.get("steps"))
-        .and_then(serde_yaml::Value::as_sequence)
-        .expect("the check job has steps");
+    let steps = job_steps(&workflow, "rust");
     let test = steps
         .iter()
         .find(|step| step.get("name").and_then(serde_yaml::Value::as_str) == Some("Test"))
@@ -115,12 +157,7 @@ fn the_toolchain_pin_names_an_exact_compiler_version() {
 #[test]
 fn the_gate_installs_the_toolchain_the_commit_pins_before_it_gates() {
     let workflow = workflow();
-    let steps = workflow
-        .get("jobs")
-        .and_then(|jobs| jobs.get("check"))
-        .and_then(|job| job.get("steps"))
-        .and_then(serde_yaml::Value::as_sequence)
-        .expect("the check job has steps");
+    let steps = job_steps(&workflow, "rust");
     let names: Vec<&str> = steps
         .iter()
         .filter_map(|step| step.get("name").and_then(serde_yaml::Value::as_str))

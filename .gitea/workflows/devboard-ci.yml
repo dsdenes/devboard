@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  rust:
     runs-on: host
     steps:
       - name: Check out the repository
@@ -59,6 +59,12 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           bun run test
+
+  client:
+    runs-on: host
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
       - name: Install client dependencies
         working-directory: .devboard
         run: bun install --frozen-lockfile
@@ -82,5 +88,11 @@ jobs:
             echo "commit the refreshed crates/devboard/assets" >&2
             exit 1
           fi
+
+  decision-corpus:
+    runs-on: host
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
       - name: Lint the decision corpus
         run: npx @adrkit/cli@0.20.0 lint --dir adrs
