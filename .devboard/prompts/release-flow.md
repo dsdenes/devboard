@@ -86,6 +86,11 @@ records the candidates you considered as skipped.
   forge exposes no run history this cycle may read; any other reason is the first concrete
   line of a failed read. In both cases continue with static rule findings and record the
   unavailable measurement in your activity.
+- The cycle reads every forge that owns a detected workflow: `.github/workflows` from the
+  checkout's GitHub remote, `.gitea/workflows` from its Gitea remote, and each one falls
+  back to the origin forge when the checkout has no remote for it. A forge the cycle could
+  not read is named in its activity and contributes no measured job; never infer a job,
+  a duration, or a share for it.
 - Never fabricate a run, a job, a start, a completion, a duration, or a share. A measured
   finding's `## Run` section copies exactly one `dominant: true` entry from this cycle's
   request.
@@ -150,6 +155,10 @@ open-issue cap, and the 100-per-cycle limit. File at most `issueRoom` issues. Wh
 `issueRoom` is 0, file nothing and record every candidate as skipped because there is no
 room. Fewer proven findings is a correct outcome; never pad the list. Caps never excuse
 skipping the survey.
+
+When any measured entry is `dominant: true`, file those measured findings before static
+rule findings: they name the costliest stage, and the room is scarce. Spend the room on
+dominant stages first, and only then on rule violations in the files that stage runs.
 
 ## Filing
 

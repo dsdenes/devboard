@@ -1116,8 +1116,13 @@ pub struct CiObservation {
     pub run_completed_at: String,
 }
 
-pub type HistoryFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<Vec<CiObservation>, String>> + Send + 'a>>;
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HistoryRead {
+    pub observations: Vec<CiObservation>,
+    pub unread: Vec<String>,
+}
+
+pub type HistoryFuture<'a> = Pin<Box<dyn Future<Output = Result<HistoryRead, String>> + Send + 'a>>;
 
 pub trait HistoryClient: Send + Sync {
     fn observations<'a>(&'a self, workflow_paths: &'a [String]) -> HistoryFuture<'a>;
@@ -1828,6 +1833,13 @@ fn observation_from(
 }
 
 fn run_is_completed(forge: Forge, run: &Value) -> bool {
+    let conclusion = run
+        .get("conclusion")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if matches!(conclusion, "cancelled" | "skipped" | "stale") {
+        return false;
+    }
     match forge {
         Forge::GitHub => run.get("status").and_then(Value::as_str) == Some("completed"),
         _ => {
@@ -1850,20 +1862,41 @@ fn run_path(forge: Forge, run: &Value) -> Option<String> {
     }
 }
 
-impl HistoryClient for RealHistory {
-    fn observations<'a>(&'a self, workflow_paths: &'a [String]) -> HistoryFuture<'a> {
+pub fn workflow_forge(path: &str) -> Option<Forge> {
+    if path.starts_with(".github/workflows/") {
+        Some(Forge::GitHub)
+    } else if path.starts_with(".gitea/workflows/") {
+        Some(Forge::Gitea)
+    } else if path == ".gitlab-ci.yml" {
+        Some(Forge::GitLab)
+    } else {
+        None
+    }
+}
+
+pub fn run_matches_workflow(forge: Forge, run: &Value, workflow_path: &str) -> bool {
+    let Some(found) = run_path(forge, run) else {
+        return false;
+    };
+    if found == workflow_path {
+        return true;
+    }
+    !found.contains('/') && workflow_path.rsplit('/').next() == Some(found.as_str())
+}
+
+impl RealHistory {
+    fn read_forge<'a>(
+        &'a self,
+        remote: ForgeRemote,
+        wanted: Vec<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<CiObservation>, String>> + Send + 'a>> {
         let repo_dir = self.repo_dir.clone();
         let environment = self.environment.clone();
         let transport = self.transport.clone();
-        let wanted: Vec<String> = workflow_paths.to_vec();
         Box::pin(async move {
             if wanted.is_empty() {
                 return Ok(Vec::new());
             }
-            let remote =
-                crate::forge::origin_forge_with(&repo_dir, &environment).ok_or_else(|| {
-                    "the checkout's origin does not name a supported repository".to_string()
-                })?;
             match remote.forge {
                 Forge::GitHub => {
                     let github_environment = crate::forge::github_command_environment(
@@ -1903,10 +1936,7 @@ impl HistoryClient for RealHistory {
                         let chosen = runs
                             .iter()
                             .filter(|run| run_is_completed(Forge::GitHub, run))
-                            .filter(|run| {
-                                run_path(Forge::GitHub, run).as_deref()
-                                    == Some(workflow_path.as_str())
-                            })
+                            .filter(|run| run_matches_workflow(Forge::GitHub, run, workflow_path))
                             .max_by_key(|run| {
                                 (
                                     run.get("created_at")
@@ -1997,10 +2027,7 @@ impl HistoryClient for RealHistory {
                         let chosen = runs
                             .iter()
                             .filter(|run| run_is_completed(Forge::Gitea, run))
-                            .filter(|run| {
-                                run_path(Forge::Gitea, run).as_deref()
-                                    == Some(workflow_path.as_str())
-                            })
+                            .filter(|run| run_matches_workflow(Forge::Gitea, run, workflow_path))
                             .max_by_key(|run| {
                                 (
                                     run.get("created_at")
@@ -2054,9 +2081,68 @@ impl HistoryClient for RealHistory {
     }
 }
 
+impl HistoryClient for RealHistory {
+    fn observations<'a>(&'a self, workflow_paths: &'a [String]) -> HistoryFuture<'a> {
+        let repo_dir = self.repo_dir.clone();
+        let environment = self.environment.clone();
+        let wanted: Vec<String> = workflow_paths.to_vec();
+        Box::pin(async move {
+            if wanted.is_empty() {
+                return Ok(HistoryRead::default());
+            }
+            let origin =
+                crate::forge::origin_forge_with(&repo_dir, &environment).ok_or_else(|| {
+                    "the checkout's origin does not name a supported repository".to_string()
+                })?;
+            let remotes = crate::forge::remotes_with_forge(&repo_dir, &environment);
+            let mut groups: Vec<(Forge, Vec<String>)> = Vec::new();
+            for path in &wanted {
+                let owner = workflow_forge(path).unwrap_or(origin.forge);
+                let target = if remotes.iter().any(|remote| remote.forge == owner) {
+                    owner
+                } else {
+                    origin.forge
+                };
+                match groups.iter_mut().find(|(forge, _)| *forge == target) {
+                    Some((_, paths)) => paths.push(path.clone()),
+                    None => groups.push((target, vec![path.clone()])),
+                }
+            }
+            let mut read = HistoryRead::default();
+            let mut attempted = 0usize;
+            let mut failed = 0usize;
+            for (forge, paths) in groups {
+                if forge == Forge::GitLab {
+                    continue;
+                }
+                let Some(remote) = remotes.iter().find(|remote| remote.forge == forge) else {
+                    continue;
+                };
+                attempted += 1;
+                match self.read_forge(remote.clone(), paths).await {
+                    Ok(mut observations) => read.observations.append(&mut observations),
+                    Err(detail) => {
+                        failed += 1;
+                        read.unread.push(format!("{}: {detail}", forge.as_str()));
+                    }
+                }
+            }
+            if attempted > 0 && failed == attempted {
+                return Err(read
+                    .unread
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "the forge read failed".to_string()));
+            }
+            Ok(read)
+        })
+    }
+}
+
 pub struct HistoryOutcome {
     pub status: HistoryStatus,
     pub jobs: Vec<MeasuredJob>,
+    pub unread: Vec<String>,
 }
 
 pub async fn read_history(
@@ -2071,6 +2157,7 @@ pub async fn read_history(
                 reason: Some("unsupported-forge".to_string()),
             },
             jobs: Vec::new(),
+            unread: Vec::new(),
         };
     };
     if remote.forge == Forge::GitLab {
@@ -2080,6 +2167,7 @@ pub async fn read_history(
                 reason: Some("unsupported-forge".to_string()),
             },
             jobs: Vec::new(),
+            unread: Vec::new(),
         };
     }
     let Some(client) = client else {
@@ -2089,15 +2177,17 @@ pub async fn read_history(
                 reason: Some("no run-history reader is configured".to_string()),
             },
             jobs: Vec::new(),
+            unread: Vec::new(),
         };
     };
     match client.observations(workflow_paths).await {
-        Ok(observations) => HistoryOutcome {
+        Ok(read) => HistoryOutcome {
             status: HistoryStatus {
                 available: true,
                 reason: None,
             },
-            jobs: measure(&observations),
+            jobs: measure(&read.observations),
+            unread: read.unread,
         },
         Err(detail) => HistoryOutcome {
             status: HistoryStatus {
@@ -2105,6 +2195,7 @@ pub async fn read_history(
                 reason: Some(summary_line(&detail)),
             },
             jobs: Vec::new(),
+            unread: Vec::new(),
         },
     }
 }
@@ -3379,6 +3470,13 @@ impl Worker {
                         .as_deref()
                         .unwrap_or("no reason was recorded")
                 ),
+                false,
+            );
+        }
+        if !history.unread.is_empty() {
+            append_activity(
+                &mut activity,
+                &format!("history unread: {}", history.unread.join("; ")),
                 false,
             );
         }

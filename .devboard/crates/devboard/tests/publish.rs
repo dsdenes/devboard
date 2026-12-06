@@ -883,7 +883,7 @@ fn github_route(
                 .build_ref
                 .clone()
                 .and_then(|reference| mirror_ref_commit(repo_dir, &reference))
-                .or_else(|| mirror_ref_commit(repo_dir, "refs/heads/devboard-build/v1.1.0"))
+                .or_else(|| mirror_ref_commit(repo_dir, "refs/heads/devboard-build"))
                 .unwrap_or_else(|| git_output(repo_dir, &["rev-parse", "HEAD"]));
             let listed = data.run_head_sha.clone();
             let sha = listed.as_deref().unwrap_or(head.as_str());
@@ -961,8 +961,7 @@ fn github_route(
         }
         return json_response(json!({"ref": reference, "object": {"sha": sha}}));
     }
-    if request.method == "DELETE"
-        && path == "/repos/dsdenes/devboard/git/refs/heads/devboard-build/v1.1.0"
+    if request.method == "DELETE" && path == "/repos/dsdenes/devboard/git/refs/heads/devboard-build"
     {
         state.lock().expect("github").build_ref_deleted = true;
         return StubResponse {
@@ -2017,7 +2016,7 @@ async fn a_release_publishes_the_manifest_and_the_source_refresh() {
         Some("e".repeat(40)),
         "the release tag names the empty release commit"
     );
-    assert!(live.github_stub.build_ref_deleted());
+    assert!(!live.github_stub.build_ref_deleted());
     assert_eq!(live.github_stub.dispatch_count(), 1);
     let dispatch = live
         .github_server
@@ -2028,7 +2027,7 @@ async fn a_release_publishes_the_manifest_and_the_source_refresh() {
         .expect("a dispatch");
     assert_eq!(
         String::from_utf8_lossy(&dispatch.body),
-        "{\"ref\":\"refs/heads/devboard-build/v1.1.0\",\"inputs\":{\"tag\":\"v1.1.0\"}}"
+        "{\"ref\":\"refs/heads/devboard-build\",\"inputs\":{\"tag\":\"v1.1.0\"}}"
     );
 
     let expected_manifest = {

@@ -535,6 +535,46 @@ pub fn origin_forge_with(root: &Path, environment: &Environment) -> Option<Forge
     parse_forge_remote(&remote, environment)
 }
 
+pub fn remotes_with_forge(root: &Path, environment: &Environment) -> Vec<ForgeRemote> {
+    let names = git(root, &["remote"]);
+    if names.code != 0 {
+        return Vec::new();
+    }
+    let mut remotes: Vec<ForgeRemote> = Vec::new();
+    for name in names
+        .stdout
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        let url = git(root, &["remote", "get-url", name]);
+        if url.code != 0 {
+            continue;
+        }
+        let Some(remote) = forge_remote_from_url(&url.stdout, environment) else {
+            continue;
+        };
+        let known = remotes.iter().any(|found| {
+            found.forge == remote.forge
+                && found.host == remote.host
+                && found.project == remote.project
+        });
+        if !known {
+            remotes.push(remote);
+        }
+    }
+    if let Some(origin) = origin_forge_with(root, environment) {
+        if let Some(index) = remotes.iter().position(|found| {
+            found.forge == origin.forge
+                && found.host == origin.host
+                && found.project == origin.project
+        }) {
+            remotes.swap(0, index);
+        }
+    }
+    remotes
+}
+
 /// Why the checkout's origin names no supported forge, or `None` when it does.
 ///
 /// The sentence names the concrete reason — no checkout, a directory below the

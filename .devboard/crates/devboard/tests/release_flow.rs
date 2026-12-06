@@ -292,7 +292,10 @@ impl rf::HistoryClient for FixedHistory {
                 .lock()
                 .expect("the fake")
                 .push(workflow_paths.to_vec());
-            Ok(self.observations.clone())
+            Ok(rf::HistoryRead {
+                observations: self.observations.clone(),
+                unread: Vec::new(),
+            })
         })
     }
 }
@@ -1194,4 +1197,59 @@ fn a_run_section_round_trips_into_a_report() {
     .join("\n");
     let report = rf::RunReport::from_section(&body);
     assert!(report.is_some(), "no report: {body}");
+}
+
+#[test]
+fn a_gitea_run_path_matches_the_workflow_file_it_names() {
+    let run = json!({"path": "devboard-ci.yml@refs/heads/main"});
+    assert!(rf::run_matches_workflow(
+        devboard::forge::Forge::Gitea,
+        &run,
+        ".gitea/workflows/devboard-ci.yml"
+    ));
+    let qualified = json!({"path": ".gitea/workflows/devboard-ci.yml@refs/heads/main"});
+    assert!(rf::run_matches_workflow(
+        devboard::forge::Forge::Gitea,
+        &qualified,
+        ".gitea/workflows/devboard-ci.yml"
+    ));
+    let other = json!({"path": "devboard-build.yml@refs/heads/main"});
+    assert!(!rf::run_matches_workflow(
+        devboard::forge::Forge::Gitea,
+        &other,
+        ".gitea/workflows/devboard-ci.yml"
+    ));
+}
+
+#[test]
+fn a_github_run_path_matches_the_workflow_file_it_names() {
+    let run = json!({"path": ".github/workflows/devboard-build.yml"});
+    assert!(rf::run_matches_workflow(
+        devboard::forge::Forge::GitHub,
+        &run,
+        ".github/workflows/devboard-build.yml"
+    ));
+    let other = json!({"path": ".github/workflows/release.yml"});
+    assert!(!rf::run_matches_workflow(
+        devboard::forge::Forge::GitHub,
+        &other,
+        ".github/workflows/devboard-build.yml"
+    ));
+}
+
+#[test]
+fn each_workflow_directory_names_its_forge() {
+    assert_eq!(
+        rf::workflow_forge(".github/workflows/release.yml"),
+        Some(devboard::forge::Forge::GitHub)
+    );
+    assert_eq!(
+        rf::workflow_forge(".gitea/workflows/devboard-ci.yml"),
+        Some(devboard::forge::Forge::Gitea)
+    );
+    assert_eq!(
+        rf::workflow_forge(".gitlab-ci.yml"),
+        Some(devboard::forge::Forge::GitLab)
+    );
+    assert_eq!(rf::workflow_forge("scripts/release.sh"), None);
 }

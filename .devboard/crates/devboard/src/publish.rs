@@ -42,8 +42,8 @@ pub const BUILD_WORKFLOW: &str = "devboard-build.yml";
 /// Git's empty-tree object identifier, the tree the release tag names.
 pub const EMPTY_TREE_SHA: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// The temporary GitHub branch one release's build is dispatched from.
-pub fn build_ref(tag: &str) -> String {
-    format!("refs/heads/devboard-build/{tag}")
+pub fn build_ref() -> String {
+    "refs/heads/devboard-build".to_string()
 }
 /// The manifest checksum asset the release carries beside the manifest.
 pub const MANIFEST_CHECKSUM_ASSET: &str = "devboard-manifest.json.sha256";
@@ -2082,27 +2082,6 @@ impl Api {
         Ok(commit_sha)
     }
 
-    /// Deletes one git ref on the GitHub repository.
-    async fn github_delete_ref(&self, reference: &str) -> Result<()> {
-        let path = format!(
-            "/repos/{}/git/refs/{}",
-            github_repo_path(&self.github_repo),
-            reference.trim_start_matches("refs/")
-        );
-        let response = self
-            .github_request("DELETE", &path, None, "application/vnd.github+json")
-            .await?;
-        if !(200..300).contains(&response.status) && response.status != 404 {
-            bail!(
-                "DELETE {}{} failed (HTTP {})",
-                self.github_base.trim_end_matches('/'),
-                path,
-                response.status
-            );
-        }
-        Ok(())
-    }
-
     async fn github_release_by_tag(&self, tag: &str) -> Result<Option<Value>> {
         let path = format!(
             "/repos/{}/releases/tags/{}",
@@ -2893,7 +2872,6 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
                     &git_environment,
                     &github_write_token,
                     &commit,
-                    &tag,
                     &log,
                 )
                 .await?;
@@ -2903,7 +2881,7 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
                     "canonical build: {BUILD_WORKFLOW} run {workflow_run} built {tag} from the \
                      canonical Gitea commit {} at {}",
                     short_sha(&commit),
-                    build_ref(&tag)
+                    build_ref()
                 ));
                 let verified =
                     verify_github_assets(&api, &clock, &sleeper, &args, &tag, &version, &log).await?;
@@ -2939,9 +2917,8 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
             .and_then(Value::as_u64)
             .ok_or_else(|| anyhow!("the GitHub release {tag} has no identifier"))?;
         let empty = api.github_retag_empty(&tag, &version, release_id).await?;
-        api.github_delete_ref(&build_ref(&tag)).await?;
         (log)(&format!(
-            "GitHub tag {tag} names the empty release commit {}; the build ref is gone",
+            "GitHub tag {tag} names the empty release commit {}; the build ref names the release commit",
             short_sha(&empty)
         ));
 
@@ -3010,7 +2987,6 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
     let (workflow_run, verified, source_refresh, bootstrap, dashboards) = match shipped {
         Ok(shipped) => shipped,
         Err(error) => {
-            let _ = api.github_delete_ref(&build_ref(&tag)).await;
             if created_tag {
                 withdraw_unreleased_tag(&api, &git, &preflight, &tag, &log).await;
             }
@@ -4019,7 +3995,7 @@ async fn dispatch_release_when_needed(
             previous_ids,
         });
     }
-    api.github_dispatch_at(BUILD_WORKFLOW, &build_ref(tag), Some(json!({ "tag": tag })))
+    api.github_dispatch_at(BUILD_WORKFLOW, &build_ref(), Some(json!({ "tag": tag })))
         .await
         .with_context(|| {
             format!(
@@ -4029,7 +4005,7 @@ async fn dispatch_release_when_needed(
         })?;
     (log)(&format!(
         "dispatched {BUILD_WORKFLOW} at {} for {}",
-        build_ref(tag),
+        build_ref(),
         short_sha(commit)
     ));
     Ok(DispatchAttempt {
@@ -4817,10 +4793,9 @@ async fn push_github_build_ref(
     environment: &Environment,
     token: &str,
     commit: &str,
-    tag: &str,
     log: &Arc<dyn Fn(&str) + Send + Sync>,
 ) -> Result<()> {
-    let reference = build_ref(tag);
+    let reference = build_ref();
     let credentialed = forge::github_credential_environment(environment, token);
     let git = Git::new(runner, repo_dir, &credentialed);
     (log)(&format!(
@@ -6565,7 +6540,6 @@ client error (Connect): tcp connect error: Connection refused (os error 111)"
             &environment,
             "secret-token",
             "abc1234",
-            "v1.2.3",
             &log,
         )
         .await
@@ -6580,7 +6554,7 @@ client error (Connect): tcp connect error: Connection refused (os error 111)"
         assert!(push
             .args
             .iter()
-            .any(|arg| arg == "+abc1234:refs/heads/devboard-build/v1.2.3"));
+            .any(|arg| arg == "+abc1234:refs/heads/devboard-build"));
         assert!(
             !push.args.iter().any(|arg| arg.contains("secret-token")),
             "the token never reaches argv: {:?}",

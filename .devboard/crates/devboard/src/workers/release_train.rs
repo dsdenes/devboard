@@ -467,6 +467,7 @@ pub fn write_json_atomic(path: &Path, value: &Value) -> std::io::Result<()> {
 pub enum ReleaseTrainGateState {
     Nothing,
     Unreleased,
+    Batching,
     Error,
 }
 
@@ -475,10 +476,14 @@ impl ReleaseTrainGateState {
         match self {
             ReleaseTrainGateState::Nothing => "nothing",
             ReleaseTrainGateState::Unreleased => "unreleased",
+            ReleaseTrainGateState::Batching => "batching",
             ReleaseTrainGateState::Error => "error",
         }
     }
 }
+
+pub const RELEASE_BATCH_MIN_COMMITS: usize = 3;
+pub const RELEASE_BATCH_MAX_WAIT_MS: i64 = 30 * 60 * 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -663,6 +668,7 @@ fn parse_gate_record(value: &Value) -> Option<ReleaseTrainGateRecord> {
     let state = match object.get("state")?.as_str()? {
         "nothing" => ReleaseTrainGateState::Nothing,
         "unreleased" => ReleaseTrainGateState::Unreleased,
+        "batching" => ReleaseTrainGateState::Batching,
         "error" => ReleaseTrainGateState::Error,
         _ => return None,
     };
@@ -1561,6 +1567,15 @@ pub enum ReleaseTrainGate {
         commits: Vec<ReleaseTrainCommit>,
         release_commits: Vec<ReleaseTrainCommit>,
     },
+    Batching {
+        target: String,
+        previous: Option<ReleaseTrainTag>,
+        range: String,
+        version: String,
+        commits: Vec<ReleaseTrainCommit>,
+        release_commits: Vec<ReleaseTrainCommit>,
+        release_at_ms: i64,
+    },
     Nothing {
         target: String,
         previous: Option<ReleaseTrainTag>,
@@ -1575,6 +1590,7 @@ impl ReleaseTrainGate {
     pub fn state(&self) -> ReleaseTrainGateState {
         match self {
             ReleaseTrainGate::Unreleased { .. } => ReleaseTrainGateState::Unreleased,
+            ReleaseTrainGate::Batching { .. } => ReleaseTrainGateState::Batching,
             ReleaseTrainGate::Nothing { .. } => ReleaseTrainGateState::Nothing,
             ReleaseTrainGate::Error { .. } => ReleaseTrainGateState::Error,
         }
@@ -1598,6 +1614,24 @@ impl ReleaseTrainGate {
                 "version": version,
                 "commits": commits,
                 "releaseCommits": release_commits,
+            }),
+            ReleaseTrainGate::Batching {
+                target,
+                previous,
+                range,
+                version,
+                commits,
+                release_commits,
+                release_at_ms,
+            } => json!({
+                "state": "batching",
+                "target": target,
+                "previous": previous.as_ref().map(|tag| json!({"tag": tag.tag, "version": tag.version})),
+                "range": range,
+                "version": version,
+                "commits": commits,
+                "releaseCommits": release_commits,
+                "releaseAt": iso_from_millis(*release_at_ms),
             }),
             ReleaseTrainGate::Nothing {
                 target,
@@ -1648,6 +1682,7 @@ pub struct ReleaseTrainGateOptions {
     /// The runner for the retry that presents `credential`. A caller that
     /// injects `run` must inject this one too to exercise the retry.
     pub run_with_credential: Option<GateGit>,
+    pub now_ms: Option<i64>,
 }
 
 impl Default for ReleaseTrainGateOptions {
@@ -1659,6 +1694,7 @@ impl Default for ReleaseTrainGateOptions {
             credential: None,
             run: None,
             run_with_credential: None,
+            now_ms: None,
         }
     }
 }
@@ -1853,6 +1889,27 @@ pub fn check_release_train(repo_dir: &Path, options: ReleaseTrainGateOptions) ->
         previous.as_ref().map(|tag| tag.version.as_str()),
         release_level(&commits),
     );
+    let now = options.now_ms.unwrap_or_else(now_millis);
+    if release_commits.len() < RELEASE_BATCH_MIN_COMMITS {
+        let oldest = release_commits
+            .last()
+            .expect("the release range holds at least one commit");
+        let release_at_ms = match commit_time_ms(repo_dir, &oldest.sha) {
+            Ok(committed) => committed.saturating_add(RELEASE_BATCH_MAX_WAIT_MS),
+            Err(detail) => return ReleaseTrainGate::Error { detail },
+        };
+        if now < release_at_ms {
+            return ReleaseTrainGate::Batching {
+                target,
+                previous,
+                range,
+                version,
+                commits: commits.iter().map(describe_commit).collect(),
+                release_commits: release_commits.iter().map(describe_commit).collect(),
+                release_at_ms,
+            };
+        }
+    }
     ReleaseTrainGate::Unreleased {
         target,
         previous,
@@ -1861,6 +1918,24 @@ pub fn check_release_train(repo_dir: &Path, options: ReleaseTrainGateOptions) ->
         commits: commits.iter().map(describe_commit).collect(),
         release_commits: release_commits.iter().map(describe_commit).collect(),
     }
+}
+
+fn commit_time_ms(repo_dir: &Path, sha: &str) -> Result<i64, String> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo_dir)
+        .args(["log", "-1", "--format=%ct", sha])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(format!("could not read the commit time of {sha}: {stderr}"));
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<i64>()
+        .map(|seconds| seconds.saturating_mul(1_000))
+        .map_err(|_| format!("could not read the commit time of {sha}"))
 }
 
 fn describe_commit(commit: &CommitRecord) -> ReleaseTrainCommit {
@@ -3543,6 +3618,25 @@ impl ReleaseTrainWorker {
                 .await;
                 drop(lease);
             }
+            ReleaseTrainGate::Batching {
+                range,
+                release_commits,
+                release_at_ms,
+                ..
+            } => {
+                let detail = format!(
+                    "batching {} non-merge commit(s) until {}",
+                    release_commits.len(),
+                    iso_from_millis(release_at_ms)
+                );
+                self.activity(&format!("{range}: {detail}"));
+                {
+                    let mut inner = lock_unpoisoned(&self.inner);
+                    inner.notice = Some(detail);
+                }
+                self.finish_tick(now);
+                drop(lease);
+            }
         }
     }
 
@@ -3968,6 +4062,25 @@ impl ReleaseTrainWorker {
                 at: iso_from_millis(now),
                 state: ReleaseTrainGateState::Unreleased,
                 detail: None,
+                target: Some(target.clone()),
+                range: Some(range.clone()),
+                version: Some(version.clone()),
+            },
+            ReleaseTrainGate::Batching {
+                target,
+                range,
+                version,
+                release_commits,
+                release_at_ms,
+                ..
+            } => ReleaseTrainGateRecord {
+                at: iso_from_millis(now),
+                state: ReleaseTrainGateState::Batching,
+                detail: Some(format!(
+                    "{} non-merge commit(s) batched until {}",
+                    release_commits.len(),
+                    iso_from_millis(*release_at_ms)
+                )),
                 target: Some(target.clone()),
                 range: Some(range.clone()),
                 version: Some(version.clone()),

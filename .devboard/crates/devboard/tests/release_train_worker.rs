@@ -33,10 +33,11 @@ use devboard::workers::release_train::{
     ReleaseTrainRelease, ReleaseTrainRequest, ReleaseTrainRun, ReleaseTrainRunState,
     ReleaseTrainTag, ReleaseTrainWorker, ReleaseTrainWorkerOptions, ReleaseTrainWorkerRecord,
     ReleaseVerification, ReleaseVerificationOptions, ReleaseVerificationPhase, RunFuture,
-    RunReleaseFn, SilenceWatch, VerifyFn, RUN_HISTORY_LIMIT,
+    RunReleaseFn, SilenceWatch, VerifyFn, RELEASE_BATCH_MAX_WAIT_MS, RUN_HISTORY_LIMIT,
 };
 
 const START_ISO: &str = "2026-11-02T10:00:00.000Z";
+const FIXTURE_COMMIT_DATE: &str = "2026-01-01T00:00:00Z";
 
 fn start_ms() -> i64 {
     parse_iso_millis(START_ISO).expect("the fixture instant parses")
@@ -108,6 +109,33 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+fn git_at(cwd: &Path, args: &[&str], date: &str) -> String {
+    let output = Command::new("git")
+        .arg("-c")
+        .arg("user.name=Release Train Fixture")
+        .arg("-c")
+        .arg("user.email=fixture@example.test")
+        .arg("-c")
+        .arg("commit.gpgsign=false")
+        .arg("-c")
+        .arg("init.defaultBranch=main")
+        .args(args)
+        .current_dir(cwd)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .output()
+        .expect("git runs");
+    if !output.status.success() {
+        panic!(
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
 struct Fixture {
     root: PathBuf,
     repo: PathBuf,
@@ -128,7 +156,11 @@ fn fixture(label: &str, tagged: bool) -> Fixture {
     git(&repo, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     std::fs::write(repo.join("app.txt"), "one\n").expect("a file");
     git(&repo, &["add", "app.txt"]);
-    git(&repo, &["commit", "-q", "-m", "chore: initial commit"]);
+    git_at(
+        &repo,
+        &["commit", "-q", "-m", "chore: initial commit"],
+        FIXTURE_COMMIT_DATE,
+    );
     if tagged {
         git(&repo, &["tag", "v1.0.0"]);
     }
@@ -146,9 +178,16 @@ fn fixture(label: &str, tagged: bool) -> Fixture {
 fn commit(repo: &Path, subject: &str) -> String {
     std::fs::write(repo.join("app.txt"), format!("{subject}\n")).expect("a file");
     git(repo, &["add", "app.txt"]);
-    git(repo, &["commit", "-q", "-m", subject]);
+    git_at(repo, &["commit", "-q", "-m", subject], FIXTURE_COMMIT_DATE);
     git(repo, &["push", "-q", "origin", "main"]);
     git(repo, &["rev-parse", "HEAD"])
+}
+
+fn commit_millis(repo: &Path, sha: &str) -> i64 {
+    git(repo, &["log", "-1", "--format=%ct", sha])
+        .parse::<i64>()
+        .expect("a commit time")
+        .saturating_mul(1_000)
 }
 
 struct Workspace {
@@ -265,6 +304,71 @@ async fn one_fix_after_the_newest_tag_is_unreleased() {
             assert_eq!(release_commits[0].sha, sha);
             assert_eq!(release_commits[0].subject, "fix: correct the release gate");
             assert!(!release_commits[0].merge);
+        }
+        other => panic!("expected unreleased, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn one_fresh_fix_waits_for_the_batch_window() {
+    let fixture = fixture("gate-batch-window", true);
+    let sha = commit(&fixture.repo, "fix: a single fresh correction");
+    let committed = commit_millis(&fixture.repo, &sha);
+    let waiting = check_release_train(
+        &fixture.repo,
+        ReleaseTrainGateOptions {
+            now_ms: Some(committed + 60_000),
+            ..ReleaseTrainGateOptions::default()
+        },
+    );
+    match waiting {
+        ReleaseTrainGate::Batching {
+            release_at_ms,
+            release_commits,
+            version,
+            ..
+        } => {
+            assert_eq!(release_commits.len(), 1);
+            assert_eq!(version, "1.0.1");
+            assert_eq!(release_at_ms, committed + RELEASE_BATCH_MAX_WAIT_MS);
+        }
+        other => panic!("expected batching, got {other:?}"),
+    }
+    let due = check_release_train(
+        &fixture.repo,
+        ReleaseTrainGateOptions {
+            now_ms: Some(committed + RELEASE_BATCH_MAX_WAIT_MS),
+            ..ReleaseTrainGateOptions::default()
+        },
+    );
+    assert!(
+        matches!(due, ReleaseTrainGate::Unreleased { .. }),
+        "{due:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_full_batch_releases_without_waiting() {
+    let fixture = fixture("gate-batch-full", true);
+    let first = commit(&fixture.repo, "fix: first correction");
+    commit(&fixture.repo, "fix: second correction");
+    let last = commit(&fixture.repo, "fix: third correction");
+    let committed = commit_millis(&fixture.repo, &first);
+    let gate = check_release_train(
+        &fixture.repo,
+        ReleaseTrainGateOptions {
+            now_ms: Some(committed + 1_000),
+            ..ReleaseTrainGateOptions::default()
+        },
+    );
+    match gate {
+        ReleaseTrainGate::Unreleased {
+            target,
+            release_commits,
+            ..
+        } => {
+            assert_eq!(target, last);
+            assert_eq!(release_commits.len(), 3);
         }
         other => panic!("expected unreleased, got {other:?}"),
     }

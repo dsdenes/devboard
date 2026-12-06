@@ -44,13 +44,23 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           base="${CARGO_TARGET_DIR:-$HOME/.cache/devboard-ci}/devboard-ci"
-          cache="$base/$(git rev-parse HEAD)"
-          mkdir -p "$cache"
-          touch "$cache"
-          printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
+          mkdir -p "$base"
           find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +60 -printf '%T@ %f\n' \
             | sort -rn | tail -n +4 | cut -d' ' -f2- \
             | while read -r stale; do rm -rf "$base/$stale"; done
+          lock="$(sha256sum Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)"
+          cache="$base/$lock-$(git rev-parse HEAD)"
+          if [ ! -d "$cache" ]; then
+            seed="$(find "$base" -mindepth 1 -maxdepth 1 -type d -name "$lock-*" -mmin +2 \
+              -printf '%T@ %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)"
+            if [ -n "$seed" ]; then
+              mkdir -p "$cache"
+              cp -a --reflink=auto "$seed/." "$cache/" || rm -rf "$cache"
+            fi
+          fi
+          mkdir -p "$cache"
+          touch "$cache"
+          printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
       - name: Format
         working-directory: .devboard
         # rustup installs the toolchain under `$HOME/.cargo/bin`, which a runner
