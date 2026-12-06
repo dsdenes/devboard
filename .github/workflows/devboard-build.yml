@@ -158,6 +158,12 @@ jobs:
             { print }
           ' Cargo.lock | sha256sum | cut -c1-16)
           printf 'lock=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+          profile=$(awk '
+            /^\[profile\./ { capture = 1; print; next }
+            /^\[/ { capture = 0 }
+            capture { print }
+          ' Cargo.toml | sha256sum | cut -c1-16)
+          printf 'profile=%s\n' "$profile" >> "$GITHUB_OUTPUT"
       - name: Restore cargo registry cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -172,17 +178,17 @@ jobs:
         with:
           path: |
             .devboard/target/*-*
-          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
+          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
-            cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-
+            cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-
       - name: Restore cargo host-artifact cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             .devboard/target/dist
-          key: cargo-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
+          key: cargo-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.cargo-cache.outputs.profile }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
-            cargo-host-${{ runner.os }}-${{ runner.arch }}-
+            cargo-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.cargo-cache.outputs.profile }}-
       - name: Restore cross-build cache
         if: ${{ contains(matrix.packages_install, 'cargo-zigbuild') }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
