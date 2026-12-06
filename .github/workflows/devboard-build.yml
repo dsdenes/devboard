@@ -16,6 +16,7 @@
 name: devboard-build
 permissions:
   "contents": "write"
+  "actions": "read"
 
 # This task will run whenever you push a git tag that looks like a version
 # like "1.0.0", "v0.1.0-prerelease.1", "my-app/0.1.0", "releases/v1.0.0", etc.
@@ -59,21 +60,37 @@ jobs:
       tag: ${{ inputs.tag }}
       tag-flag: ${{ format('--tag={0}', inputs.tag) }}
       publishing: ${{ !github.event.pull_request }}
+      dist-cache-run: ${{ steps.dist-cache.outputs.run-id }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Restore dist cache
+        id: dist-cache
+        run: |
+          mkdir -p ~/.cargo/bin
+          cache_run=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=cargo-dist-cache-0.28.0&per_page=100" --jq '[.artifacts[].workflow_run.id] | max // empty' 2>/dev/null) || cache_run=
+          if [ -n "$cache_run" ] && gh run download "$cache_run" --name cargo-dist-cache-0.28.0 --dir ~/.cargo/bin; then
+            chmod +x ~/.cargo/bin/dist
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "run-id=$cache_run" >> "$GITHUB_OUTPUT"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            echo "run-id=${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install dist
+        if: steps.dist-cache.outputs.hit != 'true'
         # we specify bash to get pipefail; it guards against the `curl` command
         # failing. otherwise `sh` won't catch that `curl` returned non-0
         shell: bash
         run: "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.28.0/cargo-dist-installer.sh | sh"
       - name: Cache dist
+        if: steps.dist-cache.outputs.hit != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: cargo-dist-cache
+          name: cargo-dist-cache-0.28.0
           path: ~/.cargo/bin/dist
       # sure would be cool if github gave us proper conditionals...
       # so here's a doubly-nested ternary-via-truthiness to try to provide the best possible
@@ -182,11 +199,10 @@ jobs:
         with:
           submodules: recursive
       - name: Install cached dist
-        uses: actions/download-artifact@v4
-        with:
-          name: cargo-dist-cache
-          path: ~/.cargo/bin/
-      - run: chmod +x ~/.cargo/bin/dist
+        run: |
+          mkdir -p ~/.cargo/bin
+          gh run download "${{ needs.plan.outputs.dist-cache-run }}" --name cargo-dist-cache-0.28.0 --dir ~/.cargo/bin
+          chmod +x ~/.cargo/bin/dist
       # Get all the local artifacts for the global tasks to use (for e.g. checksums)
       - name: Fetch local artifacts
         uses: actions/download-artifact@v4
@@ -229,11 +245,10 @@ jobs:
         with:
           submodules: recursive
       - name: Install cached dist
-        uses: actions/download-artifact@v4
-        with:
-          name: cargo-dist-cache
-          path: ~/.cargo/bin/
-      - run: chmod +x ~/.cargo/bin/dist
+        run: |
+          mkdir -p ~/.cargo/bin
+          gh run download "${{ needs.plan.outputs.dist-cache-run }}" --name cargo-dist-cache-0.28.0 --dir ~/.cargo/bin
+          chmod +x ~/.cargo/bin/dist
       # Fetch artifacts from scratch-storage
       - name: Fetch artifacts
         uses: actions/download-artifact@v4
