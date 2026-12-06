@@ -8,6 +8,7 @@
 //! verifies the digest, and installs the binary beside its manifest.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
@@ -763,11 +764,77 @@ pub async fn install_published_release(
     stage_binary(&unpacked, &destination)?;
     let _ = std::fs::remove_dir_all(unpack_staging_dir(state_dir));
     let _ = std::fs::remove_file(&archive);
-    let _ = crate::version::reclaim_published_releases(
-        repo_dir,
-        crate::version::PUBLISHED_RELEASES_KEPT,
-    );
+    let _ = reclaim_published_releases(repo_dir, PUBLISHED_RELEASES_KEPT);
     Ok(destination)
+}
+
+pub const PUBLISHED_RELEASES_KEPT: usize = 3;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PublishedReclaim {
+    pub removed: Vec<PathBuf>,
+    pub errors: Vec<String>,
+}
+
+pub fn reclaim_published_releases(repo_dir: &Path, keep: usize) -> PublishedReclaim {
+    let mut report = PublishedReclaim::default();
+    let root = crate::version::published_root(repo_dir);
+    for (directory, worktree) in [(root.clone(), true), (root.join(".releases"), false)] {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        let mut releases: Vec<((u64, u64, u64), PathBuf)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let version = crate::version::release_version_from_tag(&name)?;
+                let components = crate::version::parse_release_components(&version)?;
+                let file_type = entry.file_type().ok()?;
+                if !file_type.is_dir() || file_type.is_symlink() {
+                    return None;
+                }
+                Some((components, entry.path()))
+            })
+            .collect();
+        releases.sort_by(|left, right| right.0.cmp(&left.0));
+        for (_, path) in releases.into_iter().skip(keep) {
+            match remove_published_release(repo_dir, &path, worktree) {
+                Ok(()) => report.removed.push(path),
+                Err(error) => report.errors.push(error),
+            }
+        }
+    }
+    report
+}
+
+fn remove_published_release(repo_dir: &Path, path: &Path, worktree: bool) -> Result<(), String> {
+    if worktree {
+        let removed = Command::new("git")
+            .arg("-C")
+            .arg(repo_dir)
+            .args(["worktree", "remove", "--force"])
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if removed {
+            return Ok(());
+        }
+        std::fs::remove_dir_all(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(repo_dir)
+            .args(["worktree", "prune"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        return Ok(());
+    }
+    std::fs::remove_dir_all(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 /// Stages one unpacked binary beside its destination and renames it into
@@ -937,5 +1004,48 @@ mod tests {
             .await,
             Some("from-environment".to_string())
         );
+    }
+
+    fn names(directory: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(directory)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_reclaim_keeps_the_newest_published_releases_and_their_artifacts() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(".test-tmp")
+            .join(format!("release-reclaim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let repo = root.join("repo");
+        std::fs::create_dir_all(repo.join(".devboard")).expect("a harness");
+        let published = crate::version::published_root(&repo);
+        for version in ["1.2.0", "1.9.0", "1.10.0", "1.11.0"] {
+            std::fs::create_dir_all(published.join(format!("v{version}"))).expect("a tree");
+            std::fs::create_dir_all(published.join(".releases").join(format!("v{version}")))
+                .expect("an artifact");
+        }
+        std::fs::create_dir_all(published.join("notes")).expect("a plain directory");
+        let report = reclaim_published_releases(&repo, 2);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(
+            names(&published),
+            vec![".releases", "notes", "v1.10.0", "v1.11.0"]
+        );
+        assert_eq!(
+            names(&published.join(".releases")),
+            vec!["v1.10.0", "v1.11.0"]
+        );
+        assert_eq!(report.removed.len(), 4);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
