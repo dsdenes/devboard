@@ -255,7 +255,7 @@ fn is_exact_version(version: &str) -> bool {
 #[test]
 fn every_bun_job_pins_the_runtime_before_it_runs_bun() {
     let workflow = workflow();
-    for job in ["rust", "client"] {
+    for job in ["rust", "client", "decision-corpus"] {
         let steps = job_steps(&workflow, job);
         let setup = steps
             .iter()
