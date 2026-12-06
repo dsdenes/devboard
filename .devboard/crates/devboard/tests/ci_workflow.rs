@@ -212,6 +212,86 @@ fn one_cache_serves_every_commit_for_a_lock_and_toolchain() {
 }
 
 #[test]
+fn the_cache_retention_keeps_one_directory_per_stage() {
+    let workflow = workflow();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (job, stage) in [("rust", "test"), ("rust-lint", "lint")] {
+        let prepare = job_steps(&workflow, job)
+            .iter()
+            .find(|step| {
+                step.get("name").and_then(serde_yaml::Value::as_str)
+                    == Some("Prepare the cargo build cache")
+            })
+            .unwrap_or_else(|| panic!("the {job} job prepares the cargo target directory"));
+        let script = prepare
+            .get("run")
+            .and_then(serde_yaml::Value::as_str)
+            .expect("the prepare step runs a script");
+        let scratch = root
+            .join(".test-tmp")
+            .join(format!("ci-cache-retention-{stage}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let base = scratch.join("devboard-ci");
+        for (lock, age) in [
+            ("aaaaaaaaaaaaaaaa", "2 hours ago"),
+            ("bbbbbbbbbbbbbbbb", "3 hours ago"),
+        ] {
+            for name in ["test", "lint"] {
+                let directory = base.join(format!("{lock}-{name}"));
+                std::fs::create_dir_all(&directory).unwrap();
+                let aged = std::process::Command::new("touch")
+                    .arg("-d")
+                    .arg(age)
+                    .arg(&directory)
+                    .status()
+                    .expect("touch runs");
+                assert!(aged.success(), "the {lock}-{name} tree is aged");
+            }
+        }
+        let output = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(script)
+            .current_dir(&root)
+            .env("CARGO_TARGET_DIR", &scratch)
+            .env("GITHUB_ENV", scratch.join("github-env"))
+            .env("DEVBOARD_CACHE_STAGE", stage)
+            .output()
+            .expect("the prepare step runs");
+        assert!(
+            output.status.success(),
+            "the prepare step exits zero: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            base.join("aaaaaaaaaaaaaaaa-test").is_dir(),
+            "the newest test tree survives the {job} prepare"
+        );
+        assert!(
+            base.join("aaaaaaaaaaaaaaaa-lint").is_dir(),
+            "the newest lint tree survives the {job} prepare"
+        );
+        assert!(
+            !base.join("bbbbbbbbbbbbbbbb-test").exists(),
+            "an older test tree is reclaimed by the {job} prepare"
+        );
+        assert!(
+            !base.join("bbbbbbbbbbbbbbbb-lint").exists(),
+            "an older lint tree is reclaimed by the {job} prepare"
+        );
+        let exported = std::fs::read_to_string(scratch.join("github-env"))
+            .expect("the prepare step exports the target directory");
+        let cache = exported
+            .trim()
+            .strip_prefix("CARGO_TARGET_DIR=")
+            .expect("the export names CARGO_TARGET_DIR");
+        assert!(
+            cache.ends_with(&format!("-{stage}")) && std::path::Path::new(cache).is_dir(),
+            "the {job} job builds in its own restored tree: {cache}"
+        );
+    }
+}
+
+#[test]
 fn a_gate_leaves_shared_cache_serialization_to_cargos_build_lock() {
     let workflow = workflow();
     for (job, name) in [("rust", "Test"), ("rust-lint", "Lint")] {

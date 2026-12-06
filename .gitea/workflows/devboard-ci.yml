@@ -51,7 +51,8 @@ jobs:
           mkdir -p "$cache"
           touch "$cache"
           find "$base" -mindepth 1 -maxdepth 1 -type d -name '????????????????-*' -mmin +60 \
-            -printf '%T@ %f\n' | sort -rn | tail -n +4 | cut -d' ' -f2- \
+            -printf '%T@ %f\n' | sort -rn \
+            | awk '{ stage = $2; sub(/^[^-]*-/, "", stage); if (seen[stage]++) print $2 }' \
             | while read -r stale; do rm -rf "$base/$stale"; done
           printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
       - name: Format
@@ -103,7 +104,8 @@ jobs:
           mkdir -p "$cache"
           touch "$cache"
           find "$base" -mindepth 1 -maxdepth 1 -type d -name '????????????????-*' -mmin +60 \
-            -printf '%T@ %f\n' | sort -rn | tail -n +4 | cut -d' ' -f2- \
+            -printf '%T@ %f\n' | sort -rn \
+            | awk '{ stage = $2; sub(/^[^-]*-/, "", stage); if (seen[stage]++) print $2 }' \
             | while read -r stale; do rm -rf "$base/$stale"; done
           printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
       - name: Lint
