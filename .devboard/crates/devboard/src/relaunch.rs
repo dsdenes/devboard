@@ -454,7 +454,9 @@ pub async fn relaunch_confirmed(
                         .to_string(),
                 );
             }
-            if !probe_ready(port, Some(pid)).await {
+            let deadline = started + std::time::Duration::from_millis(timeout_ms);
+            let alive = || !matches!(child.try_wait(), Ok(Some(_)));
+            if !probe_ready_until(port, Some(pid), deadline, alive).await {
                 let _ = child.kill();
                 return Err(
                     "the replacement did not answer the readiness probe; the running server keeps serving"
@@ -466,13 +468,36 @@ pub async fn relaunch_confirmed(
     Ok(())
 }
 
+async fn probe_ready_until(
+    port: u16,
+    expected_pid: Option<u32>,
+    deadline: std::time::Instant,
+    mut alive: impl FnMut() -> bool + Send,
+) -> bool {
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() || !alive() {
+            return false;
+        }
+        if probe_ready_within(port, expected_pid, remaining).await {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 /// Sends the readiness probe a launcher, a replacement, and the update check
 /// present before trusting a listener.
 pub async fn probe_ready(port: u16, expected_pid: Option<u32>) -> bool {
-    let client = match reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()
-    {
+    probe_ready_within(port, expected_pid, std::time::Duration::from_secs(5)).await
+}
+
+async fn probe_ready_within(
+    port: u16,
+    expected_pid: Option<u32>,
+    timeout: std::time::Duration,
+) -> bool {
+    let client = match reqwest::Client::builder().timeout(timeout).build() {
         Ok(client) => client,
         Err(_) => return false,
     };
@@ -496,4 +521,31 @@ pub async fn probe_ready(port: u16, expected_pid: Option<u32>) -> bool {
 
 fn stub_mode_is_test() -> bool {
     std::env::var("DEVBOARD_REPLACEMENT_STUB").is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[tokio::test]
+    async fn the_probe_waits_for_a_listener_that_binds_after_its_first_attempt() {
+        let held = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("an address");
+        let port = held.local_addr().expect("an address").port();
+        drop(held);
+        let server = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let listener = loop {
+                match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+                    Ok(listener) => break listener,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+                }
+            };
+            let router = axum::Router::new().route("/ready", axum::routing::get(readiness_answer));
+            let _ = axum::serve(listener, router).await;
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(probe_ready_until(port, Some(std::process::id()), deadline, || true).await);
+        server.abort();
+    }
 }
