@@ -4076,12 +4076,11 @@ fn a_publication_without_the_sheet_keeps_the_recorded_sheet_path() {
     assert_eq!(published["sheetDigest"], digest);
     let read = devboard::codebase_mode::read_artifacts(&repo);
     assert_eq!(read.error, None);
-    assert!(
-        read.artifacts
-            .expect("the publication stays readable")
-            .sheet
-            .is_some()
-    );
+    assert!(read
+        .artifacts
+        .expect("the publication stays readable")
+        .sheet
+        .is_some());
 
     publish_fixture_sheet(
         &repo,
@@ -4114,12 +4113,11 @@ fn a_recorded_sheet_that_left_the_disk_keeps_the_rest_readable() {
 
     let read = devboard::codebase_mode::read_artifacts(&repo);
     assert_eq!(read.error, None, "a missing sheet is an unpublished sheet");
-    assert!(
-        read.artifacts
-            .expect("the publication still reads")
-            .sheet
-            .is_none()
-    );
+    assert!(read
+        .artifacts
+        .expect("the publication still reads")
+        .sheet
+        .is_none());
 
     write(&repo.join(".omp/codebase/sheet.json"), "{not json\n");
     let read = devboard::codebase_mode::read_artifacts(&repo);
