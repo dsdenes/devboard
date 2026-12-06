@@ -2047,13 +2047,28 @@ fn reporting_root(label: &str) -> PathBuf {
     root
 }
 
+const LOSS_FILING_TIMEOUT_MS: u64 = 5_000;
+
+fn filing_failure(journal_path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(journal_path).ok()?;
+    text.lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record["kind"] == "activity")
+        .filter_map(|record| record["text"].as_str().map(str::to_string))
+        .find(|entry| entry.contains("could not be filed"))
+}
+
 /// One credential loss through a dashboard serving `repo` over `state`, and
 /// the record it leaves: the issue bodies a stub forge received, the error
 /// frames a connected client got, and the journal's server-error text.
 ///
 /// The dispatch is spawned, so the read waits up to two seconds for a request
 /// that should either arrive at once or never exist.
-async fn loss_alarm(repo: &Path, state: &Path) -> (Vec<Value>, Vec<Value>, String) {
+async fn loss_alarm(
+    repo: &Path,
+    state: &Path,
+    window: std::time::Duration,
+) -> (Vec<Value>, Vec<Value>, String) {
     use axum::{extract::Json, routing::post, Router};
 
     std::fs::create_dir_all(repo.join(".devboard")).expect("a harness directory");
@@ -2106,7 +2121,7 @@ async fn loss_alarm(repo: &Path, state: &Path) -> (Vec<Value>, Vec<Value>, Strin
             base_url: base,
             repo: "acme/repo".to_string(),
             token: None,
-            timeout_ms: 5_000,
+            timeout_ms: LOSS_FILING_TIMEOUT_MS,
         }),
     };
     let journal = Journal::open(&config.state_dir, &config.repo_dir, 0);
@@ -2118,8 +2133,12 @@ async fn loss_alarm(repo: &Path, state: &Path) -> (Vec<Value>, Vec<Value>, Strin
     std::fs::remove_file(credentials_backup_path(state)).expect("delete the backup");
     app.providers.reconcile_credentials();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let journal_path = devboard::journal::journal_file(state, repo);
+    let deadline = std::time::Instant::now() + window;
     while calls.lock().expect("calls").is_empty() && std::time::Instant::now() < deadline {
+        if let Some(detail) = filing_failure(&journal_path) {
+            panic!("{detail}");
+        }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     let filed = calls.lock().expect("calls").clone();
@@ -2128,8 +2147,7 @@ async fn loss_alarm(repo: &Path, state: &Path) -> (Vec<Value>, Vec<Value>, Strin
         .filter_map(|frame| serde_json::from_str::<Value>(frame).ok())
         .filter(|frame| frame["type"] == "error")
         .collect();
-    let journal_text =
-        std::fs::read_to_string(devboard::journal::journal_file(state, repo)).expect("the journal");
+    let journal_text = std::fs::read_to_string(&journal_path).expect("the journal");
     let errors: Vec<Value> = journal_text
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -2149,7 +2167,8 @@ async fn loss_alarm(repo: &Path, state: &Path) -> (Vec<Value>, Vec<Value>, Strin
 async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
     let root = reporting_root("loss-alarm");
     let state = root.join("state");
-    let (calls, frames, text) = loss_alarm(&root.join("repo"), &state).await;
+    let window = std::time::Duration::from_millis(LOSS_FILING_TIMEOUT_MS * 3);
+    let (calls, frames, text) = loss_alarm(&root.join("repo"), &state, window).await;
     let primary_path = credentials_path(&state);
 
     assert_eq!(calls.len(), 1, "exactly one issue is filed");
@@ -2177,7 +2196,8 @@ async fn a_loss_writes_one_server_error_one_frame_and_one_gitea_issue() {
 async fn a_fixture_dashboard_journals_a_loss_without_filing_an_issue() {
     let root = fixture_root("fixture-loss-alarm");
     let state = root.join("state");
-    let (calls, frames, text) = loss_alarm(&root.join("repo"), &state).await;
+    let window = std::time::Duration::from_secs(2);
+    let (calls, frames, text) = loss_alarm(&root.join("repo"), &state, window).await;
     let primary_path = credentials_path(&state);
 
     assert!(calls.is_empty(), "a fixture files no issue: {calls:?}");
