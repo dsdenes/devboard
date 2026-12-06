@@ -4,9 +4,9 @@ import { notifications } from "./notifications.svelte";
 import { saveFeedback } from "./save-feedback.svelte";
 import type {
   ProviderId,
-  ProviderKeyStatus,
   ProviderSelection,
   ProviderSubscription,
+  ProviderUsageStatus,
   ProviderWindow,
   ProvidersState,
 } from "./types";
@@ -29,7 +29,7 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   return rest;
 }
 
-const STATUSES: readonly ProviderKeyStatus[] = [
+const STATUSES: readonly ProviderUsageStatus[] = [
   "ok",
   "near-limit",
   "exhausted",
@@ -67,7 +67,7 @@ function subscriptionFrom(value: unknown): ProviderSubscription | null {
     label === null ||
     maskedKey === null ||
     status === null ||
-    !STATUSES.includes(status as ProviderKeyStatus)
+    !STATUSES.includes(status as ProviderUsageStatus)
   ) {
     return null;
   }
@@ -78,7 +78,7 @@ function subscriptionFrom(value: unknown): ProviderSubscription | null {
     label,
     enabled: value.enabled === true,
     maskedKey,
-    status: status as ProviderKeyStatus,
+    status: status as ProviderUsageStatus,
     windows: Array.isArray(value.windows)
       ? value.windows.map(windowFrom).filter((window): window is ProviderWindow => window !== null)
       : [],

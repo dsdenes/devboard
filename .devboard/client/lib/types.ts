@@ -801,7 +801,7 @@ export interface AskContext {
 
 /** The two providers the harness can authenticate. */
 export type ProviderId = "opencode-go" | "openrouter";
-export type ProviderKeyStatus = "ok" | "near-limit" | "exhausted" | "invalid" | "unknown";
+export type ProviderUsageStatus = "ok" | "near-limit" | "exhausted" | "invalid" | "unknown";
 
 export interface ProviderWindow {
   key: string;
@@ -818,7 +818,7 @@ export interface ProviderSubscription {
   label: string;
   enabled: boolean;
   maskedKey: string;
-  status: ProviderKeyStatus;
+  status: ProviderUsageStatus;
   windows: ProviderWindow[];
   remainingFraction: number | null;
   lastCheckedAt: string | null;

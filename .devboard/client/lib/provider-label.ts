@@ -1,4 +1,4 @@
-import type { ProviderKeyStatus, ProviderSelection } from "./types";
+import type { ProviderSelection, ProviderUsageStatus } from "./types";
 
 /**
  * The Providers dialog and the status-bar control render the same masked
@@ -16,7 +16,7 @@ export function percentText(fraction: number | null): string {
 }
 
 /** The status text one subscription row shows. */
-export function statusText(status: ProviderKeyStatus): string {
+export function statusText(status: ProviderUsageStatus): string {
   switch (status) {
     case "ok":
       return "ok";
