@@ -38,8 +38,9 @@
  * settles into a failure the gate can see and re-run.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
+import { join } from "node:path";
 
 const cores = Math.max(1, availableParallelism());
 const declared = Number.parseInt(process.env.DEVBOARD_TEST_CONCURRENCY ?? "", 10);
@@ -47,6 +48,9 @@ const concurrency =
   Number.isFinite(declared) && declared > 0
     ? Math.min(cores, declared)
     : cores;
+const timings_path = process.env.CARGO_TARGET_DIR
+  ? join(process.env.CARGO_TARGET_DIR, "devboard-suite-timings.json")
+  : null;
 const cargo = process.env.CARGO ?? "cargo";
 
 /// How long one child may run. The whole suite normally settles in minutes,
@@ -200,6 +204,26 @@ function testBinaries(stdout) {
   return executables;
 }
 
+function targetName(executable) {
+  return executable.split("/").pop().replace(/-[0-9a-f]{16}$/, "");
+}
+
+function storedTimings() {
+  if (timings_path === null) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(timings_path, "utf8"));
+    return parsed !== null && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function threadsFor(pending) {
+  return pending < concurrency
+    ? Math.max(1, Math.floor(concurrency / pending))
+    : 1;
+}
+
 async function main() {
   console.log(`concurrency: ${concurrency}`);
   const before = treeIdentity();
@@ -216,21 +240,39 @@ async function main() {
     return 1;
   }
 
+  const stored = storedTimings();
+  const expected = (executable) => {
+    const remembered = Number(stored[targetName(executable)]);
+    return Number.isFinite(remembered) ? remembered : 0;
+  };
+  executables.sort((a, b) => expected(a) - expected(b));
+  const durations = {};
+
   let next = 0;
+  let active = 0;
+  const wakeups = [];
   const totals = { passed: 0, failed: 0, ignored: 0 };
   const failedBinaries = [];
 
   async function worker() {
-    while (next < executables.length) {
+    for (;;) {
+      const pending = executables.length - next;
+      if (pending <= 0) return;
+      const threads = threadsFor(pending);
+      const lanes = Math.max(1, Math.floor(concurrency / threads));
+      if (active >= lanes) {
+        await new Promise((resolve) => wakeups.push(resolve));
+        continue;
+      }
       const executable = executables[next++];
+      active += 1;
       const name = executable.split("/").pop();
       // A child that never finishes is killed by its bound and named here;
       // its own output appears only once it settles.
       console.log(`test-workspace: running ${name}`);
-      // One test at a time inside each binary: the pool already runs one
-      // binary per core, so the host-wide thread count is the core count
-      // instead of one full thread pool per binary.
-      const result = await run(executable, ["--test-threads=1"]);
+      const began = Date.now();
+      const result = await run(executable, [`--test-threads=${threads}`]);
+      durations[targetName(executable)] = Date.now() - began;
       process.stdout.write(result.stdout);
       if (result.stderr) process.stdout.write(result.stderr);
       for (const line of result.stdout.split("\n")) {
@@ -246,11 +288,20 @@ async function main() {
         // vanished tree, even when nothing it printed carried a marker.
         if (!existsSync(executable)) vanished = true;
       }
+      active -= 1;
+      for (const wake of wakeups.splice(0)) wake();
     }
   }
 
-  const pool = Array.from({ length: Math.min(concurrency, executables.length) }, () => worker());
+  const pool = Array.from({ length: concurrency }, () => worker());
   await Promise.all(pool);
+  if (timings_path !== null) {
+    try {
+      writeFileSync(timings_path, `${JSON.stringify(durations)}\n`);
+    } catch {
+      console.log(`test-workspace: no timings written to ${timings_path}`);
+    }
+  }
 
   const doc = await run(cargo, ["test", "--workspace", "--doc"]);
   process.stdout.write(doc.stdout);
