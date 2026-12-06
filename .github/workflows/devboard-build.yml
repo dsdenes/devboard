@@ -141,6 +141,8 @@ jobs:
       BUILD_MANIFEST_NAME: target/distrib/${{ join(matrix.targets, '-') }}-dist-manifest.json
       CARGO_ZIGBUILD_VERSION: "0.24.1"
       ZIGLANG_VERSION: "0.17.1"
+      MUSL_DEB_BASE: "https://archive.ubuntu.com/ubuntu/pool/universe/m/musl"
+      MUSL_TOOLS_VERSION: "1.2.2-4"
     steps:
       - name: enable windows longpaths
         working-directory: .
@@ -182,6 +184,7 @@ jobs:
             .devboard/target/*-*
           key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}-${{ github.sha }}
           restore-keys: |
+            cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-${{ steps.cargo-cache.outputs.lock }}-
             cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.profile }}-
       - name: Restore cargo host-artifact cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -217,6 +220,13 @@ jobs:
           key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
             rustup-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore musl toolchain cache
+        if: ${{ contains(matrix.targets, 'x86_64-unknown-linux-musl') }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cache/devboard-musl
+          key: musl-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.MUSL_TOOLS_VERSION }}
       - name: Bound the cached download stores
         shell: bash
         run: |
@@ -276,19 +286,19 @@ jobs:
           merge-multiple: true
       - name: Install dependencies
         shell: bash
-        env:
-          MUSL_DEB_BASE: "https://archive.ubuntu.com/ubuntu/pool/universe/m/musl"
-          MUSL_TOOLS_VERSION: "1.2.2-4"
         run: |
           set -euo pipefail
           targets="${{ join(matrix.targets, ' ') }}"
           case " $targets " in
             *" x86_64-unknown-linux-musl "*)
-              debs="$RUNNER_TEMP/musl-tools"
+              debs="$HOME/.cache/devboard-musl"
               mkdir -p "$debs"
               fetch_musl_deb() {
-                curl --proto '=https' --tlsv1.2 -fsSL "$MUSL_DEB_BASE/$1" -o "$debs/$1"
-                printf '%s  %s\n' "$2" "$debs/$1" | sha256sum -c -
+                local file="$debs/$1"
+                if ! printf '%s  %s\n' "$2" "$file" | sha256sum -c --status -; then
+                  curl --proto '=https' --tlsv1.2 -fsSL "$MUSL_DEB_BASE/$1" -o "$file"
+                  printf '%s  %s\n' "$2" "$file" | sha256sum -c -
+                fi
               }
               fetch_musl_deb "musl_${MUSL_TOOLS_VERSION}_amd64.deb" \
                 "11540d5b484ae7e849232f4fbc18511bfa1d47ab764443aa0cc379f221c19110"
