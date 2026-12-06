@@ -29,6 +29,22 @@ fn step_names<'a>(workflow: &'a serde_yaml::Value, job: &str) -> Vec<&'a str> {
         .collect()
 }
 
+fn workspace_compiles<'a>(workflow: &'a serde_yaml::Value, job: &str) -> Vec<&'a str> {
+    job_steps(workflow, job)
+        .iter()
+        .filter(|step| {
+            step.get("run")
+                .and_then(serde_yaml::Value::as_str)
+                .is_some_and(|run| {
+                    run.contains("bun run test")
+                        || run.contains("cargo test")
+                        || run.contains("cargo clippy")
+                })
+        })
+        .filter_map(|step| step.get("name").and_then(serde_yaml::Value::as_str))
+        .collect()
+}
+
 #[test]
 fn a_duplicate_run_for_one_commit_cancels_the_older_one() {
     let workflow = workflow();
@@ -55,12 +71,31 @@ fn a_duplicate_run_for_one_commit_cancels_the_older_one() {
 }
 
 #[test]
-fn the_workspace_gates_run_as_one_job() {
+fn the_lint_gate_compiles_beside_the_workspace_suite() {
     let workflow = workflow();
-    let names = step_names(&workflow, "rust");
-    for gate in ["Format", "Lint", "Test"] {
-        assert!(names.contains(&gate), "the {gate} step survives: {names:?}");
+    let rust = step_names(&workflow, "rust");
+    let lint = step_names(&workflow, "rust-lint");
+    for gate in ["Format", "Test"] {
+        assert!(rust.contains(&gate), "the {gate} step survives: {rust:?}");
     }
+    assert!(
+        lint.contains(&"Lint"),
+        "the clippy gate has its own job: {lint:?}"
+    );
+    assert!(
+        !rust.contains(&"Lint"),
+        "the suite job leaves the clippy compile to another job: {rust:?}"
+    );
+    assert_eq!(
+        workspace_compiles(&workflow, "rust"),
+        vec!["Test"],
+        "the suite job compiles the workspace once"
+    );
+    assert_eq!(
+        workspace_compiles(&workflow, "rust-lint"),
+        vec!["Lint"],
+        "the lint job compiles the workspace once"
+    );
 }
 
 #[test]
@@ -130,45 +165,60 @@ fn the_test_step_bounds_the_suite_to_a_share_of_the_host() {
 #[test]
 fn one_cache_serves_every_commit_for_a_lock_and_toolchain() {
     let workflow = workflow();
-    let steps = job_steps(&workflow, "rust");
-    let prepare = steps
-        .iter()
-        .find(|step| {
-            step.get("name").and_then(serde_yaml::Value::as_str)
-                == Some("Prepare the cargo build cache")
-        })
-        .expect("the rust job prepares the cargo target directory");
-    let script = prepare
-        .get("run")
-        .and_then(serde_yaml::Value::as_str)
-        .expect("the prepare step runs a script");
-    assert!(
-        script.contains("sha256sum Cargo.lock rust-toolchain.toml"),
-        "the cache is keyed by the lockfile and toolchain: {script}"
-    );
-    assert!(
-        script.contains("cache=\"$base/$lock\""),
-        "the cache path carries no commit: {script}"
-    );
-    assert!(
-        !script.contains("git rev-parse HEAD") && !script.contains("cp -a"),
-        "a later commit reuses the same cache instead of seeding a new one: {script}"
-    );
-    assert!(
-        script.contains("CARGO_TARGET_DIR") && script.contains("$GITHUB_ENV"),
-        "the prepare step exports the target directory to the gates: {script}"
+    let mut stages = Vec::new();
+    for job in ["rust", "rust-lint"] {
+        let prepare = job_steps(&workflow, job)
+            .iter()
+            .find(|step| {
+                step.get("name").and_then(serde_yaml::Value::as_str)
+                    == Some("Prepare the cargo build cache")
+            })
+            .unwrap_or_else(|| panic!("the {job} job prepares the cargo target directory"));
+        let script = prepare
+            .get("run")
+            .and_then(serde_yaml::Value::as_str)
+            .expect("the prepare step runs a script");
+        assert!(
+            script.contains("sha256sum Cargo.lock rust-toolchain.toml"),
+            "the cache is keyed by the lockfile and toolchain: {script}"
+        );
+        assert!(
+            script.contains("cache=\"$base/$lock-$DEVBOARD_CACHE_STAGE\""),
+            "the cache path carries no commit: {script}"
+        );
+        assert!(
+            !script.contains("git rev-parse HEAD") && !script.contains("cp -a"),
+            "a later commit reuses the same cache instead of seeding a new one: {script}"
+        );
+        assert!(
+            script.contains("CARGO_TARGET_DIR") && script.contains("$GITHUB_ENV"),
+            "the prepare step exports the target directory to the gates: {script}"
+        );
+        let stage = prepare
+            .get("env")
+            .and_then(|env| env.get("DEVBOARD_CACHE_STAGE"))
+            .and_then(serde_yaml::Value::as_str)
+            .unwrap_or_else(|| panic!("the {job} job names its cache stage"));
+        assert!(!stage.is_empty(), "the {job} job names a cache stage");
+        stages.push(stage.to_owned());
+    }
+    stages.sort();
+    stages.dedup();
+    assert_eq!(
+        stages.len(),
+        2,
+        "each gate builds in its own cache: {stages:?}"
     );
 }
 
 #[test]
-fn a_gate_holds_the_shared_cache_while_it_writes_or_runs() {
+fn a_gate_holds_its_shared_cache_while_it_writes_or_runs() {
     let workflow = workflow();
-    let steps = job_steps(&workflow, "rust");
-    for name in ["Lint", "Test"] {
-        let step = steps
+    for (job, name) in [("rust", "Test"), ("rust-lint", "Lint")] {
+        let step = job_steps(&workflow, job)
             .iter()
             .find(|step| step.get("name").and_then(serde_yaml::Value::as_str) == Some(name))
-            .unwrap_or_else(|| panic!("the {name} step exists"));
+            .unwrap_or_else(|| panic!("the {job} job runs the {name} step"));
         let script = step
             .get("run")
             .and_then(serde_yaml::Value::as_str)
@@ -208,20 +258,47 @@ fn the_toolchain_pin_names_an_exact_compiler_version() {
 }
 
 #[test]
-fn the_gate_installs_the_toolchain_the_commit_pins_before_it_gates() {
+fn every_rust_job_installs_the_toolchain_the_commit_pins_before_it_gates() {
     let workflow = workflow();
+    for (job, gate) in [("rust", "Test"), ("rust-lint", "Lint")] {
+        let steps = job_steps(&workflow, job);
+        let names: Vec<&str> = steps
+            .iter()
+            .filter_map(|step| step.get("name").and_then(serde_yaml::Value::as_str))
+            .collect();
+        let position = |name: &str| {
+            steps
+                .iter()
+                .position(|step| step.get("name").and_then(serde_yaml::Value::as_str) == Some(name))
+                .unwrap_or_else(|| panic!("the {job} job runs the {name} step: {names:?}"))
+        };
+        let install = position("Install the pinned Rust toolchain");
+        assert!(
+            install < position(gate),
+            "the pinned toolchain is resolved before {gate} in {job}: {names:?}"
+        );
+        let script = steps[install]
+            .get("run")
+            .and_then(serde_yaml::Value::as_str)
+            .expect("the install step runs a script");
+        assert!(
+            script.contains("rust-toolchain.toml") && script.contains("rustup toolchain install"),
+            "the step installs the pin the commit carries: {script}"
+        );
+        assert!(
+            script.contains("for tool in cargo rustc") && script.contains("--version"),
+            "the step proves both tools run the pinned version: {script}"
+        );
+    }
     let steps = job_steps(&workflow, "rust");
-    let names: Vec<&str> = steps
-        .iter()
-        .filter_map(|step| step.get("name").and_then(serde_yaml::Value::as_str))
-        .collect();
+    let names = step_names(&workflow, "rust");
     let install = steps
         .iter()
         .position(|step| {
             step.get("name").and_then(serde_yaml::Value::as_str)
                 == Some("Install the pinned Rust toolchain")
         })
-        .expect("the gate installs the pinned toolchain");
+        .expect("the rust job installs the pinned toolchain");
     let format = steps
         .iter()
         .position(|step| step.get("name").and_then(serde_yaml::Value::as_str) == Some("Format"))
@@ -229,18 +306,6 @@ fn the_gate_installs_the_toolchain_the_commit_pins_before_it_gates() {
     assert!(
         install < format,
         "the pinned toolchain is resolved before the gates: {names:?}"
-    );
-    let script = steps[install]
-        .get("run")
-        .and_then(serde_yaml::Value::as_str)
-        .expect("the install step runs a script");
-    assert!(
-        script.contains("rust-toolchain.toml") && script.contains("rustup toolchain install"),
-        "the step installs the pin the commit carries: {script}"
-    );
-    assert!(
-        script.contains("for tool in cargo rustc") && script.contains("--version"),
-        "the step proves both tools run the pinned version: {script}"
     );
 }
 

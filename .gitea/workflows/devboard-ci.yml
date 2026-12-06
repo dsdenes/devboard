@@ -41,14 +41,16 @@ jobs:
           done
       - name: Prepare the cargo build cache
         working-directory: .devboard
+        env:
+          DEVBOARD_CACHE_STAGE: test
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           base="${CARGO_TARGET_DIR:-$HOME/.cache/devboard-ci}/devboard-ci"
           lock="$(sha256sum Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)"
-          cache="$base/$lock"
+          cache="$base/$lock-$DEVBOARD_CACHE_STAGE"
           mkdir -p "$cache"
           touch "$cache"
-          find "$base" -mindepth 1 -maxdepth 1 -type d -name '????????????????' -mmin +60 \
+          find "$base" -mindepth 1 -maxdepth 1 -type d -name '????????????????-*' -mmin +60 \
             -printf '%T@ %f\n' | sort -rn | tail -n +4 | cut -d' ' -f2- \
             | while read -r stale; do rm -rf "$base/$stale"; done
           printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
@@ -60,11 +62,6 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           cargo fmt --check --all
-      - name: Lint
-        working-directory: .devboard
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          flock "$CARGO_TARGET_DIR.lock" cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         working-directory: .devboard
         # The workspace runner builds every test binary, runs up to one per
@@ -78,6 +75,42 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           flock "$CARGO_TARGET_DIR.lock" bun run test
+
+  rust-lint:
+    runs-on: host
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install the pinned Rust toolchain
+        working-directory: .devboard
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          channel="$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install
+          for tool in cargo rustc; do
+            test "$("$tool" --version | cut -d' ' -f2)" = "$channel"
+          done
+      - name: Prepare the cargo build cache
+        working-directory: .devboard
+        env:
+          DEVBOARD_CACHE_STAGE: lint
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          base="${CARGO_TARGET_DIR:-$HOME/.cache/devboard-ci}/devboard-ci"
+          lock="$(sha256sum Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)"
+          cache="$base/$lock-$DEVBOARD_CACHE_STAGE"
+          mkdir -p "$cache"
+          touch "$cache"
+          find "$base" -mindepth 1 -maxdepth 1 -type d -name '????????????????-*' -mmin +60 \
+            -printf '%T@ %f\n' | sort -rn | tail -n +4 | cut -d' ' -f2- \
+            | while read -r stale; do rm -rf "$base/$stale"; done
+          printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
+      - name: Lint
+        working-directory: .devboard
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          flock "$CARGO_TARGET_DIR.lock" cargo clippy --workspace --all-targets -- -D warnings
 
   client:
     runs-on: host
