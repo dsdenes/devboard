@@ -188,7 +188,22 @@ jobs:
             "$RUNNER_TEMP/rustup-init" -y --default-toolchain none
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
+      - name: Restore dist cache
+        id: dist-cache
+        shell: bash
+        run: |
+          mkdir -p ~/.cargo/bin
+          if gh run download "${{ needs.plan.outputs.dist-cache-run }}" --name cargo-dist-cache-0.28.0 --dir ~/.cargo/bin \
+            && chmod +x ~/.cargo/bin/dist \
+            && "$HOME/.cargo/bin/dist" --version > /dev/null 2>&1; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -f ~/.cargo/bin/dist
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install dist
+        if: steps.dist-cache.outputs.hit != 'true'
+        shell: bash
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest
       - name: Fetch local artifacts
