@@ -7786,12 +7786,72 @@ fn sync_codebase_busy(app: &Arc<App>, mode: &Arc<Mode>) {
         .send_all(json!({"type": "codebaseState", "state": payload}), None);
 }
 
+fn migrated_manifest_path(root: &Path, text: &str) -> Option<String> {
+    let rest = text.strip_prefix(".omp/discover/")?;
+    if root.join(text).exists() {
+        return None;
+    }
+    let current = format!(".omp/codebase/{rest}");
+    root.join(&current).exists().then_some(current)
+}
+
+fn repair_legacy_manifest_value(root: &Path, value: &mut Value) -> bool {
+    match value {
+        Value::String(text) => match migrated_manifest_path(root, text) {
+            Some(current) => {
+                *text = current;
+                true
+            }
+            None => false,
+        },
+        Value::Array(entries) => {
+            let mut changed = false;
+            for entry in entries {
+                changed |= repair_legacy_manifest_value(root, entry);
+            }
+            changed
+        }
+        Value::Object(entries) => {
+            let mut changed = false;
+            for entry in entries.values_mut() {
+                changed |= repair_legacy_manifest_value(root, entry);
+            }
+            changed
+        }
+        _ => false,
+    }
+}
+
+fn repair_legacy_manifest_paths(root: &Path) {
+    let path = root.join(".omp").join("codebase").join("manifest.json");
+    let Ok(source) = fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(mut manifest) = serde_json::from_str::<Value>(&source) else {
+        return;
+    };
+    let Some(paths) = manifest.get_mut("paths") else {
+        return;
+    };
+    if !repair_legacy_manifest_value(root, paths) {
+        return;
+    }
+    let temporary = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    if fs::write(&temporary, render_json(&manifest)).is_err() {
+        return;
+    }
+    if fs::rename(&temporary, &path).is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+}
+
 fn migrate_legacy_paths(repo_dir: &Path, state_dir: &Path) {
     let legacy = repo_dir.join(".omp").join("discover");
     let current = repo_dir.join(".omp").join("codebase");
     if legacy.exists() && !current.exists() {
         let _ = fs::rename(&legacy, &current);
     }
+    repair_legacy_manifest_paths(repo_dir);
     let legacy_remote = state_dir.join("discover-remote");
     let current_remote = state_dir.join("codebase-remote");
     if legacy_remote.exists() && !current_remote.exists() {
@@ -7810,6 +7870,7 @@ fn migrate_legacy_paths(repo_dir: &Path, state_dir: &Path) {
             if old.exists() && !new.exists() {
                 let _ = fs::rename(&old, &new);
             }
+            repair_legacy_manifest_paths(&entry.path());
         }
     }
 }

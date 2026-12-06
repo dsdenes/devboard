@@ -5643,6 +5643,21 @@ async fn a_served_checkout_migrates_the_artifact_root_state_keys_and_scratch_roo
         &repo.join(".omp/discover/glossary/orders.glossary.yaml"),
         "boundedContext: orders\n",
     );
+    let legacy_manifest = json!({
+        "schemaVersion": 1,
+        "paths": {
+            "manifest": ".omp/discover/manifest.json",
+            "sheet": ".omp/discover/sheet.json",
+            "decisions": ".omp/discover/decisions.json",
+            "glossaries": [".omp/discover/glossary/orders.glossary.yaml"],
+            "baselines": {},
+            "live": {},
+        },
+    });
+    write(
+        &repo.join(".omp/discover/manifest.json"),
+        &serde_json::to_string_pretty(&legacy_manifest).expect("a legacy manifest"),
+    );
     assert!(!repo.join(".omp/codebase").exists());
 
     let state = repo.join("state");
@@ -5692,6 +5707,21 @@ async fn a_served_checkout_migrates_the_artifact_root_state_keys_and_scratch_roo
     assert!(
         !repo.join(".omp/discover").exists(),
         "no legacy root remains"
+    );
+    let repaired: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo.join(".omp/codebase/manifest.json"))
+            .expect("the repaired manifest"),
+    )
+    .expect("a JSON manifest");
+    assert_eq!(
+        repaired["paths"]["manifest"],
+        json!(".omp/codebase/manifest.json"),
+        "the manifest names itself at the new root"
+    );
+    assert_eq!(
+        repaired["paths"]["glossaries"],
+        json!([".omp/codebase/glossary/orders.glossary.yaml"]),
+        "every moved glossary is repointed"
     );
     assert!(
         state
@@ -5763,6 +5793,58 @@ async fn a_served_checkout_migrates_the_artifact_root_state_keys_and_scratch_roo
     assert!(devboard::rest::ROUTES
         .iter()
         .any(|route| route.command == "getCodebase" && route.path == "/codebases/workspace"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_already_moved_manifest_still_naming_the_old_root_is_repaired() {
+    let scratch = Scratch::new("codebase-manifest-repair");
+    let repo = fixture_repo(&scratch, "repo", true);
+    let state = repo.join("state");
+    std::fs::create_dir_all(&state).expect("a state directory");
+    write(
+        &repo.join(".omp/codebase/glossary/background-automation.glossary.yaml"),
+        &glossary_document(
+            "background-automation",
+            &[("background-worker", "Background Worker")],
+        ),
+    );
+    let legacy_manifest = json!({
+        "schemaVersion": 1,
+        "fingerprint": "",
+        "publishedAt": "2026-01-01T00:00:00.000Z",
+        "runId": "run-legacy",
+        "sheetDigest": null,
+        "glossaryDigests": {},
+        "skills": [],
+        "paths": {
+            "manifest": ".omp/discover/manifest.json",
+            "sheet": ".omp/discover/sheet.json",
+            "decisions": ".omp/discover/decisions.json",
+            "glossaries": [".omp/discover/glossary/background-automation.glossary.yaml"],
+            "baselines": {},
+            "live": {},
+            "significance": ".omp/discover/significance.json",
+        },
+    });
+    write(
+        &repo.join(".omp/codebase/manifest.json"),
+        &serde_json::to_string_pretty(&legacy_manifest).expect("a legacy manifest"),
+    );
+    assert!(!repo.join(".omp/discover").exists());
+
+    let _app = App::new(
+        config(&repo, &state, format!("{} --discover", stub_agent())),
+        Journal::open(&state, &repo, 0),
+    );
+
+    let artifacts = devboard::codebase_mode::read_artifacts(&repo);
+    assert_eq!(artifacts.error, None);
+    let artifacts = artifacts.artifacts.expect("the publication is readable");
+    assert_eq!(artifacts.glossaries.len(), 1);
+    assert_eq!(
+        artifacts.manifest["paths"]["glossaries"],
+        json!([".omp/codebase/glossary/background-automation.glossary.yaml"])
+    );
 }
 
 #[test]
