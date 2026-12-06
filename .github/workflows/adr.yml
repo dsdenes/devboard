@@ -31,7 +31,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: mbeacom/adrkit@v0.20.0
+      - uses: mbeacom/adrkit@d94698cf4142133a166d4af4d33d06a660c2579f
         with:
           dir: adrs
           token: ${{ github.token }}
