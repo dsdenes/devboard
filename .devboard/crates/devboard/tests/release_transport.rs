@@ -3,7 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -33,6 +33,18 @@ fn archive() -> Vec<u8> {
 
 fn sha256(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
+}
+
+fn unpack_leftovers(state: &Path) -> Vec<String> {
+    std::fs::read_dir(state)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with("unpack-"))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// One tiny HTTP server: a Gitea release listing and its asset.
@@ -262,16 +274,14 @@ async fn a_truncated_artifact_read_is_a_transient_failure() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[tokio::test]
-async fn a_local_release_directory_installs_offline() {
-    let directory = root("local");
+fn local_release(directory: &Path, version: &str) -> devboard::release::ManifestSource {
     let bytes = archive();
     let target = devboard::release::current_target().unwrap();
     let name = format!("devboard-{target}.tar.xz");
     std::fs::write(directory.join(&name), &bytes).unwrap();
     let manifest = json!({
-        "version": "9.9.9",
-        "tag": "v9.9.9",
+        "version": version,
+        "tag": format!("v{version}"),
         "assets": [{
             "target": target,
             "url": name,
@@ -283,25 +293,61 @@ async fn a_local_release_directory_installs_offline() {
         serde_json::to_string(&manifest).unwrap(),
     )
     .unwrap();
-    let source = devboard::release::ManifestSource {
+    devboard::release::ManifestSource {
         base_url: String::new(),
         repository: "dsdenes/devboard".to_string(),
         token: None,
         timeout_ms: 1_000,
-        local_dir: Some(directory.clone()),
+        local_dir: Some(directory.to_path_buf()),
         forge: devboard::release::ReleaseForge::Gitea,
         download_base: String::new(),
         gitea_fallback: None,
-    };
+    }
+}
+
+#[tokio::test]
+async fn a_local_release_directory_installs_offline() {
+    let directory = root("local");
+    let source = local_release(&directory, "9.9.9");
     let release = devboard::release::latest_manifest(&source).await.unwrap();
     assert_eq!(release.version, "9.9.9");
     let prefix = directory.join("prefix");
-    let installed =
-        devboard::release::install_release(&source, &release, &prefix, &directory.join("state"))
-            .await
-            .unwrap();
+    let state = directory.join("state");
+    let installed = devboard::release::install_release(&source, &release, &prefix, &state)
+        .await
+        .unwrap();
     assert_eq!(installed, "9.9.9");
     assert!(prefix.join("bin/devboard").is_file());
+    assert!(
+        unpack_leftovers(&state).is_empty(),
+        "the install reclaims its unpack staging directory"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[tokio::test]
+async fn an_install_reclaims_abandoned_unpack_staging() {
+    let directory = root("unpack-reclaim");
+    let source = local_release(&directory, "9.9.9");
+    let release = devboard::release::latest_manifest(&source).await.unwrap();
+    let state = directory.join("state");
+    let abandoned = state.join(format!("unpack-{}", u32::MAX));
+    std::fs::create_dir_all(&abandoned).unwrap();
+    std::fs::write(abandoned.join("devboard"), b"#!/bin/sh\nexit 0\n").unwrap();
+    let prefix = directory.join("prefix");
+    for _ in 0..2 {
+        devboard::release::install_release(&source, &release, &prefix, &state)
+            .await
+            .unwrap();
+    }
+    assert!(
+        !abandoned.exists(),
+        "the abandoned staging directory is reclaimed"
+    );
+    assert!(
+        unpack_leftovers(&state).is_empty(),
+        "two installs leave no unpack directory"
+    );
     let _ = std::fs::remove_dir_all(&directory);
 }
 

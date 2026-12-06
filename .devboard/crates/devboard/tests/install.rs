@@ -1344,4 +1344,14 @@ fn update_installs_the_release_into_an_installed_host() {
         Some("99.0.0".to_string())
     );
     assert!(host.join(".devboard/bin/devboard").is_file());
+    let leftovers: Vec<String> = fs::read_dir(host.join(".devboard/.tmp"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("unpack-"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "the update leaves no unpack directory: {leftovers:?}"
+    );
 }

@@ -711,12 +711,14 @@ pub async fn install_release(
         .ok_or_else(|| format!("the release carries no artifact for {target}"))?;
     let bytes = download_release_asset(source, release, asset).await?;
     std::fs::create_dir_all(state_dir).map_err(|error| error.to_string())?;
+    reclaim_unpack_dirs(state_dir);
     std::fs::create_dir_all(prefix.join("bin")).map_err(|error| error.to_string())?;
     let archive = state_dir.join(format!("devboard-{}.archive", release.version));
     std::fs::write(&archive, &bytes).map_err(|error| error.to_string())?;
     let unpacked = unpack_binary(&archive, state_dir)?;
     let destination = prefix.join("bin").join("devboard");
     stage_binary(&unpacked, &destination)?;
+    let _ = std::fs::remove_dir_all(unpack_staging_dir(state_dir));
     write_installed_manifest(prefix, &release.version)?;
     let _ = std::fs::remove_file(&archive);
     Ok(release.version.clone())
@@ -753,11 +755,13 @@ pub async fn install_published_release(
         .ok_or_else(|| format!("the release carries no artifact for {target}"))?;
     let bytes = download_release_asset(source, release, asset).await?;
     std::fs::create_dir_all(state_dir).map_err(|error| error.to_string())?;
+    reclaim_unpack_dirs(state_dir);
     let archive = state_dir.join(format!("devboard-{}.archive", release.version));
     std::fs::write(&archive, &bytes).map_err(|error| error.to_string())?;
     let unpacked = unpack_binary(&archive, state_dir)?;
     let destination = published_release_binary(repo_dir, &release.version);
     stage_binary(&unpacked, &destination)?;
+    let _ = std::fs::remove_dir_all(unpack_staging_dir(state_dir));
     let _ = std::fs::remove_file(&archive);
     let _ = crate::version::reclaim_published_releases(
         repo_dir,
@@ -785,6 +789,35 @@ fn stage_binary(unpacked: &Path, destination: &Path) -> Result<(), String> {
     std::fs::rename(&staged, destination).map_err(|error| error.to_string())
 }
 
+fn unpack_staging_dir(staging: &Path) -> PathBuf {
+    staging.join(format!("unpack-{}", std::process::id()))
+}
+
+fn reclaim_unpack_dirs(staging: &Path) {
+    let Ok(entries) = std::fs::read_dir(staging) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("unpack-"))
+            .and_then(|pid| pid.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid == std::process::id() || crate::process::live_process(pid) {
+            continue;
+        }
+        if entry
+            .file_type()
+            .is_ok_and(|file_type| file_type.is_dir() && !file_type.is_symlink())
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Extracts the `devboard` binary from a release archive.
 ///
 /// cargo-dist publishes `.tar.xz`; older fixtures carry `.tar.gz`. The
@@ -808,7 +841,7 @@ fn unpack_tar<R: std::io::Read>(
     mut tar: tar::Archive<R>,
     staging: &Path,
 ) -> Result<PathBuf, String> {
-    let target = staging.join(format!("unpack-{}", std::process::id()));
+    let target = unpack_staging_dir(staging);
     let _ = std::fs::remove_dir_all(&target);
     let entries = tar.entries().map_err(|error| error.to_string())?;
     for entry in entries {
