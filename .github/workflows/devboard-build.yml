@@ -147,13 +147,24 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           submodules: recursive
+      - name: Fingerprint the cargo caches
+        id: cargo-cache
+        shell: bash
+        run: |
+          fingerprint=$(awk '
+            /^\[\[package\]\]$/ { member = 0 }
+            /^name = "(devboard|devboard-contract)"$/ { member = 1; next }
+            member && /^version = / { member = 0; next }
+            { print }
+          ' Cargo.lock | sha256sum | cut -c1-16)
+          printf 'lock=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
       - name: Restore cargo registry cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('.devboard/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-${{ steps.cargo-cache.outputs.lock }}
           restore-keys: |
             cargo-registry-${{ runner.os }}-
       - name: Restore cargo target cache
@@ -162,7 +173,7 @@ jobs:
           path: |
             .devboard/target/release
             .devboard/target/*-*
-          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ hashFiles('.devboard/Cargo.lock', '.devboard/rust-toolchain.toml') }}
+          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
             cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-
       - name: Restore cross-build cache
