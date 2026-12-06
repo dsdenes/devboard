@@ -15,20 +15,20 @@
 //! The served checkout is never edited: the worker only adds `/.worktree/` to
 //! its `.git/info/exclude`, moves no ref, and never touches the dashboard.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
 use super::release_train::{
-    acquire_lock, iso_from_millis, live_lock_owners, now_millis, worker_version_key,
-    write_json_atomic, AcquiredLock, AgentLifecycle, Clock, LockAcquisition, LockDetails,
-    LockOwner, LogFn,
+    acquire_lock, iso_from_millis, live_lock_owners, now_millis, parse_iso_millis,
+    worker_version_key, write_json_atomic, AcquiredLock, AgentLifecycle, Clock, LockAcquisition,
+    LockDetails, LockOwner, LogFn,
 };
 use super::worktrees::DEPLOY_WORKTREE_NAME;
 use super::WorkerInvocation;
@@ -120,6 +120,57 @@ pub fn activity_path(directory: &Path, id: &str) -> PathBuf {
 
 pub fn result_path(directory: &Path, id: &str) -> PathBuf {
     run_directory(directory, id).join("result.json")
+}
+
+pub fn prune_run_directories(directory: &Path) -> usize {
+    let Some(state) = read_state(directory) else {
+        return 0;
+    };
+    let mut keep: HashSet<String> = HashSet::new();
+    let mut oldest: Option<i64> = None;
+    for run in &state.runs {
+        keep.insert(run.id.clone());
+        if let Some(at) = run.started_at.as_deref().and_then(parse_iso_millis) {
+            oldest = Some(oldest.map_or(at, |current| current.min(at)));
+        }
+    }
+    let Some(oldest) = oldest else {
+        return 0;
+    };
+    let Ok(entries) = std::fs::read_dir(runs_directory(directory)) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if keep.contains(name) {
+            continue;
+        }
+        let age = run_id_millis(name).or_else(|| modified_millis(&path));
+        let Some(age) = age else {
+            continue;
+        };
+        if age < oldest && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn run_id_millis(id: &str) -> Option<i64> {
+    id.split('-').next()?.parse().ok()
+}
+
+fn modified_millis(path: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    let elapsed = modified.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(elapsed.as_millis()).ok()
 }
 
 /// The activity file of the run the worker record names as active.
@@ -1471,6 +1522,7 @@ impl DeployWorker {
             updated_at: started_at,
         });
         self.persist(&mut inner);
+        self.reclaim_runs();
         true
     }
 
@@ -1664,6 +1716,7 @@ impl DeployWorker {
             }
             self.persist(&mut inner);
         }
+        self.reclaim_runs();
         self.activity(&format!(
             "deploy run {} started for {} from {}",
             run_id,
@@ -1834,6 +1887,7 @@ impl DeployWorker {
             }
             self.persist(&mut inner);
         }
+        self.reclaim_runs();
         self.activity(&format!(
             "deploy run {} {} for {} from {}",
             run.id,
@@ -1917,6 +1971,15 @@ impl DeployWorker {
 
     fn activity(&self, line: &str) {
         (self.activity_callback())(line);
+    }
+
+    fn reclaim_runs(&self) {
+        let reclaimed = prune_run_directories(&self.directory);
+        if reclaimed > 0 {
+            (self.log)(&format!(
+                "deploy-on-main: reclaimed {reclaimed} run directories beyond the history"
+            ));
+        }
     }
 
     fn persist(&self, inner: &mut Inner) {

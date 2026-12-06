@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use devboard::workers::deploy_on_main::{
     deploy_directory, deploy_worktree_path, DeployRunInput, DeployRunResult, DeployRunState,
     DeployState, DeployWorker, DeployWorkerOptions, IssueRequest, RunDeployFn, RunFuture,
+    RUN_HISTORY_LIMIT,
 };
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -933,6 +934,64 @@ async fn old_records_are_backfilled_and_the_deploy_snapshot_lists_the_history() 
         !fixture.directory().join("settings.json").exists(),
         "no deploy settings file is created"
     );
+}
+
+#[tokio::test]
+async fn the_runs_directory_keeps_only_the_runs_the_history_retains() {
+    let fixture = Fixture::new("bounded-runs", true);
+    let (issue, _issues) = no_issues();
+    let tick = Arc::new(AtomicI64::new(1_700_000_000_000));
+    let clock = Arc::clone(&tick);
+    let executed = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&executed);
+    let runner: RunDeployFn = Arc::new(move |_input: DeployRunInput| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            DeployRunResult::Succeeded {
+                detail: Some("the fixture deployed".to_string()),
+            }
+        })
+    });
+    let mut options = DeployWorkerOptions::new(&fixture.repo, &fixture.state);
+    options.run_deploy = Some(runner);
+    options.file_issue = Some(issue);
+    options.control_poll_ms = Some(20);
+    options.now = Some(Arc::new(move || clock.load(Ordering::SeqCst)));
+    let worker = Arc::new(DeployWorker::new(options));
+    let task = spawn_worker(&worker);
+    wait_worker_started(&worker).await;
+
+    let total = RUN_HISTORY_LIMIT + 5;
+    for index in 0..total {
+        tick.fetch_add(60_000, Ordering::SeqCst);
+        fixture.commit(&format!("advance {index}"));
+        let started = Instant::now();
+        while executed.load(Ordering::SeqCst) < index + 1 || worker.active_run().is_some() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "run {} did not settle: {:#?}",
+                index + 1,
+                worker.current_state().runs
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    worker.stop().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+
+    assert_eq!(executed.load(Ordering::SeqCst), total);
+    let state = worker.current_state();
+    assert_eq!(state.runs.len(), RUN_HISTORY_LIMIT);
+    let mut kept: Vec<String> = state.runs.iter().map(|run| run.id.clone()).collect();
+    let mut on_disk: Vec<String> = std::fs::read_dir(fixture.directory().join("runs"))
+        .expect("the runs directory")
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    kept.sort();
+    on_disk.sort();
+    assert_eq!(on_disk, kept);
 }
 
 #[tokio::test]
