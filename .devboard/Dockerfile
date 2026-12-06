@@ -32,11 +32,11 @@ RUN set -eux; \
     arm64|aarch64) target=aarch64-unknown-linux-gnu ;; \
     *) printf 'unsupported architecture: %s\n' "${TARGETARCH:-$(uname -m)}" >&2; exit 1 ;; \
   esac; \
-  if [ -n "${DEVBOARD_VERSION:-}" ]; then \
-    base="https://github.com/dsdenes/devboard/releases/download/v${DEVBOARD_VERSION}"; \
-  else \
-    base="https://github.com/dsdenes/devboard/releases/latest/download"; \
+  if [ -z "${DEVBOARD_VERSION:-}" ]; then \
+    printf 'DEVBOARD_VERSION is required: pass --build-arg DEVBOARD_VERSION=<x.y.z>\n' >&2; \
+    exit 1; \
   fi; \
+  base="https://github.com/dsdenes/devboard/releases/download/v${DEVBOARD_VERSION}"; \
   curl -fsSL "${base}/devboard-manifest.json" -o /tmp/devboard-manifest.json; \
   url=$(jq -er --arg target "${target}" '.assets[] | select(.target == $target) | .url' /tmp/devboard-manifest.json); \
   digest=$(jq -er --arg target "${target}" '.assets[] | select(.target == $target) | .sha256' /tmp/devboard-manifest.json); \
