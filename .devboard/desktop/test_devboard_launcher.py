@@ -12,15 +12,17 @@ the git reads, and the build are all injected.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -45,6 +47,30 @@ class LauncherTest(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.fixture, ignore_errors=True)
 
+    def release_archive(self, binary: bytes = b"release binary") -> bytes:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:xz") as archive:
+            info = tarfile.TarInfo("devboard-x86_64-unknown-linux-gnu/devboard")
+            info.size = len(binary)
+            info.mode = 0o755
+            archive.addfile(info, io.BytesIO(binary))
+        return buffer.getvalue()
+
+    def manifest_for(self, body: bytes, version: str = "1.48.1") -> dict:
+        target = "x86_64-unknown-linux-gnu"
+        return {
+            "version": version,
+            "tag": f"v{version}",
+            "assets": [
+                {
+                    "target": target,
+                    "url": "https://github.com/dsdenes/devboard/releases/download/"
+                    f"v{version}/devboard-{target}.tar.xz",
+                    "sha256": hashlib.sha256(body).hexdigest(),
+                }
+            ],
+        }
+
     # -- selection ---------------------------------------------------------
 
     def test_newer_tag_without_a_manifest_is_skipped_and_an_older_published_tag_wins(
@@ -64,10 +90,11 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "remote_reference", return_value=None), \
                 mock.patch.object(module, "read_manifest", side_effect=read), \
                 mock.patch.dict(os.environ, {"DEVBOARD_GITEA_URL": ""}, clear=False):
-            version, error = module.select_published_tag()
+            version, manifest, error = module.select_published_tag()
 
         self.assertEqual(error, "")
         self.assertEqual(version, "1.48.1")
+        self.assertEqual(manifest, {"version": "1.48.1"})
         self.assertEqual(
             reads,
             [
@@ -108,13 +135,14 @@ class LauncherTest(unittest.TestCase):
                                   ]) or list(urls)), \
                 mock.patch.object(module, "read_manifest", side_effect=read), \
                 mock.patch.dict(os.environ, {"DEVBOARD_GITEA_URL": "http://localhost:3001"}):
-            version, error = module.select_published_tag()
+            version, manifest, error = module.select_published_tag()
 
         self.assertEqual(error, "")
         self.assertEqual(version, "1.48.1")
         self.assertEqual(len(reads), 2)
         self.assertIn("github.com", reads[0])
         self.assertTrue(reads[1].startswith("http://localhost:3001/"))
+        self.assertEqual(manifest, {"version": "1.48.1"})
 
     def test_no_qualifying_tag_builds_and_starts_nothing(self) -> None:
         module = self.module
@@ -132,8 +160,9 @@ class LauncherTest(unittest.TestCase):
                                                  "github")]), \
                 mock.patch.object(module, "read_manifest",
                                   return_value=(None, "unreachable", True)), \
-                mock.patch.object(module, "build_release",
-                                  side_effect=lambda version: built.append(version)), \
+                mock.patch.object(module, "install_release",
+                                  side_effect=lambda version, manifest:
+                                  built.append(version)), \
                 mock.patch.object(module, "start",
                                   side_effect=lambda binary, version=None:
                                   started.append(str(binary))), \
@@ -177,11 +206,12 @@ class LauncherTest(unittest.TestCase):
         module = self.module
         with mock.patch.object(module, "run_git",
                               return_value=(128, "", "fatal: could not read from remote")), \
-                mock.patch.object(module, "build_release",
-                                  side_effect=AssertionError("no build may run")):
-            version, error = module.select_published_tag()
+                mock.patch.object(module, "install_release",
+                                  side_effect=AssertionError("no install may run")):
+            version, manifest, error = module.select_published_tag()
 
         self.assertIsNone(version)
+        self.assertIsNone(manifest)
         self.assertIn("git fetch --tags origin failed", error)
 
     def test_an_unreachable_forge_stops_the_selection_after_one_tag(self) -> None:
@@ -197,10 +227,10 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "github_repository", return_value="dsdenes/devboard"), \
                 mock.patch.object(module, "remote_reference", return_value=None), \
                 mock.patch.object(module, "read_manifest", side_effect=read), \
-                mock.patch.object(module, "build_release",
-                                  side_effect=AssertionError("no build may run")), \
+                mock.patch.object(module, "install_release",
+                                  side_effect=AssertionError("no install may run")), \
                 mock.patch.dict(os.environ, {"DEVBOARD_GITEA_URL": ""}):
-            version, error = module.select_published_tag()
+            version, manifest, error = module.select_published_tag()
 
         self.assertIsNone(version)
         self.assertIn("unreachable", error)
@@ -220,200 +250,146 @@ class LauncherTest(unittest.TestCase):
                 mock.patch.object(module, "remote_reference", return_value=None), \
                 mock.patch.object(module, "read_manifest", side_effect=read), \
                 mock.patch.dict(os.environ, {"DEVBOARD_GITEA_URL": ""}):
-            version, error = module.select_published_tag()
+            version, manifest, error = module.select_published_tag()
 
         self.assertEqual(error, "")
         self.assertEqual(version, "1.48.1")
+        self.assertEqual(manifest, {"version": "1.48.1"})
 
     # -- build -------------------------------------------------------------
 
-    def test_the_build_argv_is_the_release_profile_and_the_binary_is_a_release(
+    def test_install_release_writes_the_verified_artifact_below_releases(
         self,
     ) -> None:
         module = self.module
-        worktree = self.fixture / "published" / "v1.48.1"
-        harness = worktree / ".devboard"
-        harness.mkdir(parents=True)
-        cargo = self.fixture / "bin" / "cargo"
-        cargo.parent.mkdir(parents=True)
-        cargo.write_text("#!/bin/sh\n", encoding="utf-8")
-        cargo.chmod(0o755)
-        calls: list[tuple[list[str], str]] = []
+        published = self.fixture / "published"
+        body = self.release_archive()
+        manifest = self.manifest_for(body)
+        reclaimed: list[Path] = []
 
-        def run(command, **options):
-            calls.append((list(command), str(options.get("cwd"))))
-            binary = Path(options["cwd"]) / "target" / "release" / "devboard"
-            binary.parent.mkdir(parents=True, exist_ok=True)
-            binary.write_bytes(b"release")
-            return types.SimpleNamespace(returncode=0, stdout="Finished", stderr="")
-
-        with mock.patch.object(module, "worktree_for",
-                              return_value=(worktree, "c" * 40, "")), \
-                mock.patch.object(module, "checkout_problem", return_value=""), \
-                mock.patch.object(module.shutil, "which", lambda name: str(cargo)), \
-                mock.patch.object(module.subprocess, "run", side_effect=run), \
+        with mock.patch.object(module, "PUBLISHED", published), \
+                mock.patch.object(module, "current_target",
+                                  return_value="x86_64-unknown-linux-gnu"), \
+                mock.patch.object(module, "download_artifact",
+                                  return_value=(body, "")), \
+                mock.patch.object(module, "reclaim_published",
+                                  side_effect=lambda keep=None, pin=None:
+                                  reclaimed.append(pin) or []), \
                 mock.patch.object(module, "log", lambda message: None):
-            binary, error = module.build_release("1.48.1")
+            binary, error = module.install_release("1.48.1", manifest)
+
+        expected = published / ".releases" / "v1.48.1" / "devboard"
+        self.assertEqual(error, "")
+        self.assertEqual(binary, expected)
+        self.assertEqual(expected.read_bytes(), b"release binary")
+        self.assertTrue(expected.stat().st_mode & 0o111)
+        self.assertFalse((published / "v1.48.1").exists())
+        self.assertEqual(reclaimed, [published / ".releases" / "v1.48.1"])
+
+    def test_download_artifact_rejects_bytes_that_do_not_match_the_manifest(
+        self,
+    ) -> None:
+        module = self.module
+        asset = {
+            "url": "https://github.com/dsdenes/devboard/releases/download/"
+            "v1.48.1/devboard-x86_64-unknown-linux-gnu.tar.xz",
+            "sha256": hashlib.sha256(b"expected").hexdigest(),
+        }
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *arguments):
+                return False
+
+            def read(self):
+                return b"tampered"
+
+        with mock.patch.object(module, "remote_reference", return_value=None), \
+                mock.patch.dict(os.environ, {"DEVBOARD_GITEA_URL": ""}), \
+                mock.patch.object(module, "urlopen", return_value=Response()):
+            body, error = module.download_artifact("1.48.1", asset)
+
+        self.assertIsNone(body)
+        self.assertIn("manifest digest", error)
+
+    def test_the_artifact_falls_back_to_the_gitea_release_address(self) -> None:
+        module = self.module
+        url = (
+            "https://github.com/dsdenes/devboard/releases/download/"
+            "v1.48.1/devboard-x86_64-unknown-linux-gnu.tar.xz"
+        )
+        with mock.patch.object(module, "remote_reference",
+                              return_value=("localhost:3001", "dsdenes/devboard")), \
+                mock.patch.dict(os.environ,
+                                {"DEVBOARD_GITEA_URL": "http://localhost:3001"}):
+            self.assertEqual(
+                module.artifact_urls("1.48.1", url),
+                [
+                    url,
+                    "http://localhost:3001/dsdenes/devboard/releases/download/"
+                    "v1.48.1/devboard-x86_64-unknown-linux-gnu.tar.xz",
+                ],
+            )
+
+    def test_an_installed_release_is_reused_without_another_download(self) -> None:
+        module = self.module
+        published = self.fixture / "published"
+        destination = published / ".releases" / "v1.48.1" / "devboard"
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes(b"already installed")
+        manifest = self.manifest_for(self.release_archive())
+
+        with mock.patch.object(module, "PUBLISHED", published), \
+                mock.patch.object(module, "current_target",
+                                  return_value="x86_64-unknown-linux-gnu"), \
+                mock.patch.object(module, "download_artifact",
+                                  side_effect=AssertionError("no download may run")), \
+                mock.patch.object(module, "reclaim_published", return_value=[]), \
+                mock.patch.object(module, "log", lambda message: None):
+            binary, error = module.install_release("1.48.1", manifest)
 
         self.assertEqual(error, "")
-        self.assertEqual(
-            binary, worktree / ".devboard" / "target" / "release" / "devboard"
-        )
-        self.assertEqual(
-            calls, [([str(cargo), "build", "--release", "-p", "devboard"], str(harness))]
-        )
+        self.assertEqual(binary, destination)
+        self.assertEqual(destination.read_bytes(), b"already installed")
 
-    def test_a_dirty_tag_worktree_refuses_to_build(self) -> None:
+    def test_a_manifest_without_this_platform_installs_nothing(self) -> None:
         module = self.module
         published = self.fixture / "published"
-        (published / "v1.48.1").mkdir(parents=True)
-        commit = "a" * 40
-        commands: list[tuple[str, ...]] = []
+        manifest = self.manifest_for(self.release_archive())
 
-        def git(*arguments: str, cwd=None, timeout: float = 0.0):
-            commands.append(arguments)
-            if arguments[:3] == ("rev-parse", "--verify", "--quiet"):
-                return 0, commit + "\n", ""
-            if arguments[:2] == ("rev-parse", "HEAD"):
-                return 0, commit + "\n", ""
-            return 0, " M .devboard/src/main.rs\n", ""
-
-        built: list[object] = []
         with mock.patch.object(module, "PUBLISHED", published), \
-                mock.patch.object(module, "run_git", side_effect=git), \
-                mock.patch.object(module.subprocess, "run",
-                                  side_effect=lambda *a, **k: built.append(a)), \
+                mock.patch.object(module, "current_target",
+                                  return_value="aarch64-apple-darwin"), \
+                mock.patch.object(module, "download_artifact",
+                                  side_effect=AssertionError("no download may run")), \
                 mock.patch.object(module, "log", lambda message: None):
-            path, _, error = module.worktree_for("1.48.1")
+            binary, error = module.install_release("1.48.1", manifest)
 
-        self.assertIsNone(path)
-        self.assertIn("local changes", error)
-        self.assertNotIn(("worktree", "add", "--detach", str(published / "v1.48.1"),
-                          "v1.48.1"), commands)
-        self.assertEqual(built, [])
+        self.assertIsNone(binary)
+        self.assertIn("carries no artifact for aarch64-apple-darwin", error)
+        self.assertFalse((published / ".releases").exists())
 
-    def test_a_clean_tag_worktree_is_reused_without_a_second_checkout(self) -> None:
+    def test_a_release_archive_is_unpacked_from_xz(self) -> None:
         module = self.module
-        published = self.fixture / "published"
-        worktree = published / "v1.48.1"
-        worktree.mkdir(parents=True)
-        commit = "b" * 40
-        commands: list[tuple[str, ...]] = []
-
-        def git(*arguments: str, cwd=None, timeout: float = 0.0):
-            commands.append(arguments)
-            if arguments[:3] == ("rev-parse", "--verify", "--quiet"):
-                return 0, commit + "\n", ""
-            if arguments[:2] == ("rev-parse", "HEAD"):
-                return 0, commit + "\n", ""
-            return 0, "", ""
-
-        with mock.patch.object(module, "PUBLISHED", published), \
-                mock.patch.object(module, "run_git", side_effect=git), \
-                mock.patch.object(module, "log", lambda message: None):
-            path, found, error = module.worktree_for("1.48.1")
+        binary, error = module.unpack_release_binary(
+            self.release_archive(b"released binary")
+        )
 
         self.assertEqual(error, "")
-        self.assertEqual(path, worktree)
-        self.assertEqual(found, commit)
-        self.assertFalse(any(command[:2] == ("worktree", "add") for command in commands))
-
-    def test_a_worktree_of_another_commit_is_never_deleted(self) -> None:
-        module = self.module
-        published = self.fixture / "published"
-        worktree = published / "v1.48.1"
-        worktree.mkdir(parents=True)
-
-        def git(*arguments: str, cwd=None, timeout: float = 0.0):
-            if arguments[:3] == ("rev-parse", "--verify", "--quiet"):
-                return 0, "c" * 40, ""
-            return 0, "d" * 40, ""
-
-        with mock.patch.object(module, "PUBLISHED", published), \
-                mock.patch.object(module, "run_git", side_effect=git), \
-                mock.patch.object(module, "log", lambda message: None):
-            path, _, error = module.worktree_for("1.48.1")
-
-        self.assertIsNone(path)
-        self.assertIn("not v1.48.1", error)
-        self.assertTrue(worktree.is_dir())
-
-    def test_a_release_run_keeps_only_the_newest_published_releases(self) -> None:
-        module = self.module
-        published = self.fixture / "published"
-        artifacts = published / ".releases"
-        for version in ("1.2.0", "1.9.0", "1.10.0", "1.11.0"):
-            (published / f"v{version}").mkdir(parents=True)
-            (artifacts / f"v{version}").mkdir(parents=True)
-        (published / "notes").mkdir()
-        commands: list[tuple[str, ...]] = []
-
-        def git(*arguments: str, cwd=None, timeout: float = 0.0):
-            commands.append(arguments)
-            return 1, "", "not a worktree"
-
-        with mock.patch.object(module, "PUBLISHED", published), \
-                mock.patch.object(module, "REPO", self.fixture), \
-                mock.patch.object(module, "run_git", side_effect=git), \
-                mock.patch.object(module, "log", lambda message: None):
-            removed = module.reclaim_published(2, pin=published / "v1.9.0")
-
-        self.assertEqual(
-            sorted(path.name for path in published.iterdir()),
-            [".releases", "notes", "v1.11.0", "v1.9.0"],
-        )
-        self.assertEqual(
-            sorted(path.name for path in artifacts.iterdir()),
-            ["v1.10.0", "v1.11.0"],
-        )
-        self.assertEqual(
-            sorted(path.name for path in removed),
-            ["v1.10.0", "v1.2.0", "v1.2.0", "v1.9.0"],
-        )
-        removals = [
-            command for command in commands
-            if command[:3] == ("worktree", "remove", "--force")
-        ]
-        self.assertEqual(len(removals), 2)
-
-    def test_checking_out_a_release_reclaims_the_older_trees(self) -> None:
-        module = self.module
-        published = self.fixture / "published"
-        for version in ("1.2.0", "1.9.0", "1.10.0", "1.11.0", "1.12.0"):
-            (published / f"v{version}").mkdir(parents=True)
-        commit = "e" * 40
-
-        def git(*arguments: str, cwd=None, timeout: float = 0.0):
-            if arguments[:3] == ("rev-parse", "--verify", "--quiet"):
-                return 0, commit + "\n", ""
-            if arguments[:2] == ("rev-parse", "HEAD"):
-                return 0, commit + "\n", ""
-            if arguments[:2] == ("status", "--porcelain"):
-                return 0, "", ""
-            return 1, "", "not a worktree"
-
-        with mock.patch.object(module, "PUBLISHED", published), \
-                mock.patch.object(module, "REPO", self.fixture), \
-                mock.patch.object(module, "run_git", side_effect=git), \
-                mock.patch.object(module, "log", lambda message: None):
-            path, found, error = module.worktree_for("1.10.0")
-
-        self.assertEqual(error, "")
-        self.assertEqual(path, published / "v1.10.0")
-        self.assertEqual(found, commit)
-        self.assertEqual(
-            sorted(item.name for item in published.iterdir()),
-            ["v1.10.0", "v1.11.0", "v1.12.0"],
-        )
+        self.assertEqual(binary, b"released binary")
 
     # -- the stack ---------------------------------------------------------
 
-    def test_no_debug_build_or_debug_binary_path_remains(self) -> None:
+    def test_the_launcher_runs_no_release_compile(self) -> None:
         source = LAUNCHER.read_text(encoding="utf-8")
         self.assertNotIn("target/debug", source)
         self.assertNotIn("target\" / \"debug", source)
-        self.assertNotRegex(source, r'"build"\s*,\s*"-p"')
-        self.assertRegex(source, r'"build",\s*"--release",\s*"-p",\s*"devboard"')
+        self.assertNotIn("BUILD_TIMEOUT", source)
+        self.assertNotIn('"build", "--release", "-p", "devboard"', source)
+        self.assertNotIn('"worktree", "add"', source)
+        self.assertIn('".releases"', source)
 
     def test_the_build_root_is_outside_every_swept_directory(self) -> None:
         module = self.module
@@ -447,9 +423,10 @@ class LauncherTest(unittest.TestCase):
 
         with mock.patch.object(module, "run_git", side_effect=git), \
                 mock.patch.object(module, "read_manifest", side_effect=read):
-            version, error = module.select_published_tag()
+            version, manifest, error = module.select_published_tag()
 
         self.assertIsNone(version)
+        self.assertIsNone(manifest)
         self.assertIn("no v<major>.<minor>.<patch> tag", error)
         self.assertEqual(seen, [])
 

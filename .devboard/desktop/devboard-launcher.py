@@ -36,12 +36,16 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
+import io
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import signal
+import tarfile
 
 import subprocess
 import sys
@@ -79,7 +83,6 @@ GITHUB_URL = "https://github.com"
 RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 MANIFEST_TIMEOUT = 20.0
 FETCH_TIMEOUT = 300.0
-BUILD_TIMEOUT = 3600.0
 
 # The names that describe one live dashboard instance rather than the process
 # that carries them. The server resolves each for itself, so nothing this
@@ -469,13 +472,13 @@ def read_manifest(url: str) -> tuple[dict | None, str, bool]:
 
 def release_proof(
     version: str, github: bool = True
-) -> tuple[bool, str, bool, bool]:
+) -> tuple[dict | None, str, bool, bool]:
     """Whether one release is fully published, the concrete reason, whether any
     address gave a verdict, and whether GitHub was unreachable."""
     urls = published_manifest_urls(version, github)
     if not urls:
         return (
-            False,
+            None,
             "no public release address is known for this checkout",
             False,
             False,
@@ -488,9 +491,9 @@ def release_proof(
         if document is not None:
             named = document.get("version")
             if named == version:
-                return True, "", True, github_down
+                return document, "", True, github_down
             return (
-                False,
+                None,
                 f"{url} names version {named!r}, not {version!r}",
                 True,
                 github_down,
@@ -502,7 +505,7 @@ def release_proof(
             continue
         answered = True
         break
-    return False, reason or "no release manifest answered", answered, github_down
+    return None, reason or "no release manifest answered", answered, github_down
 
 
 def release_tags() -> tuple[list[str], str]:
@@ -523,21 +526,21 @@ def release_tags() -> tuple[list[str], str]:
     return tags, ""
 
 
-def select_published_tag() -> tuple[str | None, str]:
+def select_published_tag() -> tuple[str | None, dict | None, str]:
     """The newest tag whose release is fully published, never HEAD or a branch."""
     tags, error = release_tags()
     if error:
-        return None, error
+        return None, None, error
     if not tags:
-        return None, "the origin publishes no v<major>.<minor>.<patch> tag"
+        return None, None, "the origin publishes no v<major>.<minor>.<patch> tag"
     reasons = []
     github = True
     for tag in tags:
         version = tag[1:]
-        published, detail, answered, github_down = release_proof(version, github)
-        if published:
+        document, detail, answered, github_down = release_proof(version, github)
+        if document is not None:
             log(f"release: {tag} is published")
-            return version, ""
+            return version, document, ""
         log(f"release: skipping {tag}: {detail}")
         reasons.append(f"{tag}: {detail}")
         if github_down:
@@ -545,25 +548,10 @@ def select_published_tag() -> tuple[str | None, str]:
             # manifest is then the only proof, and no read of GitHub repeats.
             github = False
             if not answered:
-                return None, f"{tag}: the release manifest is unreachable: {detail}"
-    return None, (
+                return None, None, f"{tag}: the release manifest is unreachable: {detail}"
+    return None, None, (
         f"no published release among {len(tags)} tag(s); newest: {reasons[0]}"
     )
-
-
-def checkout_problem(path: Path, commit: str, tag: str) -> str:
-    """Why one tag worktree is not a clean checkout of its commit, or ''."""
-    code, head, error = run_git("rev-parse", "HEAD", cwd=path)
-    if code != 0:
-        return f"{path} is not a git worktree: {first_line(error)}"
-    if head.strip() != commit:
-        return f"{path} is checked out at {head.strip()[:12]}, not {tag}"
-    code, status, error = run_git("status", "--porcelain", cwd=path)
-    if code != 0:
-        return f"{path} has no readable status: {first_line(error)}"
-    if status.strip():
-        return f"{path} carries local changes; refusing to build unpublished code"
-    return ""
 
 
 def published_releases(root: Path) -> list[tuple[tuple[int, int, int], Path]]:
@@ -617,71 +605,127 @@ def reclaim_published(keep: int = PUBLISHED_KEEP, pin: Path | None = None) -> li
     return removed
 
 
-def worktree_for(version: str) -> tuple[Path | None, str, str]:
-    """The clean checkout of one release tag, created once and then reused."""
-    tag = f"v{version}"
-    path = PUBLISHED / tag
-    code, out, _ = run_git("rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}")
-    commit = out.strip()
-    if code != 0 or not commit:
-        return None, "", f"this checkout carries no commit for the tag {tag}"
-    if path.exists():
-        problem = checkout_problem(path, commit, tag)
-        if problem:
-            return None, "", problem
-        log(f"release: reusing {path}")
-    else:
-        PUBLISHED.mkdir(parents=True, exist_ok=True)
-        code, _, error = run_git(
-            "worktree", "add", "--detach", str(path), tag, timeout=FETCH_TIMEOUT
+def current_target() -> str | None:
+    machine = os.uname().machine
+    if machine == "amd64":
+        machine = "x86_64"
+    elif machine == "arm64":
+        machine = "aarch64"
+    if sys.platform.startswith("linux"):
+        libc = platform.libc_ver()[0].lower()
+        if "musl" in libc:
+            musl = True
+        elif libc:
+            musl = False
+        else:
+            musl = any(Path("/lib").glob("ld-musl-*")) or any(
+                Path("/lib64").glob("ld-musl-*")
+            )
+        return f"{machine}-unknown-linux-{'musl' if musl else 'gnu'}"
+    if sys.platform == "darwin":
+        return f"{machine}-apple-darwin"
+    return None
+
+
+def artifact_urls(version: str, url: str) -> list[str]:
+    urls = [url]
+    gitea = (os.environ.get("DEVBOARD_GITEA_URL") or "").strip().rstrip("/")
+    origin = remote_reference("origin")
+    if gitea and origin is not None:
+        name = url.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+        candidate = (
+            f"{gitea}/{origin[1]}/releases/download/v{version}/{name}"
         )
-        if code != 0:
-            return None, "", f"git worktree add {path} failed: {first_line(error) or code}"
-        problem = checkout_problem(path, commit, tag)
-        if problem:
-            return None, "", problem
-        log(f"release: checked out {tag} at {path}")
-    reclaim_published(pin=path)
-    return path, commit, ""
+        if candidate not in urls:
+            urls.append(candidate)
+    return urls
 
 
-def build_release(version: str) -> tuple[Path | None, str]:
-    """Builds one published tag's harness and names its release binary."""
-    worktree, commit, error = worktree_for(version)
-    if error or worktree is None:
-        return None, error
-    harness = worktree / ".devboard"
-    cargo = shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo")
-    if not Path(cargo).is_file():
-        return None, "cargo is not on PATH"
-    log(f"build: {cargo} build --release -p devboard in {harness}")
+def download_artifact(version: str, asset: dict) -> tuple[bytes | None, str]:
+    expected = str(asset.get("sha256") or "").strip().lower()
+    url = asset.get("url")
+    if not expected or not isinstance(url, str) or not url:
+        return None, "the manifest names no downloadable artifact"
+    failures: list[str] = []
+    for address in artifact_urls(version, url):
+        request = Request(address, headers={"Accept": "application/octet-stream"})
+        try:
+            with urlopen(request, timeout=FETCH_TIMEOUT) as response:
+                body = response.read()
+        except (HTTPError, URLError, OSError, ValueError) as error:
+            detail = getattr(error, "code", None) or getattr(error, "reason", error)
+            failures.append(f"{address}: {detail}")
+            continue
+        if hashlib.sha256(body).hexdigest() != expected:
+            failures.append(f"{address}: the bytes do not match the manifest digest")
+            continue
+        return body, ""
+    return None, "; ".join(failures) or "the artifact answered no download address"
+
+
+def unpack_release_binary(body: bytes) -> tuple[bytes | None, str]:
     try:
-        result = subprocess.run(
-            [cargo, "build", "--release", "-p", "devboard"],
-            cwd=str(harness),
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=BUILD_TIMEOUT,
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as archive:
+            for member in archive.getmembers():
+                if not member.isfile() or Path(member.name).name != "devboard":
+                    continue
+                handle = archive.extractfile(member)
+                if handle is None:
+                    continue
+                return handle.read(), ""
+    except (tarfile.TarError, OSError, EOFError) as error:
+        return None, f"the release archive could not be read: {error}"
+    return None, "the release archive carries no devboard binary"
+
+
+def install_release(version: str, manifest: dict) -> tuple[Path | None, str]:
+    target = current_target()
+    if target is None:
+        return None, (
+            f"unsupported platform: {sys.platform}-{os.uname().machine}"
         )
-    except (OSError, subprocess.SubprocessError) as error:
-        return None, f"the build did not run: {error}"
-    tail = (result.stdout + result.stderr).strip().splitlines()[-20:]
-    for line in tail:
-        log(f"build: {line}")
-    if result.returncode != 0:
-        reason = next(
-            (line.strip() for line in reversed(tail) if "error" in line.lower()),
-            tail[-1].strip() if tail else "the build failed",
-        )
-        return None, reason
-    binary = harness / "target" / "release" / "devboard"
-    if not binary.is_file():
-        return None, f"the build produced no binary at {binary}"
-    problem = checkout_problem(worktree, commit, f"v{version}")
-    if problem:
-        return None, problem
-    return binary, ""
+    assets = manifest.get("assets")
+    if not isinstance(assets, list):
+        return None, "the release manifest names no platform artifacts"
+    asset = next(
+        (
+            entry
+            for entry in assets
+            if isinstance(entry, dict) and entry.get("target") == target
+        ),
+        None,
+    )
+    if asset is None:
+        return None, f"the release carries no artifact for {target}"
+    directory = PUBLISHED / ".releases" / f"v{version}"
+    destination = directory / "devboard"
+    if destination.is_file():
+        log(f"release: reusing {destination}")
+        reclaim_published(pin=directory)
+        return destination, ""
+    body, error = download_artifact(version, asset)
+    if error or body is None:
+        return None, f"the {target} artifact could not be downloaded: {error}"
+    binary, error = unpack_release_binary(body)
+    if error or binary is None:
+        return None, error
+    staged = destination.with_name(
+        f".{destination.name}.new-{os.getpid()}-{time.time_ns()}"
+    )
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        staged.write_bytes(binary)
+        os.chmod(staged, 0o755)
+        os.replace(staged, destination)
+    except OSError as error:
+        try:
+            staged.unlink()
+        except OSError:
+            pass
+        return None, f"the release binary could not be installed at {destination}: {error}"
+    reclaim_published(pin=directory)
+    log(f"release: installed v{version} {target} at {destination}")
+    return destination, ""
 
 
 def install_canonical(binary: Path) -> str:
@@ -718,17 +762,17 @@ def install_canonical(binary: Path) -> str:
 
 def prepare_release() -> tuple[str | None, Path | None, str]:
     """The published version, its release binary, and a failure description."""
-    version, error = select_published_tag()
-    if error or version is None:
+    version, manifest, error = select_published_tag()
+    if error or version is None or manifest is None:
         return None, None, error
-    notify(TITLE, f"Building Devboard {version} from v{version}…")
-    binary, error = build_release(version)
+    notify(TITLE, f"Installing Devboard {version}…")
+    binary, error = install_release(version, manifest)
     if error or binary is None:
         return version, None, error
     problem = install_canonical(binary)
     if problem:
         return version, None, problem
-    log(f"release: {version} built from v{version} at {binary}")
+    log(f"release: {version} installed at {binary}")
     return version, binary, ""
 
 
