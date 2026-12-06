@@ -13,6 +13,9 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
 
+pub const REPLACEMENT_HANDOFF_VARIABLE: &str = "DEVBOARD_REPLACEMENT_HANDOFF_MS";
+pub const DASHBOARD_BIND_WAIT_MS: u64 = 5_000;
+
 /// The listener inputs a replacement inherits.
 #[derive(Debug, Clone)]
 pub struct RelaunchSettings {
@@ -208,6 +211,7 @@ fn instance_environment_names() -> Vec<String> {
         "DEVBOARD_HARNESS_VERSION",
         "DEVBOARD_LAUNCHED_RELEASE",
         "DEVBOARD_REPLACEMENT_READY_FILE",
+        REPLACEMENT_HANDOFF_VARIABLE,
         "DEVBOARD_CREDENTIALS_CLEARED",
     ]
     .iter()
@@ -407,10 +411,13 @@ pub async fn relaunch_confirmed(
     let mut extra: Vec<(&str, String)> = if stub == "never-ready" {
         Vec::new()
     } else {
-        vec![(
-            "DEVBOARD_REPLACEMENT_READY_FILE",
-            ready_file.to_string_lossy().into_owned(),
-        )]
+        vec![
+            (
+                "DEVBOARD_REPLACEMENT_READY_FILE",
+                ready_file.to_string_lossy().into_owned(),
+            ),
+            (REPLACEMENT_HANDOFF_VARIABLE, timeout_ms.to_string()),
+        ]
     };
     if let Some(version) = version {
         extra.push(("DEVBOARD_RUNNING_VERSION", version.to_string()));

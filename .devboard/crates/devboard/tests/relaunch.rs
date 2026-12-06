@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use devboard::relaunch::{
-    probe_ready, relaunch_confirmed, start_readiness_listener, RelaunchSettings,
+    probe_ready, relaunch_confirmed, spawn_replacement, start_readiness_listener, RelaunchSettings,
+    REPLACEMENT_HANDOFF_VARIABLE,
 };
 
 struct Scratch {
@@ -217,6 +218,74 @@ async fn a_confirmed_replacement_is_ready_before_its_startup_reaping_pass() {
     drop(held);
     let pid = wait_for_pid(&state);
     wait_for_startup_pass(&state);
+    stop(pid);
+}
+
+fn ready_port(ready_file: &Path) -> Option<u16> {
+    let text = std::fs::read_to_string(ready_file).ok()?;
+    let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    value.get("port")?.as_u64().map(|port| port as u16)
+}
+
+fn wait_for_ready_port(ready_file: &Path) -> u16 {
+    let deadline = Instant::now() + START_BUDGET;
+    loop {
+        if let Some(port) = ready_port(ready_file) {
+            return port;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the replacement announces its readiness port; marker {}",
+            ready_file.display()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[tokio::test]
+async fn a_confirmed_replacement_keeps_retrying_the_port_while_its_caller_holds_it() {
+    let scratch = scratch("handoff-wait");
+    let state = scratch.root.join("state");
+    let held = TcpListener::bind(("127.0.0.1", 0)).expect("a held dashboard port");
+    let port = held.local_addr().expect("an address").port();
+    let ready_file = state.join("replacement").join("ready.json");
+    let extra = [
+        (
+            "DEVBOARD_REPLACEMENT_READY_FILE",
+            ready_file.to_string_lossy().into_owned(),
+        ),
+        (REPLACEMENT_HANDOFF_VARIABLE, "20000".to_string()),
+    ];
+    let mut child =
+        spawn_replacement(&settings(&scratch.root, port), &extra).expect("a replacement");
+    let pid = child.id();
+    let announced = wait_for_ready_port(&ready_file);
+    assert!(
+        probe_ready(announced, Some(pid)).await,
+        "the replacement answers its caller's readiness probe"
+    );
+    assert_eq!(
+        wait_for_pid(&state),
+        pid,
+        "the replacement reaches the dashboard bind"
+    );
+    std::thread::sleep(Duration::from_secs(6));
+    assert!(
+        child
+            .try_wait()
+            .expect("the replacement's status")
+            .is_none(),
+        "the replacement still waits for the port its caller holds"
+    );
+    drop(held);
+    let deadline = Instant::now() + START_BUDGET;
+    while !probe_ready(port, Some(pid)).await {
+        assert!(
+            Instant::now() < deadline,
+            "the replacement serves the port once its caller releases it"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     stop(pid);
 }
 

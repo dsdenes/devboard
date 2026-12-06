@@ -226,6 +226,14 @@ async fn serve_command(args: &[String]) -> anyhow::Result<()> {
     // the lock until it exits — and before any listener, state write, or
     // worker. A second start is refused here and never signals the owner.
     let replacement = readiness.is_some();
+    let handoff_budget_ms = if replacement {
+        std::env::var(devboard::relaunch::REPLACEMENT_HANDOFF_VARIABLE)
+            .ok()
+            .and_then(|text| text.parse::<u64>().ok())
+    } else {
+        None
+    };
+    std::env::remove_var(devboard::relaunch::REPLACEMENT_HANDOFF_VARIABLE);
     std::env::remove_var("DEVBOARD_REPLACEMENT_READY_FILE");
     let guard_owner = devboard::instances::GuardOwner {
         pid: std::process::id(),
@@ -319,20 +327,22 @@ async fn serve_command(args: &[String]) -> anyhow::Result<()> {
     if configured_port != 0 {
         record_bound_port(configured_port);
     }
-    let mut listener = None;
-    for _attempt in 0..50 {
+    let bind_deadline = std::time::Instant::now()
+        + std::time::Duration::from_millis(
+            handoff_budget_ms.unwrap_or(devboard::relaunch::DASHBOARD_BIND_WAIT_MS),
+        );
+    let listener = loop {
         match devboard::http::bind(&config.hostname, config.port).await {
-            Ok(bound) => {
-                listener = Some(bound);
-                break;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse && _attempt < 49 => {
+            Ok(bound) => break bound,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AddrInUse
+                    && std::time::Instant::now() < bind_deadline =>
+            {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
             Err(error) => return Err(error).context("binding the dashboard listener"),
         }
-    }
-    let listener = listener.context("binding the dashboard listener")?;
+    };
     if let Some(task) = readiness.take() {
         task.abort();
     }
