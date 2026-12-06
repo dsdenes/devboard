@@ -62,6 +62,7 @@ PORT = int(os.environ.get("PORT") or 8080)
 ICON = HARNESS / "public" / "favicon.svg"
 CONTROL_DIR = STATE / "desktop"
 LOG = CONTROL_DIR / "launcher.log"
+LOG_LIMIT = 1024 * 1024
 TITLE = "Devboard"
 READY_TIMEOUT = 60.0
 # A publish-side bootstrap waits for the release run's result before it stops
@@ -102,13 +103,24 @@ INSTANCE_VARIABLES = (
 )
 
 
+def bound_log() -> None:
+    try:
+        CONTROL_DIR.mkdir(parents=True, exist_ok=True)
+        if LOG.stat().st_size >= LOG_LIMIT:
+            LOG.unlink()
+    except OSError:
+        pass
+
+
 def log(message: str) -> None:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
     line = f"{stamp} {message}"
     print(line, flush=True)
     try:
-        CONTROL_DIR.mkdir(parents=True, exist_ok=True)
+        bound_log()
         with open(LOG, "a", encoding="utf-8") as handle:
+            if handle.tell() + len(line.encode("utf-8")) + 1 > LOG_LIMIT:
+                handle.truncate(0)
             handle.write(line + "\n")
     except OSError:
         pass
@@ -790,6 +802,7 @@ def start(binary: Path, version: str | None = None) -> subprocess.Popen:
         environment["DEVBOARD_LAUNCHED_RELEASE"] = version
     environment.setdefault("ADRS_DIR", str(REPO / "adrs"))
     environment.setdefault("GOAL_FILE", str(REPO / "GOAL.md"))
+    bound_log()
     command = [
         str(binary),
         "serve",
@@ -908,6 +921,7 @@ def resolve_start() -> tuple[str | None, Path | None, str]:
 
 def run_lifecycle(open_when_started: bool) -> int:
     CONTROL_DIR.mkdir(parents=True, exist_ok=True)
+    bound_log()
     load_dotenv(REPO / ".env")
     lock = acquire_lock(CONTROL_DIR / "launcher.lock")
     if lock is None:

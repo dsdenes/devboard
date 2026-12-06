@@ -546,6 +546,78 @@ class LauncherTest(unittest.TestCase):
 
         self.assertNotIn("DEVBOARD_LAUNCHED_RELEASE", spawned["env"])
 
+    def test_a_log_line_never_grows_the_launcher_log_past_its_cap(self) -> None:
+        module = self.module
+        log = self.fixture / "launcher.log"
+        log.write_bytes(b"x" * (module.LOG_LIMIT - 1))
+
+        with mock.patch.object(module, "LOG", log), \
+                mock.patch.object(module, "CONTROL_DIR", self.fixture), \
+                mock.patch.object(sys, "stdout", io.StringIO()):
+            module.log("the line that does not fit")
+
+        self.assertLessEqual(log.stat().st_size, module.LOG_LIMIT)
+        self.assertIn("the line that does not fit", log.read_text())
+
+    def test_a_log_already_over_its_cap_is_truncated_by_a_later_line(self) -> None:
+        module = self.module
+        log = self.fixture / "launcher.log"
+        log.write_bytes(b"x" * (module.LOG_LIMIT * 2))
+
+        with mock.patch.object(module, "LOG", log), \
+                mock.patch.object(module, "CONTROL_DIR", self.fixture), \
+                mock.patch.object(sys, "stdout", io.StringIO()):
+            module.log("after the overflow")
+
+        lines = log.read_text().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].endswith("after the overflow"))
+
+    def test_start_truncates_a_log_that_outgrew_its_cap_before_it_hands_over_stdout(
+        self,
+    ) -> None:
+        module = self.module
+        log = self.fixture / "launcher.log"
+        log.write_bytes(b"x" * (module.LOG_LIMIT * 3))
+        spawned: dict = {}
+
+        class Spawned:
+            pid = 4242
+
+        def popen(command, **options):
+            spawned["stdout"] = options["stdout"]
+            return Spawned()
+
+        with mock.patch.object(module, "REPO", self.fixture / "repo"), \
+                mock.patch.object(module, "STATE", self.fixture / "state"), \
+                mock.patch.object(module, "LOG", log), \
+                mock.patch.object(module, "CONTROL_DIR", self.fixture), \
+                mock.patch.object(module.subprocess, "Popen", side_effect=popen):
+            module.start(Path("/bin/true"))
+
+        self.assertEqual(log.stat().st_size, 0)
+        self.assertEqual(spawned["stdout"].name, str(log))
+
+    def test_start_keeps_a_log_that_is_still_inside_its_cap(self) -> None:
+        module = self.module
+        log = self.fixture / "launcher.log"
+        log.write_bytes(b"kept line\n")
+
+        class Spawned:
+            pid = 4242
+
+        def popen(command, **options):
+            return Spawned()
+
+        with mock.patch.object(module, "REPO", self.fixture / "repo"), \
+                mock.patch.object(module, "STATE", self.fixture / "state"), \
+                mock.patch.object(module, "LOG", log), \
+                mock.patch.object(module, "CONTROL_DIR", self.fixture), \
+                mock.patch.object(module.subprocess, "Popen", side_effect=popen):
+            module.start(Path("/bin/true"))
+
+        self.assertEqual(log.read_bytes(), b"kept line\n")
+
     def test_open_page_names_the_plain_dashboard_url(self) -> None:
         module = self.module
         opened: list[list[str]] = []
