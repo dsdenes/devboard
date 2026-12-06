@@ -912,12 +912,7 @@ fn release_target_directory(
                 crate::journal::repo_key(repository)
             ))
         })
-        .unwrap_or_else(|| {
-            absolute_dir(repository)
-                .join(".devboard")
-                .join("target")
-                .join("release-suite")
-        })
+        .unwrap_or_else(|| absolute_dir(dir).join("target").join("release-suite"))
 }
 
 impl SuiteAttempts for CommandAttempts<'_> {
@@ -1994,7 +1989,6 @@ Caused by:
         let harness = scratch_workspace("suite-own-target");
         let expected = std::path::absolute(&harness)
             .expect("an absolute workspace")
-            .join(".devboard")
             .join("target")
             .join("release-suite")
             .to_string_lossy()
@@ -2053,15 +2047,20 @@ Caused by:
     }
 
     #[tokio::test]
-    async fn release_suite_persists_one_target_for_release_worktrees_without_a_build_root() {
-        let repository = scratch_workspace("suite-shared-fallback");
+    async fn release_suite_keeps_each_suite_checkout_target_without_a_build_root() {
+        let repository = scratch_workspace("suite-own-fallback");
         let first = repository.join(".worktree/release-one/.devboard");
         let second = repository.join(".worktree/release-two/.devboard");
         std::fs::create_dir_all(&first).expect("the first release worktree");
         std::fs::create_dir_all(&second).expect("the second release worktree");
-        let expected = std::path::absolute(&repository)
-            .expect("an absolute repository")
-            .join(".devboard")
+        let first_expected = std::path::absolute(&first)
+            .expect("an absolute checkout")
+            .join("target")
+            .join("release-suite")
+            .to_string_lossy()
+            .into_owned();
+        let second_expected = std::path::absolute(&second)
+            .expect("an absolute checkout")
             .join("target")
             .join("release-suite")
             .to_string_lossy()
@@ -2072,8 +2071,8 @@ Caused by:
             record_suite_attempt_for(first, Some(repository.clone()), &environment).await;
         let second_targets =
             record_suite_attempt_for(second, Some(repository.clone()), &environment).await;
-        assert_eq!(first_targets, vec![expected.clone(); first_targets.len()]);
-        assert_eq!(second_targets, vec![expected; second_targets.len()]);
+        assert_eq!(first_targets, vec![first_expected; first_targets.len()]);
+        assert_eq!(second_targets, vec![second_expected; second_targets.len()]);
 
         let _ = std::fs::remove_dir_all(&repository);
     }
