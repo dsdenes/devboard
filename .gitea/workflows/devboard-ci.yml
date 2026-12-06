@@ -33,6 +33,19 @@ jobs:
           for tool in cargo rustc; do
             test "$("$tool" --version | cut -d' ' -f2)" = "$channel"
           done
+      - name: Prepare the cargo build cache
+        working-directory: .devboard
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          base="${CARGO_TARGET_DIR:-$HOME/.cache/devboard-ci}/devboard-ci"
+          cache="$base/$(sha256sum Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)"
+          mkdir -p "$cache"
+          touch "$cache"
+          printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
+          find "$base" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
+          find "$base" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' \
+            | sort -rn | tail -n +4 | cut -d' ' -f2- \
+            | while read -r stale; do rm -rf "$base/$stale"; done
       - name: Format
         working-directory: .devboard
         # rustup installs the toolchain under `$HOME/.cargo/bin`, which a runner
