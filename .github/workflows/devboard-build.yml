@@ -162,18 +162,18 @@ jobs:
           path: |
             .devboard/target/release
             .devboard/target/*-*
-          key: cargo-target-${{ runner.os }}-${{ join(matrix.targets, '-') }}-${{ hashFiles('.devboard/Cargo.lock', '.devboard/rust-toolchain.toml') }}
+          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ hashFiles('.devboard/Cargo.lock', '.devboard/rust-toolchain.toml') }}
           restore-keys: |
-            cargo-target-${{ runner.os }}-${{ join(matrix.targets, '-') }}-
+            cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-
       - name: Restore Rust toolchain cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.rustup
             ~/.cargo/bin
-          key: rustup-${{ runner.os }}-${{ join(matrix.targets, '-') }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
-            rustup-${{ runner.os }}-${{ join(matrix.targets, '-') }}-
+            rustup-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-
       - name: Install Rust non-interactively if not already installed
         if: ${{ matrix.container }}
         shell: bash
