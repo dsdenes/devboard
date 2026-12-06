@@ -10,6 +10,7 @@ use devboard::instances::{
 use devboard::providers::{agent_directory, ProviderId};
 use devboard::workers::builds::{
     run_build_cleanup_with, run_build_cleanup_with_build_root, BuildCandidateKind, TargetLock,
+    RELEASE_SUITE_TARGET_MAX_BYTES,
 };
 use devboard::workers::watchdog::{
     apparent_tree_bytes, covered_state_dirs, epoch_ms, own_started_at, run_cleanup,
@@ -200,6 +201,14 @@ fn write_text(path: &Path, text: &str) {
         std::fs::create_dir_all(parent).expect("a fixture parent");
     }
     std::fs::write(path, text).expect("a fixture file");
+}
+
+fn write_sparse(path: &Path, bytes: u64) {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).expect("a fixture parent");
+    }
+    let file = std::fs::File::create(path).expect("a fixture file");
+    file.set_len(bytes).expect("a fixture length");
 }
 
 fn git(directory: &Path, args: &[&str]) -> String {
@@ -1464,6 +1473,141 @@ fn a_held_worktree_build_lock_keeps_its_build_output() {
         .removed
         .iter()
         .any(|candidate| candidate.kind == BuildCandidateKind::WorktreeTargetDebug));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn an_oversized_release_suite_target_leaves_and_a_bounded_one_stays() {
+    let directory = root("release-suite-target");
+    let repo = directory.join("repo");
+    let target = repo.join(".devboard/target/release-suite");
+    write_sparse(
+        &target.join("debug/deps/libdevboard-aaaaaaaaaaaaaaaa.rlib"),
+        RELEASE_SUITE_TARGET_MAX_BYTES + 1,
+    );
+
+    let dry = run_build_cleanup_with(&repo, true, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(target.exists(), "a dry run removes nothing");
+    assert!(
+        dry.candidates.iter().any(|candidate| candidate.kind
+            == BuildCandidateKind::ReleaseSuiteTarget
+            && candidate.path == target),
+        "{:?}",
+        dry.candidates
+    );
+    assert!(
+        dry.bytes_before > RELEASE_SUITE_TARGET_MAX_BYTES,
+        "the release suite target's bytes are counted: {}",
+        dry.bytes_before
+    );
+    assert_eq!(dry.bytes_after, 0, "the oversized target would leave");
+
+    let real = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(!target.exists(), "the oversized target leaves");
+    assert!(real.removed.iter().any(|candidate| candidate.kind
+        == BuildCandidateKind::ReleaseSuiteTarget
+        && candidate.path == target));
+
+    let bounded = root("release-suite-bounded");
+    let bounded_repo = bounded.join("repo");
+    let bounded_target = bounded_repo.join(".devboard/target/release-suite");
+    write_bytes(&bounded_target.join("debug/devboard"), 128);
+    let kept = run_build_cleanup_with(&bounded_repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(bounded_target.exists(), "a target under the cap stays");
+    assert!(!kept
+        .candidates
+        .iter()
+        .any(|candidate| candidate.kind == BuildCandidateKind::ReleaseSuiteTarget));
+    assert!(kept.bytes_before >= 128);
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&bounded);
+}
+
+#[test]
+fn a_held_release_suite_lock_keeps_its_target() {
+    let directory = root("release-suite-lock");
+    let repo = directory.join("repo");
+    let target = repo.join(".devboard/target/release-suite");
+    let profile = target.join("debug");
+    write_sparse(
+        &profile.join("deps/libdevboard-aaaaaaaaaaaaaaaa.rlib"),
+        RELEASE_SUITE_TARGET_MAX_BYTES + 1,
+    );
+    let held = TargetLock::acquire(&profile)
+        .expect("the lock file")
+        .expect("the lock");
+
+    let busy = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    assert!(target.exists(), "a running suite keeps its target");
+    assert!(
+        !busy
+            .candidates
+            .iter()
+            .any(|candidate| candidate.kind == BuildCandidateKind::ReleaseSuiteTarget),
+        "{:?}",
+        busy.candidates
+    );
+    assert!(busy.removed.is_empty());
+
+    drop(held);
+
+    let mut after = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+    for _ in 0..50 {
+        if target.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            after = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| Vec::new());
+        } else {
+            break;
+        }
+    }
+    assert!(!target.exists(), "the target leaves once the lock is free");
+    assert!(after
+        .removed
+        .iter()
+        .any(|candidate| candidate.kind == BuildCandidateKind::ReleaseSuiteTarget));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_worktree_release_suite_target_leaves_when_nothing_works_in_it() {
+    let directory = root("worktree-release-suite");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let abandoned = add_worktree(&repo, "abandoned-suite", "abandoned-suite-branch");
+    let taken = add_worktree(&repo, "taken-suite", "taken-suite-branch");
+    let abandoned_target = abandoned.join(".devboard/target/release-suite");
+    write_bytes(&abandoned_target.join("debug/devboard"), 96);
+    let taken_target = taken.join(".devboard/target/release-suite");
+    write_bytes(&taken_target.join("debug/devboard"), 96);
+
+    let busy = taken.clone();
+    let dry = run_build_cleanup_with(&repo, true, u64::MAX, &|_| false, &|| vec![busy.clone()]);
+    assert!(abandoned_target.exists() && taken_target.exists());
+    assert!(
+        dry.candidates.iter().any(|candidate| candidate.kind
+            == BuildCandidateKind::ReleaseSuiteTarget
+            && candidate.path == abandoned_target),
+        "{:?}",
+        dry.candidates
+    );
+    assert!(!dry
+        .candidates
+        .iter()
+        .any(|candidate| candidate.path == taken_target));
+
+    let busy = taken.clone();
+    let real = run_build_cleanup_with(&repo, false, u64::MAX, &|_| false, &|| vec![busy.clone()]);
+    assert!(
+        !abandoned_target.exists(),
+        "the idle worktree's release suite target leaves"
+    );
+    assert!(real.removed.iter().any(|candidate| candidate.kind
+        == BuildCandidateKind::ReleaseSuiteTarget
+        && candidate.path == abandoned_target));
+    assert!(
+        taken_target.exists(),
+        "the worktree a live process works in keeps its target"
+    );
     let _ = std::fs::remove_dir_all(&directory);
 }
 

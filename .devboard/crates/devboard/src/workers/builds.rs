@@ -40,6 +40,8 @@ use std::time::UNIX_EPOCH;
 /// The most bytes `target/debug` may keep after one pass.
 pub const TARGET_DEBUG_MAX_BYTES: u64 = 21_474_836_480;
 
+pub const RELEASE_SUITE_TARGET_MAX_BYTES: u64 = 8_589_934_592;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildCandidateKind {
     /// A superseded `deps` artifact.
@@ -53,6 +55,7 @@ pub enum BuildCandidateKind {
     /// One checkout's whole build directory under the configured build root,
     /// removed because that checkout no longer exists.
     RetiredCheckout,
+    ReleaseSuiteTarget,
 }
 
 impl BuildCandidateKind {
@@ -62,6 +65,7 @@ impl BuildCandidateKind {
             Self::TargetDebug => "target-debug",
             Self::WorktreeTargetDebug => "worktree-target-debug",
             Self::RetiredCheckout => "retired-checkout",
+            Self::ReleaseSuiteTarget => "release-suite-target",
         }
     }
 }
@@ -282,6 +286,24 @@ fn worktree_debug_directories(root: &Path) -> Vec<(PathBuf, PathBuf)> {
     found
 }
 
+fn worktree_release_suite_directories(root: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let mut found = Vec::new();
+    for worktree in crate::workers::worktrees::worktree_directories(root) {
+        let target = worktree
+            .join(".devboard")
+            .join("target")
+            .join("release-suite");
+        let real_directory = std::fs::symlink_metadata(&target)
+            .map(|metadata| metadata.is_dir())
+            .unwrap_or(false);
+        if real_directory {
+            found.push((worktree, target));
+        }
+    }
+    found.sort();
+    found
+}
+
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -426,6 +448,114 @@ fn sweep_canonical_debug(
     0
 }
 
+fn sweep_release_suite_target(
+    target: &Path,
+    dry_run: bool,
+    max_bytes: u64,
+    report: &mut BuildCleanupReport,
+) -> (u64, u64) {
+    if !std::fs::symlink_metadata(target)
+        .map(|metadata| metadata.is_dir())
+        .unwrap_or(false)
+    {
+        return (0, 0);
+    }
+    let bytes = apparent_size(target);
+    if bytes <= max_bytes {
+        return (bytes, bytes);
+    }
+    let profile = target.join("debug");
+    let _lock = if profile.is_dir() {
+        match TargetLock::try_acquire(&profile, !dry_run) {
+            Ok(TargetLockTry::Acquired(lock)) => Some(lock),
+            Ok(TargetLockTry::Absent) => None,
+            Ok(TargetLockTry::Busy) => return (bytes, bytes),
+            Err(error) => {
+                report.errors.push(format!("{}: {error}", target.display()));
+                return (bytes, bytes);
+            }
+        }
+    } else {
+        None
+    };
+    let candidate = BuildCandidate {
+        path: target.to_path_buf(),
+        bytes,
+        kind: BuildCandidateKind::ReleaseSuiteTarget,
+    };
+    report.candidates.push(candidate.clone());
+    if dry_run {
+        return (bytes, 0);
+    }
+    match std::fs::remove_dir_all(target) {
+        Ok(()) => {
+            report.removed.push(candidate);
+            report.cap_removed = true;
+            (bytes, 0)
+        }
+        Err(error) => {
+            report.errors.push(format!("{}: {error}", target.display()));
+            (bytes, bytes)
+        }
+    }
+}
+
+fn sweep_worktree_build_target(
+    worktree: &Path,
+    target: &Path,
+    kind: BuildCandidateKind,
+    dry_run: bool,
+    busy: &[PathBuf],
+    min_age_ms: i64,
+    now: i64,
+    report: &mut BuildCleanupReport,
+) -> (u64, u64) {
+    let bytes = apparent_size(target);
+    let real = canonical(worktree);
+    if busy.iter().any(|directory| directory.starts_with(&real)) {
+        return (bytes, bytes);
+    }
+    if min_age_ms > 0 && now.saturating_sub(modified_ms(target)) < min_age_ms {
+        return (bytes, bytes);
+    }
+    let lock_directory = match kind {
+        BuildCandidateKind::ReleaseSuiteTarget => target.join("debug"),
+        _ => target.to_path_buf(),
+    };
+    let _lock = if lock_directory.is_dir() {
+        match TargetLock::try_acquire(&lock_directory, !dry_run) {
+            Ok(TargetLockTry::Acquired(lock)) => Some(lock),
+            Ok(TargetLockTry::Absent) => None,
+            Ok(TargetLockTry::Busy) => return (bytes, bytes),
+            Err(error) => {
+                report.errors.push(format!("{}: {error}", target.display()));
+                return (bytes, bytes);
+            }
+        }
+    } else {
+        None
+    };
+    let candidate = BuildCandidate {
+        path: target.to_path_buf(),
+        bytes,
+        kind,
+    };
+    report.candidates.push(candidate.clone());
+    if dry_run {
+        return (bytes, 0);
+    }
+    match std::fs::remove_dir_all(target) {
+        Ok(()) => {
+            report.removed.push(candidate);
+            (bytes, 0)
+        }
+        Err(error) => {
+            report.errors.push(format!("{}: {error}", target.display()));
+            (bytes, bytes)
+        }
+    }
+}
+
 /// Applies the build retention rule to the canonical checkout's
 /// `target/debug` and reclaims every worktree's build output that no live
 /// process is working in.
@@ -513,6 +643,13 @@ pub fn run_build_cleanup_with_build_root(
             canonical_after = sweep_canonical_debug(&debug, dry_run, max_bytes, &mut report);
         }
     }
+    let release_suite_target = root.join(".devboard").join("target").join("release-suite");
+    let (release_suite_before, release_suite_after) = sweep_release_suite_target(
+        &release_suite_target,
+        dry_run,
+        RELEASE_SUITE_TARGET_MAX_BYTES,
+        &mut report,
+    );
     let busy = busy_directories();
     let mut worktree_before = 0u64;
     let mut worktree_after = 0u64;
@@ -527,53 +664,32 @@ pub fn run_build_cleanup_with_build_root(
         live_checkouts.insert(crate::resources::checkout_build_name(worktree));
     }
     for (worktree, worktree_debug) in worktrees {
-        let bytes = apparent_size(&worktree_debug);
-        worktree_before += bytes;
-        let real = canonical(&worktree);
-        if busy.iter().any(|directory| directory.starts_with(&real)) {
-            worktree_after += bytes;
-            continue;
-        }
-        if min_age_ms > 0 && now.saturating_sub(modified_ms(&worktree_debug)) < min_age_ms {
-            worktree_after += bytes;
-            continue;
-        }
-        let candidate = BuildCandidate {
-            path: worktree_debug.clone(),
-            bytes,
-            kind: BuildCandidateKind::WorktreeTargetDebug,
-        };
-        // A build in this worktree holds its own lock, which the busy-directory
-        // list can miss between two samples. Take the lock first: the removal
-        // below then cannot unlink a running build's files.
-        let _lock = match TargetLock::try_acquire(&worktree_debug, !dry_run) {
-            Ok(TargetLockTry::Acquired(lock)) => Some(lock),
-            Ok(TargetLockTry::Absent) => None,
-            Ok(TargetLockTry::Busy) => {
-                worktree_after += bytes;
-                continue;
-            }
-            Err(error) => {
-                worktree_after += bytes;
-                report
-                    .errors
-                    .push(format!("{}: {error}", worktree_debug.display()));
-                continue;
-            }
-        };
-        report.candidates.push(candidate.clone());
-        if dry_run {
-            continue;
-        }
-        match std::fs::remove_dir_all(&worktree_debug) {
-            Ok(()) => report.removed.push(candidate),
-            Err(error) => {
-                worktree_after += bytes;
-                report
-                    .errors
-                    .push(format!("{}: {error}", worktree_debug.display()));
-            }
-        }
+        let (before, after) = sweep_worktree_build_target(
+            &worktree,
+            &worktree_debug,
+            BuildCandidateKind::WorktreeTargetDebug,
+            dry_run,
+            &busy,
+            min_age_ms,
+            now,
+            &mut report,
+        );
+        worktree_before += before;
+        worktree_after += after;
+    }
+    for (worktree, release_suite) in worktree_release_suite_directories(root) {
+        let (before, after) = sweep_worktree_build_target(
+            &worktree,
+            &release_suite,
+            BuildCandidateKind::ReleaseSuiteTarget,
+            dry_run,
+            &busy,
+            min_age_ms,
+            now,
+            &mut report,
+        );
+        worktree_before += before;
+        worktree_after += after;
     }
     let (retired_before, retired_after) = match build_root {
         Some(build_root) => sweep_retired_build_directories(
@@ -587,8 +703,9 @@ pub fn run_build_cleanup_with_build_root(
         ),
         None => (0, 0),
     };
-    report.bytes_before = canonical_before + worktree_before + retired_before;
-    report.bytes_after = canonical_after + worktree_after + retired_after;
+    report.bytes_before =
+        canonical_before + worktree_before + retired_before + release_suite_before;
+    report.bytes_after = canonical_after + worktree_after + retired_after + release_suite_after;
     report
 }
 
