@@ -116,6 +116,52 @@ fn agent<'a>(frames: &'a [Value], id: &str) -> Option<&'a Value> {
         .next_back()
 }
 
+async fn control_commands_until(directory: &Path, count: usize) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let commands: Vec<Value> = std::fs::read_dir(directory)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+                    .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if commands.len() >= count {
+            return commands;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{} holds {} command(s), not {count}",
+            directory.display(),
+            commands.len()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn make_fifo(path: &Path) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let name = CString::new(path.as_os_str().as_bytes()).expect("an encoded fifo path");
+    let status = unsafe { libc::mkfifo(name.as_ptr(), 0o600) };
+    assert_eq!(status, 0, "a fifo at {}", path.display());
+}
+
+async fn drain_fifo(path: PathBuf) {
+    tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        let mut writer = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("a fifo writer");
+        writer.write_all(b"{\"pid\":0}\n").expect("a fifo write");
+    })
+    .await
+    .expect("the fifo writer");
+}
+
 fn repo_key(repo: &Path) -> String {
     devboard::journal::repo_key(repo)
 }
@@ -1683,14 +1729,8 @@ async fn a_single_responsibility_page_open_pushes_the_worker_refresh() {
     )
     .await;
     let control = devboard::workers::single_responsibility::control_directory(&state, &repo);
-    let command = std::fs::read_dir(&control)
-        .expect("a control directory")
-        .filter_map(Result::ok)
-        .map(|entry| std::fs::read_to_string(entry.path()).expect("a command"))
-        .map(|text| serde_json::from_str::<Value>(&text).expect("JSON"))
-        .next()
-        .expect("a refresh command");
-    assert_eq!(command, json!({"type": "refresh"}));
+    let commands = control_commands_until(&control, 1).await;
+    assert_eq!(commands, vec![json!({"type": "refresh"})]);
     let all = frames(&mut inbox);
     assert!(agent(&all, "single-responsibility").is_some());
     unsafe {
@@ -3902,14 +3942,6 @@ async fn a_repeated_page_open_refresh_is_coalesced_for_the_family() {
         }),
     );
     let control = devboard::workers::single_responsibility::control_directory(&state, &repo);
-    let control_commands = || -> Vec<Value> {
-        std::fs::read_dir(&control)
-            .expect("a control directory")
-            .filter_map(Result::ok)
-            .map(|entry| std::fs::read_to_string(entry.path()).expect("a command"))
-            .map(|text| serde_json::from_str::<Value>(&text).expect("JSON"))
-            .collect()
-    };
     let (conn, mut inbox) = connection_for(&app).await;
 
     let first = Command::RefreshAgent {
@@ -3920,7 +3952,10 @@ async fn a_repeated_page_open_refresh_is_coalesced_for_the_family() {
     let opened = agent(&answered, "single-responsibility")
         .expect("the first refresh answers a snapshot")
         .clone();
-    assert_eq!(control_commands(), vec![json!({"type": "refresh"})]);
+    assert_eq!(
+        control_commands_until(&control, 1).await,
+        vec![json!({"type": "refresh"})]
+    );
 
     // One millisecond later, inside the interval: the answer repeats and no
     // worker refresh command is written.
@@ -3933,7 +3968,11 @@ async fn a_repeated_page_open_refresh_is_coalesced_for_the_family() {
         "a coalesced refresh answers the same agentState frame"
     );
     assert!(find(&repeated, "error").is_empty(), "{repeated:?}");
-    assert_eq!(control_commands(), vec![json!({"type": "refresh"})]);
+    assert_eq!(
+        control_commands_until(&control, 1).await.len(),
+        1,
+        "a coalesced refresh writes no worker refresh command"
+    );
 
     // Past the interval, the next page open starts the next refresh.
     tokio::time::sleep(Duration::from_millis(5_001)).await;
@@ -3941,10 +3980,50 @@ async fn a_repeated_page_open_refresh_is_coalesced_for_the_family() {
     let next = frames(&mut inbox);
     assert!(agent(&next, "single-responsibility").is_some());
     assert_eq!(
-        control_commands(),
+        control_commands_until(&control, 2).await,
         vec![json!({"type": "refresh"}), json!({"type": "refresh"})]
     );
     kill_stand_in(pid);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refresh_answers_before_the_worker_nudge_reads_the_lock_directory() {
+    let root = scratch("refresh-answer-first");
+    let app = app_at(&root);
+    let repo = root.join("repo");
+    devboard::agents_mode::poll_once(&app);
+    let (conn, mut inbox) = connection_for(&app).await;
+    devboard::agents_mode::handle(&app, &conn, &Command::GetAgents).await;
+    let _ = frames(&mut inbox);
+
+    let lock_directory = repo.join(".devboard").join(".tmp").join("release-flow");
+    std::fs::create_dir_all(&lock_directory).expect("a lock directory");
+    let fifo = lock_directory.join("lock.pending");
+    make_fifo(&fifo);
+
+    let answering = {
+        let app = Arc::clone(&app);
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            devboard::agents_mode::handle(
+                &app,
+                &conn,
+                &Command::RefreshAgent {
+                    id: Some(json!("release-flow")),
+                },
+            )
+            .await;
+        })
+    };
+    let answered = tokio::time::timeout(Duration::from_secs(2), inbox.recv()).await;
+    drain_fifo(fifo).await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), answering).await;
+    let text = answered
+        .expect("the refresh answer must not wait for the worker nudge")
+        .expect("an answered frame");
+    let frame: Value = serde_json::from_str(&text).expect("a JSON frame");
+    assert_eq!(frame["type"], json!("agentState"));
+    assert_eq!(frame["agent"]["id"], json!("release-flow"));
 }
 
 /* ------------------------------------------------------------------------ */

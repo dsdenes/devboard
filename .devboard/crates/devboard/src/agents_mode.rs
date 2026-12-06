@@ -2944,6 +2944,16 @@ impl Adapter {
         }
     }
 
+    fn claim_sync(&self) -> bool {
+        match self {
+            Adapter::Repo(family) => family.claim_sync(),
+            Adapter::Watchdog(family) => family.claim_sync(),
+            Adapter::Mcp(family) => family.claim_sync(),
+            Adapter::Release(family) => family.claim_sync(),
+            Adapter::Deploy(family) => family.claim_sync(),
+        }
+    }
+
     fn request_sync(&self) {
         match self {
             Adapter::Repo(family) => family.request_sync(),
@@ -3914,7 +3924,7 @@ impl AgentsMode {
         self.prompts.replay(conn);
     }
 
-    async fn handle(&self, conn: &Conn, command: &Command) -> bool {
+    async fn handle(self: &Arc<Self>, conn: &Conn, command: &Command) -> bool {
         match command {
             Command::GetAgents => {
                 self.answer_get_agents(conn);
@@ -3945,8 +3955,21 @@ impl AgentsMode {
                     conn.send(json!({"type": "error", "message": format!("Unknown background agent: {id}.")}));
                     return true;
                 };
-                adapter.request_sync();
+                let nudge = adapter.claim_sync();
                 self.answer_refresh(conn, adapter);
+                if nudge {
+                    let mode = Arc::clone(self);
+                    let adapter_id = adapter.id();
+                    tokio::task::spawn_blocking(move || {
+                        if let Some(adapter) = mode
+                            .adapters
+                            .iter()
+                            .find(|adapter| adapter.id() == adapter_id)
+                        {
+                            adapter.request_sync();
+                        }
+                    });
+                }
                 true
             }
             Command::StartAgent { id } => {
@@ -6154,14 +6177,6 @@ impl RepoFamily {
     }
 
     fn request_sync(&self) {
-        let now = (self.now)();
-        let allowed = match self.mutable.lock() {
-            Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
-            Err(_) => true,
-        };
-        if !allowed {
-            return;
-        }
         if self.family_id.uses_forge() {
             self.forge.request_sync_only();
         }
@@ -6170,6 +6185,14 @@ impl RepoFamily {
         }
         for owner in self.owned_owners() {
             let _ = write_command(&self.control_for(&owner), &json!({"type": "refresh"}));
+        }
+    }
+
+    fn claim_sync(&self) -> bool {
+        let now = (self.now)();
+        match self.mutable.lock() {
+            Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
+            Err(_) => true,
         }
     }
 
@@ -8189,13 +8212,14 @@ impl WatchdogFamily {
 
     /// A page opened this family: one forge nudge per interval.
     fn request_sync(&self) {
+        self.forge.request_sync_only();
+    }
+
+    fn claim_sync(&self) -> bool {
         let now = (self.now)();
-        let allowed = match self.mutable.lock() {
+        match self.mutable.lock() {
             Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
             Err(_) => true,
-        };
-        if allowed {
-            self.forge.request_sync_only();
         }
     }
 
@@ -9533,13 +9557,14 @@ impl McpFamily {
 
     /// A page opened this family: one forge nudge per interval.
     fn request_sync(&self) {
+        self.forge.request_sync_only();
+    }
+
+    fn claim_sync(&self) -> bool {
         let now = (self.now)();
-        let allowed = match self.mutable.lock() {
+        match self.mutable.lock() {
             Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
             Err(_) => true,
-        };
-        if allowed {
-            self.forge.request_sync_only();
         }
     }
 
@@ -11076,16 +11101,16 @@ impl ReleaseFamily {
     }
 
     fn request_sync(&self) {
-        let now = (self.now)();
-        let allowed = match self.mutable.lock() {
-            Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
-            Err(_) => true,
-        };
-        if !allowed {
-            return;
-        }
         for owner in self.owners() {
             let _ = write_command(&self.control_for(&owner), &json!({"type": "check"}));
+        }
+    }
+
+    fn claim_sync(&self) -> bool {
+        let now = (self.now)();
+        match self.mutable.lock() {
+            Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
+            Err(_) => true,
         }
     }
 
@@ -11871,19 +11896,19 @@ impl DeployFamily {
     }
 
     fn request_sync(&self) {
-        let now = (self.now)();
-        let allowed = match self.mutable.lock() {
-            Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
-            Err(_) => true,
-        };
-        if !allowed {
-            return;
-        }
         for owner in self.owners() {
             let _ = crate::workers::deploy_on_main::write_command(
                 &self.control_for(&owner),
                 &json!({"type": "check"}),
             );
+        }
+    }
+
+    fn claim_sync(&self) -> bool {
+        let now = (self.now)();
+        match self.mutable.lock() {
+            Ok(mut mutable) => sync_request_due(&mut mutable.last_sync_request_at, now),
+            Err(_) => true,
         }
     }
 
@@ -12985,6 +13010,7 @@ mod refresh_coalescing {
         let family = Arc::new(family_at(&repo_dir, &state_dir, now));
         let adapter = Adapter::Repo(Arc::clone(&family));
 
+        assert!(adapter.claim_sync());
         adapter.request_sync();
         assert_eq!(
             family.forge.sync_requests(),
@@ -12995,7 +13021,7 @@ mod refresh_coalescing {
 
         // One millisecond later: inside the interval, so nothing starts.
         clock.store(1, Ordering::SeqCst);
-        adapter.request_sync();
+        assert!(!adapter.claim_sync());
         assert_eq!(
             family.forge.sync_requests(),
             1,
@@ -13009,6 +13035,7 @@ mod refresh_coalescing {
 
         // Just past the interval: the next page open starts the next refresh.
         clock.store(5_001, Ordering::SeqCst);
+        assert!(adapter.claim_sync());
         adapter.request_sync();
         assert_eq!(
             family.forge.sync_requests(),
