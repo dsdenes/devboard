@@ -171,11 +171,18 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
-            .devboard/target/release
             .devboard/target/*-*
           key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
             cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-
+      - name: Restore cargo host-artifact cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .devboard/target/dist
+          key: cargo-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-host-${{ runner.os }}-${{ runner.arch }}-
       - name: Restore cross-build cache
         if: ${{ contains(matrix.packages_install, 'cargo-zigbuild') }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -193,10 +200,14 @@ jobs:
           path: |
             ~/.rustup
             ~/.cargo/bin
-          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
-            rustup-${{ runner.os }}-${{ runner.arch }}-${{ join(matrix.targets, '-') }}-
             rustup-${{ runner.os }}-${{ runner.arch }}-
+      - name: Bound the cached download stores
+        shell: bash
+        run: |
+          rm -rf ~/.rustup/downloads ~/.rustup/tmp
+          rm -rf ~/.cargo/registry/cache
       - name: Install Rust non-interactively if not already installed
         if: ${{ matrix.container }}
         shell: bash
