@@ -2618,6 +2618,35 @@ fn remove_provider_entry(report: &mut CleanupRootReport, candidate: &CleanupCand
     }
 }
 
+fn open_provider_paths(agents: &Path) -> HashSet<PathBuf> {
+    let root = std::fs::canonicalize(agents).unwrap_or_else(|_| agents.to_path_buf());
+    let mut open: HashSet<PathBuf> = HashSet::new();
+    let Ok(processes) = std::fs::read_dir("/proc") else {
+        return open;
+    };
+    for process in processes.flatten() {
+        let name = process.file_name();
+        let Some(pid) = name.to_str() else {
+            continue;
+        };
+        if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let Ok(target) = std::fs::read_link(file.path()) else {
+                continue;
+            };
+            if target.starts_with(&root) {
+                open.insert(target);
+            }
+        }
+    }
+    open
+}
+
 /// Applies the provider rule inside one state directory.
 ///
 /// Orphan selection directories leave first, then every transcript unit,
@@ -2704,10 +2733,16 @@ fn sweep_provider_agents(
             && !(floor_applies && rank(unit) < retention.newest_floor)
     };
     let cutoff = now_ms - retention.retention_ms;
+    let open_paths = open_provider_paths(&agents);
+    let live = |unit: &ProviderUnit| -> bool {
+        unit.entries
+            .iter()
+            .any(|(path, _, _)| open_paths.contains(path))
+    };
 
     let mut evicted: HashSet<PathBuf> = HashSet::new();
     for unit in &units {
-        if above_floor(unit) && unit.mtime < cutoff {
+        if above_floor(unit) && !live(unit) && unit.mtime < cutoff {
             remaining = remaining.saturating_sub(unit.bytes);
             evicted.insert(unit.entries[0].0.clone());
         }
@@ -2715,7 +2750,7 @@ fn sweep_provider_agents(
     if remaining > retention.max_bytes {
         let mut order: Vec<&ProviderUnit> = units
             .iter()
-            .filter(|unit| !evicted.contains(&unit.entries[0].0) && above_floor(unit))
+            .filter(|unit| !evicted.contains(&unit.entries[0].0) && !live(unit))
             .collect();
         order.sort_by(|left, right| {
             left.mtime

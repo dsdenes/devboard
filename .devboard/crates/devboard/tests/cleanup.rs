@@ -465,7 +465,7 @@ fn provider_floors_keep_young_files_and_the_newest_thousand_transcripts() {
     );
 
     let retention = ProviderRetention {
-        max_bytes: 1,
+        max_bytes: u64::MAX,
         ..ProviderRetention::default()
     };
     sweep_state_dir_with(&state, now, false, None, &retention);
@@ -485,7 +485,165 @@ fn provider_floors_keep_young_files_and_the_newest_thousand_transcripts() {
         );
     }
     assert!(young_blob.exists(), "the 24-hour floor holds for a blob");
-    assert!(apparent_tree_bytes(&agents) > retention.max_bytes);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn provider_cap_reclaims_floored_transcripts_but_never_a_live_session() {
+    let directory = root("providers-live");
+    let state = directory.join("state");
+    let repo = directory.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let id = "55555555-6666-7777-8888-999999999999";
+    let agents = state
+        .join("providers/agents")
+        .join(format!("opencode-go-{id}"));
+    let project = agents.join("sessions/project");
+    let now = epoch_ms();
+    let live_id = "s00";
+    let mut live_transcript = PathBuf::new();
+    let mut transcripts = Vec::new();
+    for index in 0..6u32 {
+        let session = format!("s{index:02}");
+        let path = project.join(format!("{session}.jsonl"));
+        write_text(
+            &path,
+            &format!(
+                "{{\"type\":\"session\",\"version\":3,\"id\":\"{session}\",\
+                 \"timestamp\":\"2026-12-01T00:00:{index:02}.000Z\",\
+                 \"cwd\":\"{}\"}}\n",
+                repo.to_string_lossy()
+            ),
+        );
+        set_mtime(&path, now - 3 * DAY_MS + i64::from(index) * 1000);
+        if session == live_id {
+            live_transcript = path.clone();
+        }
+        transcripts.push(path);
+    }
+    write_text(
+        &state.join("providers/credentials.json"),
+        &credentials_with(id),
+    );
+    let _live = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&live_transcript)
+        .expect("the live transcript stays open");
+    let agents_root = state.join("providers/agents");
+    let before = apparent_tree_bytes(&agents_root);
+    let unit = std::fs::metadata(&transcripts[1]).unwrap().len();
+    let cap = before - 2 * unit - 1;
+    let retention = ProviderRetention {
+        max_bytes: cap,
+        ..ProviderRetention::default()
+    };
+    let listing = |state: &Path| {
+        devboard::agent_sessions::list_sessions(&devboard::agent_sessions::ListSessionsOptions {
+            state_dir: state.to_path_buf(),
+            repo_dir: repo.clone(),
+            since: None,
+            until: None,
+            cwd: None,
+            limit: None,
+            offset: None,
+            max_files: None,
+            mtime_since: None,
+        })["sessions"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| row.get("id").and_then(|id| id.as_str()))
+                    .map(str::to_string)
+                    .collect::<Vec<String>>()
+            })
+            .unwrap_or_default()
+    };
+    let before_ids = listing(&state);
+    assert_eq!(before_ids.len(), 6, "the listing names every transcript");
+
+    let dry = sweep_state_dir_with(&state, now, true, None, &retention);
+    let candidates = paths_of(dry.candidates.iter());
+    assert!(
+        !candidates.contains(&live_transcript),
+        "a dry run reports no live transcript"
+    );
+    let report = sweep_state_dir_with(&state, now, false, None, &retention);
+    assert!(
+        live_transcript.exists(),
+        "a live transcript is never a candidate"
+    );
+    for path in transcripts.iter().take(4).skip(1) {
+        assert!(!path.exists(), "{} is evicted", path.display());
+    }
+    for path in transcripts.iter().skip(4) {
+        assert!(path.exists(), "{} is inside the cap", path.display());
+    }
+    assert!(
+        apparent_tree_bytes(&agents_root) <= cap,
+        "a floored but unreferenced transcript still yields to the cap"
+    );
+    let after_ids = listing(&state);
+    assert!(after_ids.contains(&live_id.to_string()));
+    for (index, path) in transcripts.iter().enumerate() {
+        let session = format!("s{index:02}");
+        assert_eq!(
+            after_ids.contains(&session),
+            path.exists(),
+            "the listing names exactly the transcripts that remain"
+        );
+    }
+    assert!(report.removed.len() >= 3);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn provider_cap_reclaims_transcripts_inside_the_young_floor() {
+    let directory = root("providers-young-cap");
+    let state = directory.join("state");
+    let id = "66666666-7777-8888-9999-000000000000";
+    let agents = state
+        .join("providers/agents")
+        .join(format!("opencode-go-{id}"));
+    let project = agents.join("sessions/project");
+    let now = epoch_ms();
+    let mut transcripts = Vec::new();
+    for index in 0..4u32 {
+        let path = project.join(format!("y{index:02}.jsonl"));
+        write_bytes(&path, 1000);
+        set_mtime(&path, now - HOUR_MS + i64::from(index) * 1000);
+        transcripts.push(path);
+    }
+    write_text(
+        &state.join("providers/credentials.json"),
+        &credentials_with(id),
+    );
+    let _live = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&transcripts[0])
+        .expect("the live transcript stays open");
+    let agents_root = state.join("providers/agents");
+    let before = apparent_tree_bytes(&agents_root);
+    let unit = std::fs::metadata(&transcripts[1]).unwrap().len();
+    let cap = before - unit - 1;
+    let retention = ProviderRetention {
+        max_bytes: cap,
+        ..ProviderRetention::default()
+    };
+    sweep_state_dir_with(&state, now, false, None, &retention);
+    assert!(
+        transcripts[0].exists(),
+        "the live transcript keeps its young unit"
+    );
+    assert!(!transcripts[1].exists());
+    assert!(!transcripts[2].exists());
+    assert!(
+        transcripts[3].exists(),
+        "the newest unreferenced transcript is inside the cap"
+    );
+    assert!(
+        apparent_tree_bytes(&agents_root) <= cap,
+        "the cap overrides the 24-hour floor"
+    );
     let _ = std::fs::remove_dir_all(&directory);
 }
 
