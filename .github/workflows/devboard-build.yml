@@ -227,8 +227,27 @@ jobs:
           path: .devboard/target/distrib/
           merge-multiple: true
       - name: Install dependencies
+        shell: bash
+        env:
+          MUSL_TOOLS_VERSION: "1.2.2-4"
+          CARGO_ZIGBUILD_VERSION: "0.24.1"
+          ZIGLANG_VERSION: "0.17.1"
         run: |
-          ${{ matrix.packages_install }}
+          set -euo pipefail
+          target="${{ join(matrix.targets, ' ') }}"
+          case "$target" in
+            *-unknown-linux-musl)
+              sudo apt-get update
+              sudo apt-get install --yes --no-install-recommends "musl-tools=$MUSL_TOOLS_VERSION"
+              ;;
+          esac
+          case "$target" in
+            aarch64-unknown-linux-*)
+              pip3 install --disable-pip-version-check --no-input \
+                "cargo-zigbuild==$CARGO_ZIGBUILD_VERSION" \
+                "ziglang==$ZIGLANG_VERSION"
+              ;;
+          esac
       - name: Build artifacts
         run: |
           # Actually do builds and make zips and whatnot
