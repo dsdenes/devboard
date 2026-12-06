@@ -143,7 +143,7 @@ jobs:
         with:
           submodules: recursive
       - name: Restore cargo registry cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry
@@ -152,7 +152,7 @@ jobs:
           restore-keys: |
             cargo-registry-${{ runner.os }}-
       - name: Restore cargo target cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             .devboard/target/release
