@@ -33,21 +33,6 @@ export interface ProviderWindowDefinition {
 export const OPENCODE_GO_MODEL = "opencode-go/deepseek-v4.1-flash";
 export const OPENROUTER_FALLBACK_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017";
 
-/** The model roles a generated per-peer config pins. */
-export const MODEL_ROLES = ["default", "plan", "smol", "slow", "task"] as const;
-
-/** A subscription at or below this remaining fraction is skipped. */
-export const ELIGIBILITY_THRESHOLD = 0.01;
-
-/** The fixed rule the Providers dialog states. */
-export const ROTATION_RULE = "rotates at 1% remaining";
-
-/** Usage is fetched at most once per this interval unless forced. */
-export const USAGE_TTL_MS = 60_000;
-
-/** One usage fetch may take at most this long. */
-export const USAGE_TIMEOUT_MS = 5_000;
-
 export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
   "opencode-go": {
     id: "opencode-go",
