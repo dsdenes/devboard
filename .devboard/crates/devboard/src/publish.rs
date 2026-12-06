@@ -2656,7 +2656,7 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
     // passes. The tag's own state is read again here, after the suite, so a
     // tag another run created while the suite worked is completed or refused,
     // never silently overwritten by `git tag`.
-    run_release_suite_gate(
+    let suite = run_release_suite_gate(
         &release,
         &log,
         &progress,
@@ -2664,15 +2664,37 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
         release.harness_root.clone(),
         args.repo_dir.clone(),
         &target,
-    )
-    .await?;
+    );
+    let violations = commit_violations(&derivation.commits);
+    if existing.is_some() || !violations.is_empty() {
+        suite.await?;
+    } else {
+        let ci = wait_for_ci_success(&api, &clock, &sleeper, &args, &target, &log, &progress);
+        tokio::pin!(suite);
+        tokio::pin!(ci);
+        let mut suite_result: Option<Result<()>> = None;
+        let mut ci_result: Option<Result<u64>> = None;
+        tokio::select! {
+            outcome = &mut suite => suite_result = Some(outcome),
+            outcome = &mut ci => ci_result = Some(outcome),
+        }
+        let suite_outcome = match suite_result {
+            Some(outcome) => outcome,
+            None => suite.await,
+        };
+        suite_outcome?;
+        let ci_outcome = match ci_result {
+            Some(outcome) => outcome,
+            None => ci.await,
+        };
+        ci_outcome?;
+    }
     let existing = if existing.is_some() {
         existing
     } else {
         settle_existing_tag(&api, &git, &preflight, &tag, &version, &target, &log).await?
     };
     if existing.is_none() {
-        let violations = commit_violations(&derivation.commits);
         if !violations.is_empty() {
             for violation in &violations {
                 (log)(&format!(
@@ -2765,16 +2787,6 @@ pub async fn publish(args: PublishArgs) -> Result<PublishReport> {
             let commit = release_git
                 .must(&["rev-parse", "HEAD"], "could not read HEAD after the bump")
                 .await?;
-            // The pinned commit's own `devboard-ci.yml` run proves the exact
-            // tree this tag names; the tag is pushed only after it succeeds. A
-            // failing run drops the local tag and leaves the range unreleased
-            // for the next tick, which re-gates at then-current `main`.
-            if let Err(error) =
-                wait_for_ci_success(&api, &clock, &sleeper, &args, &target, &log, &progress).await
-            {
-                let _ = release_git.run(&["tag", "-d", &tag]).await;
-                return Err(error);
-            }
             commit
         }
     };

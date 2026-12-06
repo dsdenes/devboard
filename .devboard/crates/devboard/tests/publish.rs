@@ -10,7 +10,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Command;
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,6 +28,7 @@ use devboard::release_suite::{
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use tokio::sync::Notify;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -2206,6 +2207,33 @@ impl ReleaseSuiteGate for RunDirWatchingGate {
     }
 }
 
+struct CiOverlapSuiteGate {
+    ci_wait_started: Arc<Notify>,
+    overlapped: Arc<AtomicBool>,
+}
+
+impl ReleaseSuiteGate for CiOverlapSuiteGate {
+    fn run<'a>(
+        &'a self,
+        _options: ReleaseSuiteOptions,
+    ) -> BoxFuture<'a, anyhow::Result<ReleaseSuiteReport>> {
+        Box::pin(async move {
+            let started =
+                tokio::time::timeout(Duration::from_secs(5), self.ci_wait_started.notified())
+                    .await
+                    .is_ok();
+            self.overlapped.store(started, Ordering::SeqCst);
+            Ok(ReleaseSuiteReport {
+                code: 0,
+                attempts: 1,
+                findings: Vec::new(),
+                structural: None,
+                error_line: None,
+            })
+        })
+    }
+}
+
 /// The account that can write to the repository, not the active one, is what
 /// the build-ref push and every GitHub API call present. An operator with
 /// several `gh` accounts usually leaves a different one active, and the
@@ -2341,12 +2369,27 @@ async fn publish_records_every_phase_into_the_run_directory() {
     let records = devboard::publish::read_publish_progress(&progress);
     let phases: Vec<&str> = records.iter().map(|record| record.phase.as_str()).collect();
     assert_eq!(
-        phases,
-        [
-            "start", "fetch", "version", "suite", "suite", "suite", "ci", "ci", "tag", "assets",
-            "manifest",
-        ],
-        "publish records every phase in the order it performs them: {records:?}"
+        phases.len(),
+        11,
+        "publish records one entry per phase: {records:?}"
+    );
+    assert_eq!(
+        &phases[..3],
+        ["start", "fetch", "version"],
+        "the run opens with its start, fetch, and version phases: {records:?}"
+    );
+    let tag_at = phases
+        .iter()
+        .position(|phase| *phase == "tag")
+        .expect("the tag push");
+    assert_eq!(
+        &phases[tag_at..],
+        ["tag", "assets", "manifest"],
+        "the tag push, its assets, and the manifest follow every pre-tag stage: {records:?}"
+    );
+    assert!(
+        phases[..tag_at].contains(&"suite") && phases[..tag_at].contains(&"ci"),
+        "the suite and the CI gate both complete before the tag: {records:?}"
     );
     assert!(
         records.iter().all(|record| !record.at.is_empty()),
@@ -2436,6 +2479,34 @@ async fn ci_gate_waits_for_the_target_success_before_the_tag() {
     assert!(
         lines[ci].contains("concluded success"),
         "the CI line names its verdict: {lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_ci_gate_waits_while_the_release_suite_runs() {
+    let live = live("ci-suite-concurrent", release_assets()).await;
+    let ci_wait_started = Arc::new(Notify::new());
+    let overlapped = Arc::new(AtomicBool::new(false));
+    let lines: LogLines = Arc::new(Mutex::new(Vec::new()));
+    let notify = ci_wait_started.clone();
+    let seen = lines.clone();
+    let log: LogSink = Arc::new(move |line: &str| {
+        seen.lock().expect("log").push(line.to_string());
+        if line.starts_with("waiting up to") {
+            notify.notify_one();
+        }
+    });
+    let mut args = test_args(&live.seed, &live.gitea_server, &live.github_server, None);
+    args.log = Some(log);
+    args.release_suite = Some(Arc::new(CiOverlapSuiteGate {
+        ci_wait_started,
+        overlapped: overlapped.clone(),
+    }));
+    publish(args).await.expect("a release");
+    let lines = lines.lock().expect("log").clone();
+    assert!(
+        overlapped.load(Ordering::SeqCst),
+        "the CI gate starts before the release suite returns: {lines:?}"
     );
 }
 
