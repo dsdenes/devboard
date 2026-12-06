@@ -74,7 +74,7 @@ jobs:
           DEVBOARD_TEST_CONCURRENCY: "8"
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          flock "$CARGO_TARGET_DIR.lock" bun run test
+          bun run test
 
   rust-lint:
     runs-on: host
@@ -110,7 +110,7 @@ jobs:
         working-directory: .devboard
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          flock "$CARGO_TARGET_DIR.lock" cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets -- -D warnings
 
   client:
     runs-on: host

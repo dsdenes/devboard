@@ -212,7 +212,7 @@ fn one_cache_serves_every_commit_for_a_lock_and_toolchain() {
 }
 
 #[test]
-fn a_gate_holds_its_shared_cache_while_it_writes_or_runs() {
+fn a_gate_leaves_shared_cache_serialization_to_cargos_build_lock() {
     let workflow = workflow();
     for (job, name) in [("rust", "Test"), ("rust-lint", "Lint")] {
         let step = job_steps(&workflow, job)
@@ -224,8 +224,8 @@ fn a_gate_holds_its_shared_cache_while_it_writes_or_runs() {
             .and_then(serde_yaml::Value::as_str)
             .expect("the gate runs a script");
         assert!(
-            script.contains("flock \"$CARGO_TARGET_DIR.lock\""),
-            "the {name} step holds the shared cache: {script}"
+            !script.contains("flock"),
+            "the {name} step leaves the shared cache to cargo's own build lock: {script}"
         );
     }
 }
