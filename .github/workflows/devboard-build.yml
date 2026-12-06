@@ -139,6 +139,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BUILD_MANIFEST_NAME: target/distrib/${{ join(matrix.targets, '-') }}-dist-manifest.json
+      CARGO_ZIGBUILD_VERSION: "0.24.1"
+      ZIGLANG_VERSION: "0.17.1"
     steps:
       - name: enable windows longpaths
         working-directory: .
@@ -189,17 +191,23 @@ jobs:
           key: cargo-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.cargo-cache.outputs.profile }}-${{ steps.cargo-cache.outputs.lock }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
             cargo-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.cargo-cache.outputs.profile }}-
-      - name: Restore cross-build cache
+      - name: Restore cross-build download cache
         if: ${{ contains(matrix.packages_install, 'cargo-zigbuild') }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cache/pip
             ~/.cache/zig
-            ~/.local
-          key: cross-build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.host }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
+          key: cross-build-download-${{ runner.os }}-${{ runner.arch }}-${{ matrix.host }}-${{ hashFiles('.devboard/rust-toolchain.toml') }}
           restore-keys: |
-            cross-build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.host }}-
+            cross-build-download-${{ runner.os }}-${{ runner.arch }}-${{ matrix.host }}-
+      - name: Restore cross-build tools
+        if: ${{ contains(matrix.packages_install, 'cargo-zigbuild') }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.local
+          key: cross-build-tools-${{ runner.os }}-${{ runner.arch }}-${{ matrix.host }}-${{ env.CARGO_ZIGBUILD_VERSION }}-${{ env.ZIGLANG_VERSION }}
       - name: Restore Rust toolchain cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -271,8 +279,6 @@ jobs:
         env:
           MUSL_DEB_BASE: "https://archive.ubuntu.com/ubuntu/pool/universe/m/musl"
           MUSL_TOOLS_VERSION: "1.2.2-4"
-          CARGO_ZIGBUILD_VERSION: "0.24.1"
-          ZIGLANG_VERSION: "0.17.1"
         run: |
           set -euo pipefail
           targets="${{ join(matrix.targets, ' ') }}"
@@ -298,9 +304,14 @@ jobs:
           esac
           case "$targets" in
             aarch64-unknown-linux-*)
-              pip3 install --disable-pip-version-check --no-input \
-                "cargo-zigbuild==$CARGO_ZIGBUILD_VERSION" \
-                "ziglang==$ZIGLANG_VERSION"
+              export PATH="$HOME/.local/bin:$PATH"
+              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+              if ! pip3 show ziglang 2>/dev/null | grep -qx "Version: $ZIGLANG_VERSION" \
+                || ! pip3 show cargo-zigbuild 2>/dev/null | grep -qx "Version: $CARGO_ZIGBUILD_VERSION"; then
+                pip3 install --disable-pip-version-check --no-input --user \
+                  "cargo-zigbuild==$CARGO_ZIGBUILD_VERSION" \
+                  "ziglang==$ZIGLANG_VERSION"
+              fi
               ;;
           esac
       - name: Build artifacts
