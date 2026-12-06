@@ -5,6 +5,7 @@ FROM rust:1.88-bookworm@sha256:af306cfa71d987911a781c37b59d7d67d934f49684058f96c
 
 WORKDIR /src
 
+COPY rust-toolchain.toml ./
 COPY Cargo.toml Cargo.lock ./
 COPY crates/devboard/Cargo.toml crates/devboard/Cargo.toml
 COPY crates/devboard-contract/Cargo.toml crates/devboard-contract/Cargo.toml
