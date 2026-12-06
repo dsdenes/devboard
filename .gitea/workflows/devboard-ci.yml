@@ -38,12 +38,11 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           base="${CARGO_TARGET_DIR:-$HOME/.cache/devboard-ci}/devboard-ci"
-          cache="$base/$(sha256sum Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)"
+          cache="$base/$(git rev-parse HEAD)"
           mkdir -p "$cache"
           touch "$cache"
           printf 'CARGO_TARGET_DIR=%s\n' "$cache" >> "$GITHUB_ENV"
-          find "$base" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
-          find "$base" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' \
+          find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +60 -printf '%T@ %f\n' \
             | sort -rn | tail -n +4 | cut -d' ' -f2- \
             | while read -r stale; do rm -rf "$base/$stale"; done
       - name: Format

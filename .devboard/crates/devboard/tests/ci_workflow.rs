@@ -127,6 +127,31 @@ fn the_test_step_bounds_the_suite_to_a_share_of_the_host() {
     assert!(count >= 1, "the cap admits at least one binary: {count}");
 }
 
+#[test]
+fn each_commit_builds_in_its_own_target_directory() {
+    let workflow = workflow();
+    let steps = job_steps(&workflow, "rust");
+    let prepare = steps
+        .iter()
+        .find(|step| {
+            step.get("name").and_then(serde_yaml::Value::as_str)
+                == Some("Prepare the cargo build cache")
+        })
+        .expect("the rust job prepares the cargo target directory");
+    let script = prepare
+        .get("run")
+        .and_then(serde_yaml::Value::as_str)
+        .expect("the prepare step runs a script");
+    assert!(
+        script.contains("git rev-parse HEAD"),
+        "the target directory is keyed by the commit: {script}"
+    );
+    assert!(
+        script.contains("CARGO_TARGET_DIR") && script.contains("$GITHUB_ENV"),
+        "the prepare step exports the target directory to the gates: {script}"
+    );
+}
+
 fn pinned_channel() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rust-toolchain.toml");
     let text = std::fs::read_to_string(&path).expect("the toolchain pin is readable");
