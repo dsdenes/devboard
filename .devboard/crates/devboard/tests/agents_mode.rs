@@ -1784,7 +1784,12 @@ async fn a_refresh_answers_the_polled_projection_without_walking_the_state_tree(
 
     // With the worker state gone, a fresh walk would answer no row at all; the
     // projection the poll already published answers them unchanged.
-    std::fs::remove_dir_all(&directory).expect("the state directory");
+    let removed = root.join("dead-code-state-removed");
+    std::fs::rename(&directory, &removed).expect("the state directory");
+    assert!(
+        !directory.join("state.json").exists(),
+        "the worker state document is gone"
+    );
     devboard::agents_mode::handle(
         &app,
         &conn,
