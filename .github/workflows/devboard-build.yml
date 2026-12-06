@@ -252,19 +252,34 @@ jobs:
       - name: Install dependencies
         shell: bash
         env:
+          MUSL_DEB_BASE: "https://archive.ubuntu.com/ubuntu/pool/universe/m/musl"
           MUSL_TOOLS_VERSION: "1.2.2-4"
           CARGO_ZIGBUILD_VERSION: "0.24.1"
           ZIGLANG_VERSION: "0.17.1"
         run: |
           set -euo pipefail
-          target="${{ join(matrix.targets, ' ') }}"
-          case "$target" in
-            *-unknown-linux-musl)
-              sudo apt-get update
-              sudo apt-get install --yes --no-install-recommends "musl-tools=$MUSL_TOOLS_VERSION"
+          targets="${{ join(matrix.targets, ' ') }}"
+          case " $targets " in
+            *" x86_64-unknown-linux-musl "*)
+              debs="$RUNNER_TEMP/musl-tools"
+              mkdir -p "$debs"
+              fetch_musl_deb() {
+                curl --proto '=https' --tlsv1.2 -fsSL "$MUSL_DEB_BASE/$1" -o "$debs/$1"
+                printf '%s  %s\n' "$2" "$debs/$1" | sha256sum -c -
+              }
+              fetch_musl_deb "musl_${MUSL_TOOLS_VERSION}_amd64.deb" \
+                "11540d5b484ae7e849232f4fbc18511bfa1d47ab764443aa0cc379f221c19110"
+              fetch_musl_deb "musl-dev_${MUSL_TOOLS_VERSION}_amd64.deb" \
+                "eca3c679ffc7fc88ddd4a70dc9ebe4c4cb8edefcc2ae5067b9de15f7a2aa9212"
+              fetch_musl_deb "musl-tools_${MUSL_TOOLS_VERSION}_amd64.deb" \
+                "e21d8ca30c5edad127917521117e6800791d9dc35b3d5de447058bbbd7aa893a"
+              sudo dpkg --install \
+                "$debs/musl_${MUSL_TOOLS_VERSION}_amd64.deb" \
+                "$debs/musl-dev_${MUSL_TOOLS_VERSION}_amd64.deb" \
+                "$debs/musl-tools_${MUSL_TOOLS_VERSION}_amd64.deb"
               ;;
           esac
-          case "$target" in
+          case "$targets" in
             aarch64-unknown-linux-*)
               pip3 install --disable-pip-version-check --no-input \
                 "cargo-zigbuild==$CARGO_ZIGBUILD_VERSION" \
