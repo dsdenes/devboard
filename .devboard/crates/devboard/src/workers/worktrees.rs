@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
-use super::watchdog::Instance;
+use super::watchdog::{pid_alive, Instance};
+use crate::publish::RELEASE_WORKTREE_PREFIX;
 
 /// How long an unmerged branch with no worktree checkout stays before its
 /// patch is written and the branch is deleted.
@@ -27,6 +28,10 @@ pub const WORKTREE_IDLE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// The idle window the aggressive profile applies to an unmerged worktree and
 /// to a branch with no checkout.
 pub const AGGRESSIVE_WORKTREE_IDLE_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// The age a `.worktree/release-*` checkout must reach before a pass reclaims
+/// it once the publishing process that named it is gone.
+pub const RELEASE_WORKTREE_RETENTION_MS: i64 = 60 * 60 * 1000;
 
 /// How one worktree pass treats an unmerged branch and the worktree that
 /// checks it out.
@@ -300,6 +305,27 @@ fn modified_ms(path: &Path) -> Option<i64> {
     Some(modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64)
 }
 
+fn release_worktree_owner(path: &Path) -> Option<u32> {
+    let name = path.file_name()?.to_str()?;
+    let rest = name
+        .strip_prefix(RELEASE_WORKTREE_PREFIX)?
+        .strip_prefix('-')?;
+    let mut parts = rest.split('-').rev();
+    let sequence = parts.next()?;
+    let pid = parts.next()?;
+    let sha = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if sha.len() != 7 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    if sequence.parse::<u64>().is_err() {
+        return None;
+    }
+    pid.parse::<u32>().ok()
+}
+
 /// Every worktree directory a pass may inspect: every registered worktree
 /// under `root`, plus the entries of the conventional `.worktree/` and
 /// `.worktrees/` directories. A registration whose administrative entry was
@@ -392,6 +418,41 @@ pub fn run_worktree_cleanup_with(
         }
         if busy.iter().any(|cwd| cwd.starts_with(&real)) {
             continue;
+        }
+        if let Some(owner) = release_worktree_owner(&path) {
+            if !pid_alive(owner) {
+                let modified = modified_ms(&path).unwrap_or(now_ms);
+                if now_ms.saturating_sub(modified) >= RELEASE_WORKTREE_RETENTION_MS {
+                    let candidate = WorktreeCandidate {
+                        kind: WorktreeCandidateKind::Worktree,
+                        path: path.clone(),
+                        branch: None,
+                        bytes: tree_bytes(&path),
+                    };
+                    report.candidates.push(candidate.clone());
+                    if !dry_run {
+                        let registered_here =
+                            registered.contains(&real) || registered.contains(&path);
+                        let removed = if registered_here {
+                            git_ok(
+                                &root,
+                                &["worktree", "remove", "--force", &path.to_string_lossy()],
+                            )
+                        } else {
+                            std::fs::remove_dir_all(&path).is_ok()
+                        };
+                        if removed {
+                            report.removed.push(candidate);
+                        } else {
+                            report
+                                .errors
+                                .push(format!("{}: could not remove", path.display()));
+                            report.candidates.pop();
+                        }
+                    }
+                    continue;
+                }
+            }
         }
         let Some(branch) = git_output(&path, &["rev-parse", "--abbrev-ref", "HEAD"]) else {
             report

@@ -1250,6 +1250,76 @@ fn the_default_pass_keeps_an_idle_unmerged_worktree() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+fn release_worktree(root: &Path, sha: &str, pid: u32, sequence: u32) -> PathBuf {
+    let path = root
+        .join(".worktree")
+        .join(format!("release-{}-{pid}-{sequence}", &sha[..7]));
+    git(
+        root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            path.to_str().expect("a utf-8 path"),
+            sha,
+        ],
+    );
+    path
+}
+
+fn exited_pid() -> u32 {
+    let mut child = Command::new("true").spawn().expect("a short process");
+    let pid = child.id();
+    child.wait().expect("a short process");
+    pid
+}
+
+#[test]
+fn an_abandoned_release_worktree_is_reclaimed_once_its_owner_is_gone() {
+    let directory = root("release-worktree-dead");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let sha = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+    let path = release_worktree(&repo, &sha, exited_pid(), 0);
+    set_mtime(&path, epoch_ms() - 2 * HOUR_MS);
+
+    let dry = run_worktree_cleanup(&repo, epoch_ms(), true, &[]);
+    assert!(path.exists(), "a dry run changes nothing");
+    assert!(dry
+        .candidates
+        .iter()
+        .any(|candidate| candidate.path == path));
+
+    let report = run_worktree_cleanup(&repo, epoch_ms(), false, &[]);
+    assert!(!path.exists(), "a dead publish leaves no checkout behind");
+    assert!(report
+        .removed
+        .iter()
+        .any(|candidate| candidate.path == path));
+    assert!(!git(&repo, &["worktree", "list", "--porcelain"])
+        .contains(path.to_str().expect("a utf-8 path")));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_release_worktree_stays_while_fresh_or_while_its_owner_is_live() {
+    let directory = root("release-worktree-kept");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let sha = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+    let fresh = release_worktree(&repo, &sha, exited_pid(), 0);
+    let live = release_worktree(&repo, &sha, std::process::id(), 1);
+    set_mtime(&live, epoch_ms() - 2 * HOUR_MS);
+
+    let report = run_worktree_cleanup(&repo, epoch_ms(), false, &[]);
+
+    assert!(fresh.exists(), "a just-cut release worktree stays");
+    assert!(live.exists(), "a live publisher keeps its worktree");
+    assert!(report.removed.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 #[test]
 fn build_cleanup_reclaims_host_and_harness_output_under_dot_worktrees() {
     let directory = root("build-plural-worktrees");
