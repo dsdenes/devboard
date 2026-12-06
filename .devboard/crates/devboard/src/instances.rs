@@ -580,7 +580,6 @@ pub fn stop_dashboard(pid: u32, start_ticks: Option<i64>) -> Vec<u32> {
 /// One durable pass line under the host's state directory: what was kept and
 /// what was stopped.
 fn log_sweep_pass(state_dir: &Path, report: &SweepReport, decisions: usize, killed: usize) {
-    use std::io::Write as _;
     let directory = supervision_directory(state_dir);
     if std::fs::create_dir_all(&directory).is_err() {
         return;
@@ -598,13 +597,10 @@ fn log_sweep_pass(state_dir: &Path, report: &SweepReport, decisions: usize, kill
         "decisions": decisions,
         "killed": killed,
     }));
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(directory.join("reaped.jsonl"))
-    {
-        let _ = file.write_all(format!("{text}\n").as_bytes());
-    }
+    let _ = crate::supervision::append_reaped_log(
+        &crate::supervision::reaped_log_path(state_dir),
+        &format!("{text}\n"),
+    );
 }
 
 // ---------------------------------------------------------------------------

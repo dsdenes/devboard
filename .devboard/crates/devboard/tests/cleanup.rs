@@ -8,6 +8,9 @@ use devboard::instances::{
     acquire_host_guard, GuardAdmission, GuardOwner, GUARD_LOCK_FILE, GUARD_OWNER_FILE,
 };
 use devboard::providers::{agent_directory, ProviderId};
+use devboard::supervision::{
+    append_reaped_log, reaped_log_path, reaped_log_rotated_path, REAPED_LOG_MAX_BYTES,
+};
 use devboard::workers::builds::{
     run_build_cleanup_with, run_build_cleanup_with_build_root, BuildCandidateKind, TargetLock,
     RELEASE_SUITE_TARGET_MAX_BYTES, TARGET_DEBUG_MAX_BYTES,
@@ -2538,6 +2541,46 @@ fn a_live_worktree_redirected_build_directory_is_capped_not_retired() {
         "{:?}",
         report.removed
     );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_thousand_sweeps_keep_the_supervision_log_bounded_and_cleanup_reclaims_it() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let directory = root("reaped-log");
+    let state = directory.join("state");
+    let repo = directory.join("repo");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
+    let log = reaped_log_path(&state);
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let line = format!("{}\n", "x".repeat(399));
+    for _ in 0..1000 {
+        append_reaped_log(&log, &line).unwrap();
+    }
+    assert!(
+        std::fs::metadata(&log).unwrap().len() <= REAPED_LOG_MAX_BYTES,
+        "the live log stays under its bound"
+    );
+    let rotated = reaped_log_rotated_path(&log);
+    assert!(rotated.exists(), "the rotation leaves one copy aside");
+    set_mtime(&rotated, epoch_ms() - 30 * DAY_MS);
+
+    let covered = [devboard::workers::watchdog::CoveredStateDir {
+        state_dir: state.clone(),
+        source: devboard::workers::watchdog::CleanupSource::Canonical,
+    }];
+    let report = run_cleanup(&repo, epoch_ms(), false, &[], Some(&covered), None);
+    assert!(!rotated.exists(), "the rotated copy is reclaimed by age");
+    assert!(
+        report.roots[0]
+            .removed
+            .iter()
+            .any(|candidate| candidate.path == rotated),
+        "cleanup names the rotated copy it removes: {:?}",
+        report.roots[0].removed
+    );
+    assert!(log.exists(), "the live log stays while it is fresh");
     let _ = std::fs::remove_dir_all(&directory);
 }
 

@@ -7003,7 +7003,7 @@ fn log_decisions(state_dir: &Path, decisions: &[ReapDecision]) {
         })));
         text.push('\n');
     }
-    let _ = append_line(&path, &text);
+    let _ = crate::supervision::append_reaped_log(&path, &text);
 }
 
 /// Performs the one reaping pass every dashboard start runs before serving.
@@ -7034,7 +7034,10 @@ fn log_startup_pass(state_dir: &Path, report: &ReapReport) {
         "killed": report.killed,
         "removedRecordPids": report.removed_record_pids,
     }));
-    let _ = append_line(&directory.join("reaped.jsonl"), &format!("{text}\n"));
+    let _ = crate::supervision::append_reaped_log(
+        &crate::supervision::reaped_log_path(state_dir),
+        &format!("{text}\n"),
+    );
 }
 
 /// One reaping pass over every covered state directory.

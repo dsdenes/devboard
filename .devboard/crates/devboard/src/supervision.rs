@@ -35,6 +35,8 @@ pub const SUPERVISION_KILL_GRACE_MS: u64 = 2_000;
 pub const SUPERVISION_DIRECTORY: &str = "supervision";
 /// The one interval the watchdog schedules the reaper on.
 pub const SUPERVISION_INTERVAL_MS: u64 = 30_000;
+pub const REAPED_LOG_FILE: &str = "reaped.jsonl";
+pub const REAPED_LOG_MAX_BYTES: u64 = 256 * 1024;
 
 /// The record schema version written by every spawn path.
 const RECORD_VERSION: i64 = 1;
@@ -72,6 +74,30 @@ pub fn supervision_directory(state_dir: &Path) -> PathBuf {
 /// The record file of one child in one state directory.
 pub fn supervision_record_path(state_dir: &Path, pid: u32) -> PathBuf {
     supervision_directory(state_dir).join(format!("{pid}.json"))
+}
+
+pub fn reaped_log_path(state_dir: &Path) -> PathBuf {
+    supervision_directory(state_dir).join(REAPED_LOG_FILE)
+}
+
+pub fn reaped_log_rotated_path(path: &Path) -> PathBuf {
+    path.with_file_name(format!("{REAPED_LOG_FILE}.1"))
+}
+
+pub fn append_reaped_log(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    if let Ok(metadata) = std::fs::symlink_metadata(path) {
+        if metadata.is_file() && metadata.len() + text.len() as u64 > REAPED_LOG_MAX_BYTES {
+            let rotated = reaped_log_rotated_path(path);
+            let _ = std::fs::remove_file(&rotated);
+            let _ = std::fs::rename(path, &rotated);
+        }
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    file.write_all(text.as_bytes())
 }
 
 /// The state directory a child records into when its caller names none: the
