@@ -23,6 +23,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Install the pinned Rust toolchain
+        working-directory: .devboard
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          channel="$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install
+          for tool in cargo rustc; do
+            test "$("$tool" --version | cut -d' ' -f2)" = "$channel"
+          done
       - name: Format
         working-directory: .devboard
         # rustup installs the toolchain under `$HOME/.cargo/bin`, which a runner

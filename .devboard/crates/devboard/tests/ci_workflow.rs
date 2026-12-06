@@ -84,3 +84,72 @@ fn the_test_step_bounds_the_suite_to_a_share_of_the_host() {
         .unwrap_or_else(|error| panic!("DEVBOARD_TEST_CONCURRENCY is an integer: {error}"));
     assert!(count >= 1, "the cap admits at least one binary: {count}");
 }
+
+fn pinned_channel() -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rust-toolchain.toml");
+    let text = std::fs::read_to_string(&path).expect("the toolchain pin is readable");
+    text.lines()
+        .find_map(|line| line.strip_prefix("channel = \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .map(str::to_owned)
+        .expect("the toolchain pin names a channel")
+}
+
+#[test]
+fn the_toolchain_pin_names_an_exact_compiler_version() {
+    let channel = pinned_channel();
+    let parts: Vec<&str> = channel.split('.').collect();
+    assert_eq!(
+        parts.len(),
+        3,
+        "the pin is an exact x.y.z version, not a channel or a range: {channel}"
+    );
+    assert!(
+        parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|digit| digit.is_ascii_digit())),
+        "the pin carries no channel name and no range: {channel}"
+    );
+}
+
+#[test]
+fn the_gate_installs_the_toolchain_the_commit_pins_before_it_gates() {
+    let workflow = workflow();
+    let steps = workflow
+        .get("jobs")
+        .and_then(|jobs| jobs.get("check"))
+        .and_then(|job| job.get("steps"))
+        .and_then(serde_yaml::Value::as_sequence)
+        .expect("the check job has steps");
+    let names: Vec<&str> = steps
+        .iter()
+        .filter_map(|step| step.get("name").and_then(serde_yaml::Value::as_str))
+        .collect();
+    let install = steps
+        .iter()
+        .position(|step| {
+            step.get("name").and_then(serde_yaml::Value::as_str)
+                == Some("Install the pinned Rust toolchain")
+        })
+        .expect("the gate installs the pinned toolchain");
+    let format = steps
+        .iter()
+        .position(|step| step.get("name").and_then(serde_yaml::Value::as_str) == Some("Format"))
+        .expect("the Format step exists");
+    assert!(
+        install < format,
+        "the pinned toolchain is resolved before the gates: {names:?}"
+    );
+    let script = steps[install]
+        .get("run")
+        .and_then(serde_yaml::Value::as_str)
+        .expect("the install step runs a script");
+    assert!(
+        script.contains("rust-toolchain.toml") && script.contains("rustup toolchain install"),
+        "the step installs the pin the commit carries: {script}"
+    );
+    assert!(
+        script.contains("for tool in cargo rustc") && script.contains("--version"),
+        "the step proves both tools run the pinned version: {script}"
+    );
+}
