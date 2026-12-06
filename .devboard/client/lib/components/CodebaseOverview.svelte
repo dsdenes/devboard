@@ -528,41 +528,43 @@
             >
               <div class="codebase-setup-step__head">
                 <h3 class="codebase-setup-step__title">{step.label}</h3>
-                <span
-                  class="badge"
-                  data-tone={step.satisfied || step.running ? "accent" : "warning"}
-                  data-testid={step.running ? "codebase-setup-running" : undefined}
-                >
-                  {step.running ? "Running" : step.satisfied ? "Ready" : "Needs setup"}
-                </span>
+                <div class="codebase-setup-step__actions">
+                  <span
+                    class="badge"
+                    data-tone={step.satisfied || step.running ? "accent" : "warning"}
+                    data-testid={step.running ? "codebase-setup-running" : undefined}
+                  >
+                    {step.running ? "Running" : step.satisfied ? "Ready" : "Needs setup"}
+                  </span>
+                  {#if step.running}
+                    <Button
+                      size="sm"
+                      data-testid="codebase-setup-stop"
+                      data-step={step.id}
+                      onclick={() => codebase.stopSetup()}
+                    >
+                      Stop setup
+                    </Button>
+                  {:else if !step.satisfied}
+                    <Button
+                      size="sm"
+                      data-testid="codebase-setup-start"
+                      data-step={step.id}
+                      disabled={codebase.setupStartTitle(step.id) !== undefined}
+                      title={codebase.setupStartTitle(step.id) ?? "Start this setup run"}
+                      onclick={() => codebase.startSetup(step.id)}
+                    >
+                      Start setup
+                    </Button>
+                  {/if}
+                </div>
               </div>
-              {#if step.running}
-                {#if codebase.setupActivity.length > 0}
-                  <ul class="codebase-setup-step__activity" data-testid="codebase-setup-activity">
-                    {#each codebase.setupActivity as line, index (index)}
-                      <li>{line}</li>
-                    {/each}
-                  </ul>
-                {/if}
-                <Button
-                  size="sm"
-                  data-testid="codebase-setup-stop"
-                  data-step={step.id}
-                  onclick={() => codebase.stopSetup()}
-                >
-                  Stop setup
-                </Button>
-              {:else if !step.satisfied}
-                <Button
-                  size="sm"
-                  data-testid="codebase-setup-start"
-                  data-step={step.id}
-                  disabled={codebase.setupStartTitle(step.id) !== undefined}
-                  title={codebase.setupStartTitle(step.id) ?? "Start this setup run"}
-                  onclick={() => codebase.startSetup(step.id)}
-                >
-                  Start setup
-                </Button>
+              {#if step.running && codebase.setupActivity.length > 0}
+                <ul class="codebase-setup-step__activity" data-testid="codebase-setup-activity">
+                  {#each codebase.setupActivity as line, index (index)}
+                    <li>{line}</li>
+                  {/each}
+                </ul>
               {/if}
               {#if step.error !== null}
                 <p
