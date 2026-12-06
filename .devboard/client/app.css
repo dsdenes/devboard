@@ -478,20 +478,6 @@ kbd {
   color: var(--accent);
 }
 
-.sidebar-item__external {
-  align-items: center;
-  border-radius: 2px;
-  color: var(--muted-foreground);
-  display: flex;
-  flex: 0 0 auto;
-  padding: 2px;
-}
-
-.sidebar-item__external:hover {
-  background: var(--secondary);
-  color: var(--accent);
-}
-
 .sidebar-item__label {
   flex: 1;
   min-width: 0;
@@ -1710,18 +1696,6 @@ kbd {
   gap: 8px;
   letter-spacing: 0.03em;
   line-height: 1.3;
-}
-
-.term-split {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-}
-
-.term-split > .terminal-host {
-  flex: 1;
 }
 
 .verification-output {
@@ -5033,10 +5007,6 @@ a.issues-agent-row__issue:focus-visible {
 .codebase-agent__prompt > .panel__body {
   flex: 1 1 auto;
   min-height: 0;
-}
-
-.codebase-agent__header {
-  align-items: flex-start;
 }
 
 /* One button primitive: every activation paints a pressed fill from
