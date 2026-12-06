@@ -650,6 +650,14 @@ pub fn run_build_cleanup_with_build_root(
         RELEASE_SUITE_TARGET_MAX_BYTES,
         &mut report,
     );
+    let redirected_suite = build_root
+        .map(|build_root| build_root.join(crate::resources::release_suite_build_name(root)));
+    let (redirected_before, redirected_after) = match redirected_suite.as_deref() {
+        Some(path) => {
+            sweep_release_suite_target(path, dry_run, RELEASE_SUITE_TARGET_MAX_BYTES, &mut report)
+        }
+        None => (0, 0),
+    };
     let busy = busy_directories();
     let mut worktree_before = 0u64;
     let mut worktree_after = 0u64;
@@ -695,6 +703,7 @@ pub fn run_build_cleanup_with_build_root(
         Some(build_root) => sweep_retired_build_directories(
             build_root,
             root,
+            redirected_suite.as_deref(),
             &live_checkouts,
             &busy,
             dry_run,
@@ -703,9 +712,13 @@ pub fn run_build_cleanup_with_build_root(
         ),
         None => (0, 0),
     };
-    report.bytes_before =
-        canonical_before + worktree_before + retired_before + release_suite_before;
-    report.bytes_after = canonical_after + worktree_after + retired_after + release_suite_after;
+    report.bytes_before = canonical_before
+        + worktree_before
+        + retired_before
+        + release_suite_before
+        + redirected_before;
+    report.bytes_after =
+        canonical_after + worktree_after + retired_after + release_suite_after + redirected_after;
     report
 }
 
@@ -720,6 +733,7 @@ pub fn run_build_cleanup_with_build_root(
 fn sweep_retired_build_directories(
     build_root: &Path,
     root: &Path,
+    suite: Option<&Path>,
     live: &HashSet<String>,
     busy: &[PathBuf],
     dry_run: bool,
@@ -734,6 +748,7 @@ fn sweep_retired_build_directories(
     let Ok(entries) = std::fs::read_dir(&build_root_real) else {
         return (0, 0);
     };
+    let suite = suite.map(canonical);
     let now = now_ms();
     let mut before = 0u64;
     let mut after = 0u64;
@@ -745,13 +760,16 @@ fn sweep_retired_build_directories(
         if !metadata.is_dir() {
             continue;
         }
+        let real = canonical(&path);
+        if suite.as_deref() == Some(real.as_path()) {
+            continue;
+        }
         let bytes = apparent_size(&path);
         before += bytes;
         if live.contains(&entry.file_name().to_string_lossy().into_owned()) {
             after += bytes;
             continue;
         }
-        let real = canonical(&path);
         if busy
             .iter()
             .any(|directory| directory.starts_with(&real) || real.starts_with(directory))

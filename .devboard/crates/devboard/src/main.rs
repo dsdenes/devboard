@@ -983,6 +983,10 @@ fn cleanup_command(args: &[String]) -> anyhow::Result<()> {
             PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
         }
     };
+    let state_dir = std::env::var("STATE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join(".devboard").join(".tmp"));
+    devboard::resources::install_attached(&state_dir);
     let instances = devboard::workers::watchdog::discover_instances_for(&root);
     let report = devboard::workers::watchdog::run_cleanup_with_policy(
         &root,

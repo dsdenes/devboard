@@ -841,6 +841,55 @@ fn cleanup_dry_run_names_no_host_control_record() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn cleanup_cli_reclaims_an_oversized_redirected_release_suite() {
+    let directory = root("cli-redirected-suite");
+    let host = directory.join("host");
+    let state = host.join(".devboard").join(".tmp");
+    std::fs::create_dir_all(&state).unwrap();
+    let build_root = directory.join("builds");
+    let suite = build_root.join(devboard::resources::release_suite_build_name(&host));
+    write_sparse(
+        &suite.join("debug/deps/libdevboard-aaaaaaaaaaaaaaaa.rlib"),
+        RELEASE_SUITE_TARGET_MAX_BYTES + 1,
+    );
+    write_text(
+        &state.join("resources").join("settings.json"),
+        &format!("{{\"buildDir\":\"{}\"}}", build_root.display()),
+    );
+
+    let dry = Command::new(env!("CARGO_BIN_EXE_devboard"))
+        .args(["cleanup", "--dry-run", "--only", "builds", "--root"])
+        .arg(&host)
+        .env_remove("STATE_DIR")
+        .env_remove("DEVBOARD_BUILD_DIR")
+        .output()
+        .expect("cleanup runs");
+    let stdout = String::from_utf8_lossy(&dry.stdout);
+    let stderr = String::from_utf8_lossy(&dry.stderr);
+    assert!(dry.status.success(), "cleanup --dry-run failed: {stderr}");
+    assert!(
+        stdout.contains(&suite.to_string_lossy().into_owned()),
+        "the oversized redirected release suite is a candidate: {stdout}"
+    );
+    assert!(suite.exists(), "a dry run removes nothing");
+
+    let real = Command::new(env!("CARGO_BIN_EXE_devboard"))
+        .args(["cleanup", "--once", "--only", "builds", "--root"])
+        .arg(&host)
+        .env_remove("STATE_DIR")
+        .env_remove("DEVBOARD_BUILD_DIR")
+        .output()
+        .expect("cleanup runs");
+    let stderr = String::from_utf8_lossy(&real.stderr);
+    assert!(real.status.success(), "cleanup --once failed: {stderr}");
+    assert!(
+        !suite.exists(),
+        "the oversized redirected release suite leaves"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 // ---------------------------------------------------------------------------
 // Worktree retention
 // ---------------------------------------------------------------------------
@@ -1565,6 +1614,105 @@ fn a_held_release_suite_lock_keeps_its_target() {
         .removed
         .iter()
         .any(|candidate| candidate.kind == BuildCandidateKind::ReleaseSuiteTarget));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn an_oversized_redirected_release_suite_target_leaves() {
+    let directory = root("redirected-release-suite");
+    let repo = directory.join("repo");
+    std::fs::create_dir_all(&repo).expect("the checkout");
+    let build_root = directory.join("builds");
+    let suite = build_root.join(devboard::resources::release_suite_build_name(&repo));
+    let profile = suite.join("debug");
+    write_sparse(
+        &profile.join("deps/libdevboard-aaaaaaaaaaaaaaaa.rlib"),
+        RELEASE_SUITE_TARGET_MAX_BYTES + 1,
+    );
+
+    let dry = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        true,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(suite.exists(), "a dry run removes nothing");
+    assert!(
+        dry.candidates.iter().any(|candidate| candidate.kind
+            == BuildCandidateKind::ReleaseSuiteTarget
+            && candidate.path == suite),
+        "{:?}",
+        dry.candidates
+    );
+    assert!(
+        !dry.candidates
+            .iter()
+            .any(|candidate| candidate.kind == BuildCandidateKind::RetiredCheckout),
+        "the release suite is not a retired checkout: {:?}",
+        dry.candidates
+    );
+    assert!(
+        dry.bytes_before > RELEASE_SUITE_TARGET_MAX_BYTES,
+        "the redirected target's bytes are counted: {}",
+        dry.bytes_before
+    );
+    assert_eq!(dry.bytes_after, 0, "the oversized target would leave");
+
+    let held = TargetLock::acquire(&profile)
+        .expect("the lock file")
+        .expect("the lock");
+    let busy = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        false,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(suite.exists(), "a running suite keeps its target");
+    assert!(
+        !busy
+            .candidates
+            .iter()
+            .any(|candidate| candidate.kind == BuildCandidateKind::ReleaseSuiteTarget),
+        "{:?}",
+        busy.candidates
+    );
+    drop(held);
+
+    let mut real = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        false,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    for _ in 0..50 {
+        if suite.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            real = run_build_cleanup_with_build_root(
+                &repo,
+                Some(&build_root),
+                false,
+                u64::MAX,
+                &|_| false,
+                &|| Vec::new(),
+                0,
+            );
+        } else {
+            break;
+        }
+    }
+    assert!(!suite.exists(), "the target leaves once the lock is free");
+    assert!(real.removed.iter().any(|candidate| candidate.kind
+        == BuildCandidateKind::ReleaseSuiteTarget
+        && candidate.path == suite));
     let _ = std::fs::remove_dir_all(&directory);
 }
 
