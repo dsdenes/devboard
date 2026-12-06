@@ -265,9 +265,9 @@ fn duplicate_candidates(deps: &Path, report: &mut BuildCleanupReport) -> Vec<Bui
 
 /// Every checked-out worktree's `target/debug` and `.devboard/target/debug`,
 /// paired with the worktree directory it belongs to, in path order.
-fn worktree_debug_directories(root: &Path) -> Vec<(PathBuf, PathBuf)> {
+fn worktree_debug_directories(worktrees: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
     let mut found = Vec::new();
-    for worktree in crate::workers::worktrees::worktree_directories(root) {
+    for worktree in worktrees {
         for debug in [
             worktree.join("target").join("debug"),
             worktree.join(".devboard").join("target").join("debug"),
@@ -286,9 +286,9 @@ fn worktree_debug_directories(root: &Path) -> Vec<(PathBuf, PathBuf)> {
     found
 }
 
-fn worktree_release_suite_directories(root: &Path) -> Vec<(PathBuf, PathBuf)> {
+fn worktree_release_suite_directories(worktrees: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
     let mut found = Vec::new();
-    for worktree in crate::workers::worktrees::worktree_directories(root) {
+    for worktree in worktrees {
         let target = worktree
             .join(".devboard")
             .join("target")
@@ -297,7 +297,7 @@ fn worktree_release_suite_directories(root: &Path) -> Vec<(PathBuf, PathBuf)> {
             .map(|metadata| metadata.is_dir())
             .unwrap_or(false);
         if real_directory {
-            found.push((worktree, target));
+            found.push((worktree.clone(), target));
         }
     }
     found.sort();
@@ -500,6 +500,72 @@ fn sweep_release_suite_target(
     }
 }
 
+fn sweep_checkout_build_directory(
+    target: &Path,
+    dry_run: bool,
+    max_bytes: u64,
+    report: &mut BuildCleanupReport,
+) -> u64 {
+    let bytes = apparent_size(target);
+    let profile = target.join("debug");
+    let deps = profile.join("deps");
+    let duplicates = if deps.is_dir() {
+        duplicate_candidates(&deps, report)
+    } else {
+        Vec::new()
+    };
+    let freed: u64 = duplicates.iter().map(|candidate| candidate.bytes).sum();
+    let _lock = if profile.is_dir() {
+        match TargetLock::try_acquire(&profile, !dry_run) {
+            Ok(TargetLockTry::Acquired(lock)) => Some(lock),
+            Ok(TargetLockTry::Absent) => None,
+            Ok(TargetLockTry::Busy) => return bytes,
+            Err(error) => {
+                report.errors.push(format!("{}: {error}", target.display()));
+                return bytes;
+            }
+        }
+    } else {
+        None
+    };
+    report.candidates.extend(duplicates.iter().cloned());
+    let mut remaining = bytes.saturating_sub(freed);
+    if !dry_run {
+        for candidate in &duplicates {
+            match std::fs::remove_file(&candidate.path) {
+                Ok(()) => report.removed.push(candidate.clone()),
+                Err(error) => report
+                    .errors
+                    .push(format!("{}: {error}", candidate.path.display())),
+            }
+        }
+        remaining = apparent_size(target);
+    }
+    if remaining <= max_bytes {
+        return remaining;
+    }
+    let candidate = BuildCandidate {
+        path: target.to_path_buf(),
+        bytes: remaining,
+        kind: BuildCandidateKind::TargetDebug,
+    };
+    report.candidates.push(candidate.clone());
+    if dry_run {
+        return 0;
+    }
+    match std::fs::remove_dir_all(target) {
+        Ok(()) => {
+            report.removed.push(candidate);
+            report.cap_removed = true;
+            0
+        }
+        Err(error) => {
+            report.errors.push(format!("{}: {error}", target.display()));
+            remaining
+        }
+    }
+}
+
 fn sweep_worktree_build_target(
     worktree: &Path,
     target: &Path,
@@ -662,13 +728,14 @@ pub fn run_build_cleanup_with_build_root(
     let mut worktree_before = 0u64;
     let mut worktree_after = 0u64;
     let now = now_ms();
-    let worktrees = worktree_debug_directories(root);
+    let live_worktrees = crate::workers::worktrees::worktree_directories(root);
+    let worktrees = worktree_debug_directories(&live_worktrees);
     // One entry per checkout: the served one and every worktree still on
     // disk. A build directory named by any of them is not retired.
     let mut live_checkouts: HashSet<String> = HashSet::new();
     live_checkouts.insert(crate::resources::checkout_build_name(root));
     live_checkouts.insert(crate::resources::release_suite_build_name(root));
-    for (worktree, _) in &worktrees {
+    for worktree in &live_worktrees {
         live_checkouts.insert(crate::resources::checkout_build_name(worktree));
     }
     for (worktree, worktree_debug) in worktrees {
@@ -685,7 +752,7 @@ pub fn run_build_cleanup_with_build_root(
         worktree_before += before;
         worktree_after += after;
     }
-    for (worktree, release_suite) in worktree_release_suite_directories(root) {
+    for (worktree, release_suite) in worktree_release_suite_directories(&live_worktrees) {
         let (before, after) = sweep_worktree_build_target(
             &worktree,
             &release_suite,
@@ -707,6 +774,7 @@ pub fn run_build_cleanup_with_build_root(
             &live_checkouts,
             &busy,
             dry_run,
+            max_bytes,
             min_age_ms,
             &mut report,
         ),
@@ -737,6 +805,7 @@ fn sweep_retired_build_directories(
     live: &HashSet<String>,
     busy: &[PathBuf],
     dry_run: bool,
+    max_bytes: u64,
     min_age_ms: i64,
     report: &mut BuildCleanupReport,
 ) -> (u64, u64) {
@@ -767,7 +836,7 @@ fn sweep_retired_build_directories(
         let bytes = apparent_size(&path);
         before += bytes;
         if live.contains(&entry.file_name().to_string_lossy().into_owned()) {
-            after += bytes;
+            after += sweep_checkout_build_directory(&path, dry_run, max_bytes, report);
             continue;
         }
         if busy

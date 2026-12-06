@@ -10,7 +10,7 @@ use devboard::instances::{
 use devboard::providers::{agent_directory, ProviderId};
 use devboard::workers::builds::{
     run_build_cleanup_with, run_build_cleanup_with_build_root, BuildCandidateKind, TargetLock,
-    RELEASE_SUITE_TARGET_MAX_BYTES,
+    RELEASE_SUITE_TARGET_MAX_BYTES, TARGET_DEBUG_MAX_BYTES,
 };
 use devboard::workers::watchdog::{
     apparent_tree_bytes, covered_state_dirs, epoch_ms, own_started_at, run_cleanup,
@@ -886,6 +886,55 @@ fn cleanup_cli_reclaims_an_oversized_redirected_release_suite() {
     assert!(
         !suite.exists(),
         "the oversized redirected release suite leaves"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn cleanup_cli_caps_a_live_checkout_redirected_build_directory() {
+    let directory = root("cli-live-checkout-build-root");
+    let host = directory.join("host");
+    let state = host.join(".devboard").join(".tmp");
+    std::fs::create_dir_all(&state).unwrap();
+    let build_root = directory.join("builds");
+    let target = build_root.join(devboard::resources::checkout_build_name(&host));
+    write_sparse(
+        &target.join("debug/deps/libdevboard-aaaaaaaaaaaaaaaa.rlib"),
+        TARGET_DEBUG_MAX_BYTES + 1,
+    );
+    write_text(
+        &state.join("resources").join("settings.json"),
+        &format!("{{\"buildDir\":\"{}\"}}", build_root.display()),
+    );
+
+    let dry = Command::new(env!("CARGO_BIN_EXE_devboard"))
+        .args(["cleanup", "--dry-run", "--only", "builds", "--root"])
+        .arg(&host)
+        .env_remove("STATE_DIR")
+        .env_remove("DEVBOARD_BUILD_DIR")
+        .output()
+        .expect("cleanup runs");
+    let stdout = String::from_utf8_lossy(&dry.stdout);
+    let stderr = String::from_utf8_lossy(&dry.stderr);
+    assert!(dry.status.success(), "cleanup --dry-run failed: {stderr}");
+    assert!(
+        stdout.contains(&target.to_string_lossy().into_owned()),
+        "the oversized live checkout directory is a cap candidate: {stdout}"
+    );
+    assert!(target.exists(), "a dry run removes nothing");
+
+    let real = Command::new(env!("CARGO_BIN_EXE_devboard"))
+        .args(["cleanup", "--once", "--only", "builds", "--root"])
+        .arg(&host)
+        .env_remove("STATE_DIR")
+        .env_remove("DEVBOARD_BUILD_DIR")
+        .output()
+        .expect("cleanup runs");
+    let stderr = String::from_utf8_lossy(&real.stderr);
+    assert!(real.status.success(), "cleanup --once failed: {stderr}");
+    assert!(
+        !target.exists(),
+        "the oversized live checkout directory leaves"
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -2221,5 +2270,229 @@ fn a_retired_checkout_build_directory_leaves_and_a_live_one_stays() {
         "the project directory stays"
     );
     assert!(guarded.removed.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_live_checkout_redirected_build_directory_is_deduped_and_capped() {
+    let directory = root("live-checkout-build-root");
+    let repo = directory.join("repo");
+    std::fs::create_dir_all(&repo).expect("the checkout");
+    let build_root = directory.join("builds");
+    let target = build_root.join(devboard::resources::checkout_build_name(&repo));
+    let deps = target.join("debug/deps");
+    let old = deps.join("libfoo-aaaaaaaaaaaaaaaa.rlib");
+    let new = deps.join("libfoo-bbbbbbbbbbbbbbbb.rlib");
+    write_bytes(&old, 40);
+    write_bytes(&new, 40);
+    let now = epoch_ms();
+    set_mtime(&old, now - DAY_MS);
+    set_mtime(&new, now);
+
+    let dry = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        true,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(old.exists() && new.exists(), "a dry run removes nothing");
+    assert!(
+        dry.candidates
+            .iter()
+            .any(|candidate| candidate.kind == BuildCandidateKind::Duplicate
+                && candidate.path == old
+                && candidate.bytes == 40),
+        "the superseded artifact is a candidate: {:?}",
+        dry.candidates
+    );
+    assert!(
+        !dry.candidates
+            .iter()
+            .any(|candidate| candidate.path == target),
+        "the live directory is under the cap: {:?}",
+        dry.candidates
+    );
+    assert_eq!(dry.bytes_after, dry.bytes_before - 40);
+
+    let real = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        false,
+        u64::MAX,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(!old.exists(), "the superseded artifact leaves");
+    assert!(new.exists(), "the newest artifact stays");
+    assert!(
+        real.removed
+            .iter()
+            .any(|candidate| candidate.kind == BuildCandidateKind::Duplicate
+                && candidate.path == old),
+        "{:?}",
+        real.removed
+    );
+
+    write_sparse(
+        &deps.join("libbar-cccccccccccccccc.rlib"),
+        TARGET_DEBUG_MAX_BYTES + 1,
+    );
+    let held = TargetLock::acquire(&target.join("debug"))
+        .expect("the lock file")
+        .expect("the lock");
+    let busy = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        false,
+        TARGET_DEBUG_MAX_BYTES,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(
+        target.exists(),
+        "a build holding the lock keeps its directory"
+    );
+    assert!(
+        !busy
+            .candidates
+            .iter()
+            .any(|candidate| candidate.path == target),
+        "{:?}",
+        busy.candidates
+    );
+    drop(held);
+
+    let capped = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        true,
+        TARGET_DEBUG_MAX_BYTES,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(
+        capped.candidates.iter().any(
+            |candidate| candidate.kind == BuildCandidateKind::TargetDebug
+                && candidate.path == target
+        ),
+        "the oversized live directory is a cap candidate: {:?}",
+        capped.candidates
+    );
+    assert_eq!(capped.bytes_after, 0);
+    assert!(target.exists(), "a dry run removes nothing");
+
+    let removed = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        false,
+        TARGET_DEBUG_MAX_BYTES,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(!target.exists(), "the oversized live directory leaves");
+    assert!(removed.cap_removed);
+    assert!(
+        removed.removed.iter().any(
+            |candidate| candidate.kind == BuildCandidateKind::TargetDebug
+                && candidate.path == target
+        ),
+        "{:?}",
+        removed.removed
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_live_worktree_redirected_build_directory_is_capped_not_retired() {
+    let directory = root("live-worktree-build-root");
+    let repo = directory.join("repo");
+    init_repo(&repo);
+    let worktree = add_worktree(&repo, "agent 42", "agent-42-branch");
+    let build_root = directory.join("builds");
+    let target = build_root.join(devboard::resources::checkout_build_name(&worktree));
+    write_sparse(
+        &target.join("debug/deps/libfoo-aaaaaaaaaaaaaaaa.rlib"),
+        TARGET_DEBUG_MAX_BYTES + 1,
+    );
+
+    let dry = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        true,
+        TARGET_DEBUG_MAX_BYTES,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(
+        dry.candidates.iter().any(
+            |candidate| candidate.kind == BuildCandidateKind::TargetDebug
+                && candidate.path == target
+        ),
+        "the live worktree's oversized directory is a cap candidate: {:?}",
+        dry.candidates
+    );
+    assert!(
+        !dry.candidates
+            .iter()
+            .any(|candidate| candidate.kind == BuildCandidateKind::RetiredCheckout),
+        "a live worktree is not a retired checkout: {:?}",
+        dry.candidates
+    );
+
+    let report = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&build_root),
+        false,
+        TARGET_DEBUG_MAX_BYTES,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(
+        !target.exists(),
+        "the live worktree's oversized directory leaves"
+    );
+    assert!(
+        report
+            .removed
+            .iter()
+            .any(|candidate| candidate.path == target),
+        "{:?}",
+        report.removed
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_live_build_directory_inside_the_checkout_is_never_capped() {
+    let directory = root("live-build-root-inside");
+    let repo = directory.join("repo");
+    std::fs::create_dir_all(&repo).expect("the checkout");
+    let inside = repo.join("builds");
+    let target = inside.join(devboard::resources::checkout_build_name(&repo));
+    write_sparse(
+        &target.join("debug/deps/libfoo-aaaaaaaaaaaaaaaa.rlib"),
+        TARGET_DEBUG_MAX_BYTES + 1,
+    );
+
+    let report = run_build_cleanup_with_build_root(
+        &repo,
+        Some(&inside),
+        false,
+        TARGET_DEBUG_MAX_BYTES,
+        &|_| false,
+        &|| Vec::new(),
+        0,
+    );
+    assert!(target.exists(), "a build root inside the checkout stays");
+    assert!(report.removed.is_empty(), "{:?}", report.removed);
     let _ = std::fs::remove_dir_all(&directory);
 }
