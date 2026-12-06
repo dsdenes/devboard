@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use devboard::resources::{
     apply_slice_properties_for, current_in_slice, slice_cgroup_path_for, stop_slice_for,
     AdmissionError, DeferReason, Governor, GovernorOptions, MemoryReader, Settings, Slot,
+    DEFERRALS_MAX_BYTES,
 };
 
 /// The slice this test process owns; it is separate from the production
@@ -467,6 +468,48 @@ fn a_failed_admission_lock_defers_and_creates_no_slot() {
         .as_str()
         .unwrap_or("")
         .contains(&lock.display().to_string()));
+}
+
+#[test]
+fn the_deferral_log_keeps_the_newest_records_under_its_byte_cap() {
+    let directory = scratch("deferral-cap");
+    let governor = in_memory_governor(&directory, FakeMemory::new(96_000, 90_000, 32), &[]);
+    let resources = directory.join("resources");
+    std::fs::create_dir_all(&resources).expect("the resources directory");
+    let path = resources.join("deferrals.jsonl");
+    let filler = "x".repeat(4_096);
+    let mut seeded = String::new();
+    for index in 0..200 {
+        seeded.push_str(&format!("{{\"index\":{index},\"detail\":\"{filler}\"}}\n"));
+    }
+    std::fs::write(&path, seeded).expect("the seeded deferral log");
+    governor.record_deferral(
+        "peer",
+        "newest",
+        &DeferReason::Memory {
+            available_mb: 10,
+            reserve_mb: 99,
+        },
+    );
+    let size = std::fs::metadata(&path).expect("the deferral log").len();
+    assert!(
+        size <= DEFERRALS_MAX_BYTES,
+        "the log holds {size} bytes, above its {DEFERRALS_MAX_BYTES}-byte cap"
+    );
+    let deferrals = governor.read_deferrals();
+    assert_eq!(
+        deferrals.last().expect("the newest record")["label"],
+        "newest",
+        "an append past the cap keeps the newest record"
+    );
+    assert!(
+        deferrals.len() < 200,
+        "the oldest records leave the log when it crosses the cap"
+    );
+    assert!(
+        deferrals[0]["index"].as_u64().unwrap_or(0) > 0,
+        "the drop starts at the oldest records"
+    );
 }
 
 #[test]

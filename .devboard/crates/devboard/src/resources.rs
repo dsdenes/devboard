@@ -57,6 +57,7 @@ const SLOTS_DIRECTORY: &str = "slots";
 const LOCK_FILE: &str = "lock";
 const DEFERRALS_FILE: &str = "deferrals.jsonl";
 const KILLS_FILE: &str = "kills.jsonl";
+pub const DEFERRALS_MAX_BYTES: u64 = 256 * 1024;
 /// One MiB in bytes; every setting is expressed in whole MiB.
 pub const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
@@ -1027,6 +1028,7 @@ pub struct Governor {
     slice_wrap: AtomicBool,
     last_oom_kills: AtomicU64,
     deferral_stamp: Mutex<BTreeMap<String, u64>>,
+    deferrals_lock: Mutex<()>,
     /// The slot failure the journal already carries, so one unchanged broken
     /// state directory records one error line instead of one per retry.
     slot_error_journaled: Mutex<Option<String>>,
@@ -1107,6 +1109,7 @@ impl Governor {
             slice_wrap: AtomicBool::new(options.slice),
             last_oom_kills: AtomicU64::new(0),
             deferral_stamp: Mutex::new(BTreeMap::new()),
+            deferrals_lock: Mutex::new(()),
             slot_error_journaled: Mutex::new(None),
             journal: Mutex::new(None),
         });
@@ -1627,7 +1630,17 @@ impl Governor {
             object.insert("label".to_string(), json!(label));
             object.insert("detail".to_string(), json!(reason.message()));
         }
-        let _ = append_line(&self.directory.join(DEFERRALS_FILE), &line.to_string());
+        {
+            let _guard = self
+                .deferrals_lock
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _ = append_line_bounded(
+                &self.directory.join(DEFERRALS_FILE),
+                &line.to_string(),
+                DEFERRALS_MAX_BYTES,
+            );
+        }
         if let Ok(journal) = self.journal.lock() {
             if let Some(hook) = journal.as_ref() {
                 hook(
@@ -2552,6 +2565,32 @@ fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
     }
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     writeln!(file, "{line}")
+}
+
+fn append_line_bounded(path: &Path, line: &str, max_bytes: u64) -> std::io::Result<()> {
+    append_line(path, line)?;
+    let size = fs::metadata(path)?.len();
+    if size <= max_bytes {
+        return Ok(());
+    }
+    let text = fs::read_to_string(path)?;
+    let mut kept: Vec<&str> = Vec::new();
+    let mut bytes = 0u64;
+    for entry in text.lines().rev() {
+        let entry_bytes = entry.len() as u64 + 1;
+        if bytes + entry_bytes > max_bytes {
+            break;
+        }
+        bytes += entry_bytes;
+        kept.push(entry);
+    }
+    kept.reverse();
+    let mut bounded = String::with_capacity(bytes as usize);
+    for entry in kept {
+        bounded.push_str(entry);
+        bounded.push('\n');
+    }
+    crate::state::write_state_file(path, &bounded)
 }
 
 fn read_json_lines(path: &Path) -> Vec<Value> {
