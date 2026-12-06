@@ -1,25 +1,50 @@
-# The Devboard harness runs as one native binary. The client is embedded at
-# compile time, so the build stage needs only the Rust toolchain and the image
-# carries no Node, Bun, or npm.
-FROM rust:1.88-bookworm@sha256:af306cfa71d987911a781c37b59d7d67d934f49684058f96cf72079c3626bfe0 AS build
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS release
 
-WORKDIR /src
+ARG DEVBOARD_VERSION
+ARG TARGETARCH
 
-COPY rust-toolchain.toml ./
-COPY Cargo.toml Cargo.lock ./
-COPY crates/devboard/Cargo.toml crates/devboard/Cargo.toml
-COPY crates/devboard-contract/Cargo.toml crates/devboard-contract/Cargo.toml
-RUN mkdir -p crates/devboard/src crates/devboard-contract/src \
-  && printf 'fn main() {}\n' > crates/devboard/src/main.rs \
-  && touch crates/devboard/src/lib.rs crates/devboard-contract/src/lib.rs \
-  && cargo build --release -p devboard
-
-COPY crates ./crates
-COPY omp ./omp
-COPY prompts ./prompts
-COPY templates ./templates
-RUN cargo clean -p devboard --release \
-  && cargo build --release -p devboard
+RUN set -eux; \
+  printf '%s\n' \
+    'Types: deb' \
+    'URIs: http://snapshot.debian.org/archive/debian/20261123T000000Z' \
+    'Suites: bookworm bookworm-updates' \
+    'Components: main' \
+    'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+    'Check-Valid-Until: no' \
+    > /etc/apt/sources.list.d/debian.sources; \
+  printf '%s\n' \
+    'Types: deb' \
+    'URIs: http://snapshot.debian.org/archive/debian-security/20261123T000000Z' \
+    'Suites: bookworm-security' \
+    'Components: main' \
+    'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+    'Check-Valid-Until: no' \
+    > /etc/apt/sources.list.d/debian-security.sources; \
+  apt-get update; \
+  apt-get install -y --no-install-recommends \
+    ca-certificates=20250419~deb12u2 \
+    curl=7.88.1-10+deb12u15 \
+    jq=1.6-2.1+deb12u3 \
+    xz-utils=5.4.1-1+deb12u2; \
+  rm -rf /var/lib/apt/lists/*; \
+  case "${TARGETARCH:-$(uname -m)}" in \
+    amd64|x86_64) target=x86_64-unknown-linux-gnu ;; \
+    arm64|aarch64) target=aarch64-unknown-linux-gnu ;; \
+    *) printf 'unsupported architecture: %s\n' "${TARGETARCH:-$(uname -m)}" >&2; exit 1 ;; \
+  esac; \
+  if [ -n "${DEVBOARD_VERSION:-}" ]; then \
+    base="https://github.com/dsdenes/devboard/releases/download/v${DEVBOARD_VERSION}"; \
+  else \
+    base="https://github.com/dsdenes/devboard/releases/latest/download"; \
+  fi; \
+  curl -fsSL "${base}/devboard-manifest.json" -o /tmp/devboard-manifest.json; \
+  url=$(jq -er --arg target "${target}" '.assets[] | select(.target == $target) | .url' /tmp/devboard-manifest.json); \
+  digest=$(jq -er --arg target "${target}" '.assets[] | select(.target == $target) | .sha256' /tmp/devboard-manifest.json); \
+  curl -fsSL "${url}" -o /tmp/devboard.tar.xz; \
+  printf '%s  %s\n' "${digest}" /tmp/devboard.tar.xz | sha256sum -c -; \
+  mkdir -p /out; \
+  tar -xJf /tmp/devboard.tar.xz -C /out; \
+  install -m 0755 "$(find /out -mindepth 1 -maxdepth 2 -type f -name devboard | head -n 1)" /usr/local/bin/devboard
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
@@ -56,7 +81,7 @@ RUN set -eux; \
   git config --system --add safe.directory '*'; \
   rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /src/target/release/devboard /usr/local/bin/devboard
+COPY --from=release /usr/local/bin/devboard /usr/local/bin/devboard
 RUN mkdir -p /data /repo/adrs
 
 ENV HOST=0.0.0.0
