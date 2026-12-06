@@ -5070,11 +5070,15 @@ pub fn publish_agent_staged(
         Some(manifest) => manifest.get("sheetDigest").cloned().unwrap_or(Value::Null),
         None => Value::Null,
     };
+    let mut sheet_path = previous_paths
+        .as_ref()
+        .and_then(|paths| paths.get("sheet").cloned());
     if ownership.sheet {
         let Some(sheet) = &staged.sheet else {
             return Err("the agent left no sheet.json".to_string());
         };
         sheet_digest = Value::String(sheet_digest_of(sheet));
+        sheet_path = Some(Value::String(".omp/codebase/sheet.json".to_string()));
         writes.push(FileWrite {
             path: repo_dir.join(".omp/codebase/sheet.json"),
             content: render_json(sheet),
@@ -5107,7 +5111,7 @@ pub fn publish_agent_staged(
     );
     paths.insert(
         "sheet".to_string(),
-        Value::String(".omp/codebase/sheet.json".to_string()),
+        sheet_path.unwrap_or_else(|| Value::String(".omp/codebase/sheet.json".to_string())),
     );
     paths.insert(
         "decisions".to_string(),
@@ -5489,29 +5493,33 @@ fn read_published(repo_dir: &Path) -> Result<Option<PublishedRead>, String> {
             .and_then(|paths| paths.get("sheet"))
             .and_then(Value::as_str)
             .unwrap_or("");
-        let source = fs::read_to_string(repo_dir.join(path))
-            .map_err(|error| format!("sheet.json is unreadable: {error}"))?;
-        let raw: Value = serde_json::from_str(&source)
-            .map_err(|error| format!("sheet.json is unreadable: {error}"))?;
-        if !is_record(&raw) {
-            return Err("sheet.json is not an object".to_string());
+        match fs::read_to_string(repo_dir.join(path)) {
+            Ok(source) => {
+                let raw: Value = serde_json::from_str(&source)
+                    .map_err(|error| format!("{path} is unreadable: {error}"))?;
+                if !is_record(&raw) {
+                    return Err(format!("{path} is not an object"));
+                }
+                let Some(freshness) = raw.get("freshness") else {
+                    return Err(format!("{path} has no freshness header"));
+                };
+                if !is_record(freshness) {
+                    return Err(format!("{path} has no freshness header"));
+                }
+                let mut content = raw.as_object().cloned().unwrap_or_default();
+                content.remove("freshness");
+                let header = json!({
+                    "project": text_value(freshness.get("project").unwrap_or(&Value::Null), "freshness.project", 200)?,
+                    "commit": text_value(freshness.get("commit").unwrap_or(&Value::Null), "freshness.commit", 64)?,
+                    "dirty": freshness.get("dirty").and_then(Value::as_bool).unwrap_or(false),
+                    "discoveredAt": text_value(freshness.get("discoveredAt").unwrap_or(&Value::Null), "freshness.discoveredAt", 64)?,
+                    "fingerprint": text_value(freshness.get("fingerprint").unwrap_or(&Value::Null), "freshness.fingerprint", 128)?,
+                });
+                sheet = Some(normalize_sheet(&Value::Object(content), &header)?);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{path} is unreadable: {error}")),
         }
-        let Some(freshness) = raw.get("freshness") else {
-            return Err("sheet.json has no freshness header".to_string());
-        };
-        if !is_record(freshness) {
-            return Err("sheet.json has no freshness header".to_string());
-        }
-        let mut content = raw.as_object().cloned().unwrap_or_default();
-        content.remove("freshness");
-        let header = json!({
-            "project": text_value(freshness.get("project").unwrap_or(&Value::Null), "freshness.project", 200)?,
-            "commit": text_value(freshness.get("commit").unwrap_or(&Value::Null), "freshness.commit", 64)?,
-            "dirty": freshness.get("dirty").and_then(Value::as_bool).unwrap_or(false),
-            "discoveredAt": text_value(freshness.get("discoveredAt").unwrap_or(&Value::Null), "freshness.discoveredAt", 64)?,
-            "fingerprint": text_value(freshness.get("fingerprint").unwrap_or(&Value::Null), "freshness.fingerprint", 128)?,
-        });
-        sheet = Some(normalize_sheet(&Value::Object(content), &header)?);
     }
     let mut glossaries = Vec::new();
     if let Some(paths) = manifest

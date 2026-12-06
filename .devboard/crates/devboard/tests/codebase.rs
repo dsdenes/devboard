@@ -4027,6 +4027,110 @@ fn publish_fixture_sheet(repo: &Path, staging: &Path, run_id: &str, gate: &str) 
     .expect("the sheet publishes");
 }
 
+#[test]
+fn a_publication_without_the_sheet_keeps_the_recorded_sheet_path() {
+    let scratch = Scratch::new("sheet-path-carry");
+    let repo = fixture_repo(&scratch, "repo", false);
+    publish_fixture_sheet(
+        &repo,
+        &scratch.path().join("first"),
+        "run-first",
+        "bun test",
+    );
+    let manifest_path = repo.join(".omp/codebase/manifest.json");
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).expect("the manifest"))
+            .expect("a JSON manifest");
+    let digest = manifest["sheetDigest"].clone();
+    std::fs::create_dir_all(repo.join(".omp/discover")).expect("the legacy root");
+    std::fs::rename(
+        repo.join(".omp/codebase/sheet.json"),
+        repo.join(".omp/discover/sheet.json"),
+    )
+    .expect("the sheet moves to the legacy root");
+    manifest["paths"]["sheet"] = json!(".omp/discover/sheet.json");
+    write(
+        &manifest_path,
+        &serde_json::to_string_pretty(&manifest).expect("a manifest"),
+    );
+
+    let staging = stage_directory(&repo, "sheet-path-carry");
+    write(
+        &staging.join("skills/discover-testing-strategy/SKILL.md"),
+        &devboard::codebase_mode::discover_skill_text(
+            "discover-testing-strategy",
+            "Names how this fixture proves a change.",
+            "## Rules\n\n- Name the check that proves the change.\n",
+        ),
+    );
+    publish_directory(&repo, &staging, "discover-testing-strategy");
+
+    let published: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).expect("the manifest"))
+            .expect("a JSON manifest");
+    assert_eq!(
+        published["paths"]["sheet"],
+        json!(".omp/discover/sheet.json"),
+        "a publication that wrote no sheet leaves its recorded path alone"
+    );
+    assert_eq!(published["sheetDigest"], digest);
+    let read = devboard::codebase_mode::read_artifacts(&repo);
+    assert_eq!(read.error, None);
+    assert!(
+        read.artifacts
+            .expect("the publication stays readable")
+            .sheet
+            .is_some()
+    );
+
+    publish_fixture_sheet(
+        &repo,
+        &scratch.path().join("second"),
+        "run-second",
+        "bun test",
+    );
+    let published: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).expect("the manifest"))
+            .expect("a JSON manifest");
+    assert_eq!(
+        published["paths"]["sheet"],
+        json!(".omp/codebase/sheet.json"),
+        "a sheet publication records the canonical path"
+    );
+    assert!(repo.join(".omp/codebase/sheet.json").is_file());
+}
+
+#[test]
+fn a_recorded_sheet_that_left_the_disk_keeps_the_rest_readable() {
+    let scratch = Scratch::new("sheet-absent-read");
+    let repo = fixture_repo(&scratch, "repo", false);
+    publish_fixture_sheet(
+        &repo,
+        &scratch.path().join("first"),
+        "run-absent",
+        "bun test",
+    );
+    std::fs::remove_file(repo.join(".omp/codebase/sheet.json")).expect("the sheet leaves");
+
+    let read = devboard::codebase_mode::read_artifacts(&repo);
+    assert_eq!(read.error, None, "a missing sheet is an unpublished sheet");
+    assert!(
+        read.artifacts
+            .expect("the publication still reads")
+            .sheet
+            .is_none()
+    );
+
+    write(&repo.join(".omp/codebase/sheet.json"), "{not json\n");
+    let read = devboard::codebase_mode::read_artifacts(&repo);
+    let error = read.error.expect("a damaged sheet is still an error");
+    assert!(
+        error.starts_with(".omp/codebase/sheet.json is unreadable: "),
+        "{error}"
+    );
+    assert!(read.artifacts.is_none());
+}
+
 fn published_fingerprint(cache: &devboard::codebase_mode::WorkspaceCache) -> String {
     cache
         .artifacts()
